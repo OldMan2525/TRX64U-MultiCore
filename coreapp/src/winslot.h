@@ -26,6 +26,10 @@ struct WindowMediaSpec {
     uint16_t dlog_track, dlog_drive;      // the head of the log
     uint16_t dlog_pop;                    // any write moves the head on
     uint16_t idle_flush_ms, max_dirty_ms; // 1000, 5000
+    // Optional (0: none, as the Amiga's): a core that needs the image's read-only flag and size before the mount is announced (the Atari ST's fdc1772 takes
+    // the geometry from the size). Slot n's registers are ro_reg + n * mount_step (b0: not writable) and size_reg + n * mount_step (32 bit, little endian,
+    // bytes). Written at every announcement: the mount and win_reannounce. Trailing fields: the positional records of the other cores are unaffected.
+    uint16_t ro_reg, size_reg;
 };
 
 struct WinSlot {

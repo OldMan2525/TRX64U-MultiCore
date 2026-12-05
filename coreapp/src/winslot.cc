@@ -141,6 +141,20 @@ bool win_flush_all(CoreCtx *c, char *msg, int msglen)
     return all;
 }
 
+// The mount announcement of slot n: the optional read-only flag and size first (WindowMediaSpec::ro_reg, size_reg), then the mount register.
+static void announce(CoreCtx *c, int n)
+{
+    const WindowMediaSpec *w = spec_of(c);
+    const WinSlot &f = engines_of(c)->win.slot[n];
+    if (w->ro_reg) {
+        c->io->wr(w->ro_reg + w->mount_step * n, f.writable ? 0 : 1);
+    }
+    for (int k = 0; w->size_reg && k < 4; k++) {
+        c->io->wr(w->size_reg + w->mount_step * n + k, (uint8_t)(f.size >> (8 * k)));
+    }
+    c->io->wr(w->mount_reg + w->mount_step * n, 1);
+}
+
 void win_reannounce(CoreCtx *c)
 {
     const WindowMediaSpec *w = spec_of(c);
@@ -149,7 +163,7 @@ void win_reannounce(CoreCtx *c)
     }
     for (int n = 0; n < w->nslots; n++) {
         if (c->eng->win.slot[n].mounted) {
-            c->io->wr(w->mount_reg + w->mount_step * n, 1);
+            announce(c, n);
         }
     }
 }
@@ -260,7 +274,7 @@ int win_mount(CoreCtx *c, int n, const char *path, char *msg, int msglen)
     if (strlen(path) < sizeof(f.spec)) {
         snprintf(f.spec, sizeof(f.spec), "%s", path);   // a path that does not fit is mounted but not stored
     }
-    c->io->wr(w->mount_reg + w->mount_step * n, 1);
+    announce(c, n);
     mounts_changed(c, false, n);                   // T180 D2
     return 0;
 }

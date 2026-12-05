@@ -250,6 +250,7 @@ PICSRC="desc_check.cc menutree.cc menuctl.cc picklist.cc filemgr.cc menukeytab.c
 run edid test_edid.cc edid.cc
 run sid_decide test_sid_decide.cc
 run picture test_picture.cc $PICSRC cbm_run.cc freeze.cc
+run winslot_ro test_winslot_ro.cc $BASEL   # WindowMediaSpec::ro_reg / size_reg: the read-only flag and size before the mount is announced, and at win_reannounce
 # T164 WP16 (G2, G14): the gateware is found by its magic and a requested mode is waited for by the status register
 run gwstatus test_gwstatus.cc videomode.cc edid.cc
 
