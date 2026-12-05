@@ -105,7 +105,9 @@ int main(int argc, char **argv)
             CHECK(got.media[1].replace == 0);
             CHECK_STR(got.media[2].replace, "Replace Disk");
         }
-        CHECK(got.reset_writes == 0 && got.nreset_writes == 0 && got.window_media == 0 && got.sector_media == 0 && got.mouse == 0 && got.fbwin == 0 && got.nreport_regs == 0);
+        CHECK(got.window_media != 0 && got.window_media->nslots == 2 && got.window_media->base == 0x700000u && got.window_media->max_dirty_ms == 5000);
+        CHECK(got.window_media != 0 && got.window_media->ro_reg == 0x101 && got.window_media->size_reg == 0x104);   // the optional trailing words
+        CHECK(got.reset_writes == 0 && got.nreset_writes == 0 && got.sector_media == 0 && got.mouse == 0 && got.fbwin == 0 && got.nreport_regs == 0);
         // the ROM set names functions in its flags: the extra record has none, so any hooks are not used
         hooks.romset_version = version_a;
         hooks.romset_pick = pick_a;

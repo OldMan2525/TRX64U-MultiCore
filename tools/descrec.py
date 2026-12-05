@@ -1629,6 +1629,9 @@ MOUSE_FIELDS = (("kind", "k"), ("reg_dx", "u16"), ("reg_dy", "u16"), ("reg_btn",
 WINMEDIA_FIELDS = (("prefix", "t"), ("nslots", "u3"), ("base", "u32"), ("stride", "u32"), ("max_image", "u32"), ("mount_reg", "u16"), ("mount_step", "u16"),
                    ("track_bytes", "u32"), ("ntracks", "u8"), ("dlog_status", "u16"), ("dlog_track", "u16"), ("dlog_drive", "u16"), ("dlog_pop", "u16"),
                    ("idle_flush_ms", "u16"), ("max_dirty_ms", "u16"))
+# Optional trailing words of section 15 (winslot.h WindowMediaSpec::ro_reg, size_reg): written only when the TOML names one of them (the other is then 0), so a record
+# without them keeps its 15 words and its bytes.
+WINMEDIA_OPT = (("ro_reg", "u16"), ("size_reg", "u16"))
 SECMEDIA_FIELDS = (("prefix", "t"), ("nunits", "u2"), ("mount_reg", "u16"), ("mount_step", "u16"), ("feat_reg", "u16"), ("feat_sectors", "u8"), ("mbox_status", "u16"),
                    ("mbox_lba", "u16"), ("mbox_done", "u16"), ("stage_off", "u32"), ("idle_sync_ms", "u16"), ("done_tag_mask", "u8"))
 ROMSET_FIELDS = (("role", "t"), ("ext", "t"), ("size_text", "t"), ("example", "t"), ("max", "u4"), ("choice_key", "t"), ("auto_label", "t"), ("want", "u16"),
@@ -2432,7 +2435,13 @@ def _sections(doc, setbinds, st, replaces=()):
         w = _need(doc, "window_media", dict, "description")
         _int_in(w, "nslots", 1, 4, "window_media")
         _int_in(w, "ntracks", 1, 160, "window_media")
-        secs.append((SEC_WINMEDIA, _sec_fields(w, WINMEDIA_FIELDS, "window_media", st)))
+        if any(k in w for k, _ in WINMEDIA_OPT):
+            w = dict(w)
+            for k, _ in WINMEDIA_OPT:
+                w.setdefault(k, 0)
+            secs.append((SEC_WINMEDIA, _sec_fields(w, WINMEDIA_FIELDS + WINMEDIA_OPT, "window_media", st)))
+        else:
+            secs.append((SEC_WINMEDIA, _sec_fields(w, WINMEDIA_FIELDS, "window_media", st)))
     if "sector_media" in doc:
         w = _need(doc, "sector_media", dict, "description")
         _int_in(w, "nunits", 1, 2, "sector_media")
@@ -2657,6 +2666,8 @@ def _parse_sections(blob, off, size, s, ncset, out, ver=6):
         elif sid in (SEC_FBWIN, SEC_MOUSE, SEC_WINMEDIA, SEC_SECMEDIA):
             key, fields = {SEC_FBWIN: ("fbwin", FBWIN_FIELDS), SEC_MOUSE: ("mouse", MOUSE_FIELDS), SEC_WINMEDIA: ("window_media", WINMEDIA_FIELDS),
                            SEC_SECMEDIA: ("sector_media", SECMEDIA_FIELDS)}[sid]
+            if sid == SEC_WINMEDIA and len(p) == 4 * len(fields + WINMEDIA_OPT):
+                fields = fields + WINMEDIA_OPT                  # the optional ro_reg, size_reg
             if len(p) != 4 * len(fields):
                 raise DescError("%s: %d bytes, %d expected" % (what, len(p), 4 * len(fields)))
             out[key] = _field_dict(words(len(fields)), fields, what, s)

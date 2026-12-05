@@ -47,7 +47,8 @@
 //        13 mouse          7 words: kind (0 counters, 1 pot1351), reg_dx reg_dy reg_btn clamp step interval_ms (mouse_api.h MouseSinkSpec)
 //        14 rom set        17 words: flags (b0 DescCode::romset_version, b1 DescCode::romset_pick), 3 sizes (0 = none), role ext size_text example max choice_key auto_label want head_bytes
 //                          window_off mirror_size mirror_stride clear_below (romset.h RomSetSpec; role, ext, size_text, example, choice_key, auto_label are strings)
-//        15 window media   15 words: prefix nslots base stride max_image mount_reg mount_step track_bytes ntracks dlog_status dlog_track dlog_drive dlog_pop idle_flush_ms max_dirty_ms (winslot.h)
+//        15 window media   15 words: prefix nslots base stride max_image mount_reg mount_step track_bytes ntracks dlog_status dlog_track dlog_drive dlog_pop idle_flush_ms max_dirty_ms (winslot.h),
+//                          or 17 with the optional ro_reg size_reg
 //        16 sector media   12 words: prefix nunits mount_reg mount_step feat_reg feat_sectors mbox_status mbox_lba mbox_done stage_off idle_sync_ms done_tag_mask (sectors.h)
 //        17 media replace  u32 count, then per entry the index of the media slot (ascending) and the label (MediaSlot::replace)
 //                          (a ROM's flag bit 2 in section 3 says that the core's code checks its content, DescCode::rom_check[i])

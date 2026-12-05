@@ -104,6 +104,7 @@ static void compare_tables(const CoreDesc &want, const CoreDesc &got)
         EQN("winmedia track_bytes", a.track_bytes, b.track_bytes); EQN("winmedia ntracks", a.ntracks, b.ntracks); EQN("winmedia dlog_status", a.dlog_status, b.dlog_status);
         EQN("winmedia dlog_track", a.dlog_track, b.dlog_track); EQN("winmedia dlog_drive", a.dlog_drive, b.dlog_drive); EQN("winmedia dlog_pop", a.dlog_pop, b.dlog_pop);
         EQN("winmedia idle_flush_ms", a.idle_flush_ms, b.idle_flush_ms); EQN("winmedia max_dirty_ms", a.max_dirty_ms, b.max_dirty_ms);
+        EQN("winmedia ro_reg", a.ro_reg, b.ro_reg); EQN("winmedia size_reg", a.size_reg, b.size_reg);
     }
     EQN("has sector_media", want.sector_media != 0, got.sector_media != 0);
     if (want.sector_media && got.sector_media) {

@@ -318,7 +318,7 @@ static const FileType filetypes[2 + CBM1541_NFILETYPES] = {
   | 12 picture window | `[fbwin]` | fbwin |
   | 13 mouse | `[mouse]` | mouse |
   | 14 rom set | `[romset]` | romset (`version`, `pick`: hooks) |
-  | 15 window media | `[window_media]` | window_media |
+  | 15 window media | `[window_media]` (optional `ro_reg`, `size_reg`) | window_media |
   | 16 sector media | `[sector_media]` | sector_media |
   | 17 media replace | `replace` in a `[[media]]` | MediaSlot::replace |
   | 18 key rows | `[[key]]` | none: the key table (`CoreKey`, `menuintent.h`) |

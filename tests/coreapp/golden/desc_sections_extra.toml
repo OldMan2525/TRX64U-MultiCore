@@ -1,5 +1,6 @@
 # T239.3 D17 part 2: what no compiled-in descriptor of the application has together, to prove the other sections and the hooks: a ROM whose content the core's code checks,
-# a second picture, a core that takes the keys that are down, a ROM set whose format the core's code does not provide, and a media slot with a replace action.
+# a second picture, a core that takes the keys that are down, a ROM set whose format the core's code does not provide, a media slot with a replace action, and window media
+# with the optional read-only flag and size registers (WindowMediaSpec::ro_reg, size_reg, the Atari ST's).
 # tests/coreapp/test_descsec.cc reads it and asserts the values below.
 [core]
 id = "XTRA"
@@ -72,3 +73,22 @@ state = "extra.tape"
 name = "Disk"
 state = "extra.disk"
 replace = "Replace Disk"
+
+[window_media]
+prefix = "DF"
+nslots = 2
+base = 0x700000
+stride = 0x100000
+max_image = 901120
+mount_reg = 0x100
+mount_step = 0x10
+track_bytes = 5632
+ntracks = 160
+dlog_status = 0x1F0
+dlog_track = 0x1F1
+dlog_drive = 0x1F2
+dlog_pop = 0x1F3
+idle_flush_ms = 1000
+max_dirty_ms = 5000
+ro_reg = 0x101
+size_reg = 0x104

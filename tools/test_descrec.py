@@ -875,6 +875,17 @@ class MoreSections(unittest.TestCase):
         self.assertEqual((r["window_media"]["prefix"], r["window_media"]["nslots"], r["sector_media"]["nunits"]), ("DF", 4, 2))
         self.assertEqual((r["pad"]["regs"], r["pad"]["per_pad"]), ([464, 0], True))
 
+    def test_window_media_optional_ro_and_size(self):
+        # WindowMediaSpec::ro_reg / size_reg: a record without them keeps its 15 words, one that names either gets 17 and reads back
+        doc = D.decoded_to_doc(D.parse_desc(self.a))
+        self.assertNotIn("ro_reg", doc["window_media"])
+        doc["window_media"]["ro_reg"], doc["window_media"]["size_reg"] = 0x101, 0x104
+        b = D.compile_desc(doc)
+        r = D.parse_desc(b)
+        self.assertEqual((r["window_media"]["ro_reg"], r["window_media"]["size_reg"]), (0x101, 0x104))
+        self.assertEqual(D.compile_desc(D.decoded_to_doc(r)), b)
+        self.assertEqual(len(b), len(self.a) + 8)
+
     def test_what_no_descriptor_has_together(self):
         r = D.parse_desc(self.x)
         self.assertTrue(r["rom"][0]["check"] and not r["rom"][1]["check"])

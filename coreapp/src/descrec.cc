@@ -820,7 +820,9 @@ static int parse_sections(Rd &r, uint32_t off, uint32_t size, DescRecord *out, u
             out->sec->romset_pick = (fl & 2) != 0;
             out->sec->has_romset = true;
         } else if (id == 15) {
-            NEED(15);
+            if (len != 4 * 15 && len != 4 * 17) {                             // 15 words, or 17 with the optional ro_reg and size_reg
+                return r.fail("description record, section %s: %u bytes, 60 or 68 expected", nm, (unsigned)len);
+            }
             WindowMediaSpec &w = out->sec->winmedia;
             memset(&w, 0, sizeof(w));
             w.prefix = r.str(SW(0), &bad);
@@ -837,6 +839,12 @@ static int parse_sections(Rd &r, uint32_t off, uint32_t size, DescRecord *out, u
             w.mount_reg = (uint16_t)u16[0]; w.mount_step = (uint16_t)u16[1]; w.track_bytes = SW(7); w.ntracks = (uint16_t)nt;
             w.dlog_status = (uint16_t)u16[2]; w.dlog_track = (uint16_t)u16[3]; w.dlog_drive = (uint16_t)u16[4]; w.dlog_pop = (uint16_t)u16[5];
             w.idle_flush_ms = (uint16_t)u16[6]; w.max_dirty_ms = (uint16_t)u16[7];
+            if (len == 4 * 17) {
+                if (SW(15) > 65535 || SW(16) > 65535) {
+                    return r.fail("description record, section %s: ro_reg or size_reg is out of range", nm);
+                }
+                w.ro_reg = (uint16_t)SW(15); w.size_reg = (uint16_t)SW(16);
+            }
             out->sec->has_winmedia = true;
         } else if (id == 16) {
             NEED(12);

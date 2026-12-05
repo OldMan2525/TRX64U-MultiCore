@@ -129,7 +129,8 @@ static const char *check_engines(const CoreDesc *d, const OpRegistry &reg)
         if (w.base + w.nslots * w.stride > 0x01000000u) return "window_media: the slots do not fit in the DDR2 window";
         if ((uint32_t)w.ntracks * w.track_bytes < w.max_image) return "window_media: the tracks do not cover the largest image";
         if (w.mount_reg + w.mount_step * (w.nslots - 1) >= REG_LIMIT || w.dlog_status >= REG_LIMIT || w.dlog_track >= REG_LIMIT ||
-            w.dlog_drive >= REG_LIMIT || w.dlog_pop >= REG_LIMIT) {
+            w.dlog_drive >= REG_LIMIT || w.dlog_pop >= REG_LIMIT || (w.ro_reg && w.ro_reg + w.mount_step * (w.nslots - 1) >= REG_LIMIT) ||
+            (w.size_reg && w.size_reg + w.mount_step * (w.nslots - 1) + 3 >= REG_LIMIT)) {
             return "window_media: a register outside the register block";
         }
         if (!w.idle_flush_ms || !w.max_dirty_ms) return "window_media: the flush policy needs both times";
