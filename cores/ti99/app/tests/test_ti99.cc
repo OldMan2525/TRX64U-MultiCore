@@ -63,7 +63,7 @@ int main()
     snprintf(re, sizeof(re), "12'h%03X: stride_r\\[7:0\\]\\s*<= wdata", TI99_FB_STRIDE); CHECK(has(regs, re));
     snprintf(re, sizeof(re), "base_r = 32'h%08X", TI99_FB_ADDR); CHECK(has(regs, re));
     snprintf(re, sizeof(re), "stride_r = 32'h%08X", TI99_FB_STRIDE_BYTES); CHECK(has(regs, re));
-    CHECK(has(regs, "cfg_r = 8'h04"));                                      // the reset value: the 32K RAM card on, as the setting's default
+    CHECK(has(regs, "cfg_r = 8'h0C"));                                      // the reset value: the 32K RAM card and the disk controller on, as the settings' defaults
     CHECK(has(core, "wire \\[7:0\\] status = \\{6'b000000, held_q, rst_q\\}"));   // b1 held, b0 in reset
     CHECK_EQ(TI99_ST_HELD, 2);
     CHECK(has(core, "\\.cpu_turbo\\(cfg_s2\\[0\\]\\)") && has(core, "\\.swap_joysticks\\(cfg_s2\\[1\\]\\)") && has(core, "\\.enable_ram32k\\(cfg_s2\\[2\\]\\)"));   // the three CFG bits the settings drive
@@ -78,8 +78,13 @@ int main()
     CHECK_EQ(d.video.reg_fb_base, TI99_FB_BASE); CHECK_EQ(d.video.reg_fb_stride, TI99_FB_STRIDE);
     CHECK_EQ(d.freeze.reg_status, TI99_STATUS); CHECK_EQ(d.freeze.mask, TI99_ST_HELD);
 
-    // what the menu has: five ROMs, three settings on bits of CFG, two tasks
-    CHECK_EQ(d.nroms, 5); CHECK_EQ(d.nsettings, 3); CHECK_EQ(d.ntasks, 2); CHECK_EQ(d.nfiletypes, 0); CHECK_EQ(d.nmedia, 0);
+    // what the menu has: five ROMs and the disk controller's two DSR halves (optional), four settings on bits of CFG, the tasks of the media,
+    // four file types (.dsk, .tap, .wav, .bin), five media rows (DSK1-3, Tape, Cartridge)
+    CHECK_EQ(d.nroms, 7); CHECK_EQ(d.nsettings, 4); CHECK_EQ(d.ntasks, 10); CHECK_EQ(d.nfiletypes, 4); CHECK_EQ(d.nmedia, 5);
+    CHECK(!d.roms[5].required && !d.roms[6].required);
+    CHECK_STR(d.settings[3].key, "Disk controller"); CHECK_EQ(d.settings[3].def, 1); CHECK_EQ(d.settings[3].bind->shift, 3);
+    CHECK(has(core, "\\.enable_fdc\\(cfg_s2\\[3\\]\\)"));
+    CHECK_STR(d.service_op, "ti99.service");
     CHECK_STR(d.settings[0].key, "32K RAM card"); CHECK_EQ(d.settings[0].def, 1); CHECK_EQ(d.settings[0].bind->reg, TI99_CFG); CHECK_EQ(d.settings[0].bind->shift, 2);
     CHECK_STR(d.settings[1].key, "CPU speed"); CHECK_EQ(d.settings[1].bind->shift, 0);
     CHECK_STR(d.settings[2].key, "Joystick ports"); CHECK_EQ(d.settings[2].bind->shift, 1);
@@ -137,6 +142,102 @@ int main()
         OpIn in2 = in_blob("data", other.data(), (uint32_t)other.size());
         CHECK_EQ(ops_call(&c, "ti99.put_hb", &in2, 1, &res), OPE_FAILED);
         CHECK(strstr(res.msg, "read-back") != 0);
+        delete c.ops;
+    }
+    // the media through the window: a model of the wishbone map (24 bit, the address the app's offset, WBHI and WBADD make) with the disk controller's
+    // registers, the sector buffer, the cartridge ROM and the cassette deck; the service answers a read and a write of the controller as Mega99's fdc_task
+    {
+        struct WbIo : FakeIo {
+            std::map<uint32_t, uint8_t> wb;
+            uint32_t a(uint32_t off) { return ((uint32_t)regs[TI99_WBHI] << 16) + off + ((uint32_t)regs[TI99_WBADD] << 8); }
+            std::vector<uint8_t> acks;
+            void rom_write(uint32_t off, const void *p, uint32_t n)
+            {
+                for (uint32_t i = 0; i < n; i++) {
+                    uint32_t ad = a(off + i);
+                    wb[ad] = ((const uint8_t *)p)[i];
+                    if (ad == 0x803002) { acks.push_back(wb[ad]); if (!wb[ad]) wb[0x803001] = 0; }   // the falling ack ends the request
+                }
+            }
+            void rom_read(uint32_t off, void *p, uint32_t n) { for (uint32_t i = 0; i < n; i++) ((uint8_t *)p)[i] = wb[a(off + i)]; }
+        } io;
+        FakeFs fs;
+        CoreCtx c; memset(&c, 0, sizeof(c));
+        c.desc = &d; c.io = &io; c.fs = &fs;
+        snprintf(c.media_dir, sizeof(c.media_dir), "/usb0");
+        PxRec px;
+        Settings st(d.settings, d.nsettings, d.store, &fs, "/sd/ti99.cfg", 0);
+        st.load();
+        c.settings = &st;
+        Video vid(d.video, &px, &io);
+        c.video = &vid;
+        OpResult res;
+        // a blank disk is made, then mounted in DSK2: shape SSSD (9 sectors), mounted bit 5
+        OpIn nm = in_str("name", "work");
+        CHECK_EQ(ops_call(&c, "ti99.new_disk", &nm, 1, &res), OPE_OK);
+        CHECK(fs.has("/usb0/work.dsk"));
+        std::vector<uint8_t> img = fs.files["/usb0/work.dsk"];
+        CHECK_EQ((int)img.size(), 360 * 256);
+        CHECK(img[0x0D] == 'D' && img[0x0E] == 'S' && img[0x0F] == 'K' && img[0x0C] == 9 && img[0x11] == 40 && img[0x38] == 0x03 && !memcmp(img.data(), "WORK      ", 10));
+        for (int i = 0; i < 360 * 256; i++) img[i] = (uint8_t)(i * 31 + (i >> 8));
+        memcpy(img.data(), fs.files["/usb0/work.dsk"].data(), 256);
+        fs.put("/usb0/work.dsk", img);
+        OpIn mt[3] = { in_str("path", "/usb0/work.dsk"), in_int("drive", 1), in_int("boot", 0) };
+        CHECK_EQ(ops_call(&c, "ti99.mount", mt, 3, &res), OPE_OK);
+        CHECK_EQ(io.wb[0x803003], 9);
+        CHECK_EQ(io.wb[0x803000], 0x20);
+        // the controller asks for track 3, side 0, sector 5 of DSK2: the sector is at (3 * 9 + 5) * 256
+        io.wb[0x803001] = 0x20; io.wb[0x803004] = 3 << 1; io.wb[0x803005] = 5;
+        CHECK_EQ(ops_call(&c, "ti99.service", 0, 0, &res), OPE_OK);
+        CHECK(io.acks.size() == 2 && io.acks[0] == 1 && io.acks[1] == 0);
+        bool same = true;
+        for (int i = 0; i < 256; i++) same = same && io.wb[0x802000 + i] == img[(3 * 9 + 5) * 256 + i];
+        CHECK(same);
+        // and writes sector 7 of track 10: the buffer goes into the file
+        for (int i = 0; i < 256; i++) io.wb[0x802000 + i] = (uint8_t)(0xA0 ^ i);
+        io.wb[0x803001] = 0x02; io.wb[0x803004] = 10 << 1; io.wb[0x803005] = 7;
+        CHECK_EQ(ops_call(&c, "ti99.service", 0, 0, &res), OPE_OK);
+        same = true;
+        for (int i = 0; i < 256; i++) same = same && fs.files["/usb0/work.dsk"][(10 * 9 + 7) * 256 + i] == (uint8_t)(0xA0 ^ i);
+        CHECK(same);
+        OpIn ej = in_int("drive", 1);
+        CHECK_EQ(ops_call(&c, "ti99.eject", &ej, 1, &res), OPE_OK);
+        CHECK_EQ(io.wb[0x803000], 0x00);
+
+        // a .tap goes into the deck's ring after 768 bytes of leader; CTRL is play + 1 bit, rate 1151
+        std::vector<uint8_t> tap(300);
+        for (size_t i = 0; i < tap.size(); i++) tap[i] = (uint8_t)(i ? i * 3 : 0xFF);
+        fs.put("/usb0/prog.tap", tap);
+        OpIn tp = in_str("path", "/usb0/prog.tap");
+        CHECK_EQ(ops_call(&c, "ti99.tape_insert", &tp, 1, &res), OPE_OK);
+        CHECK_EQ(io.wb[0x7F1000], 0x09);
+        CHECK_EQ(io.wb[0x7F1001] | (io.wb[0x7F1002] << 8), 1151);
+        uint32_t tail = io.wb[0x7F1005] | (io.wb[0x7F1006] << 8);
+        CHECK_EQ((int)tail, 768 + 300);
+        CHECK(io.wb[0x7F0000] == 0 && io.wb[0x7F0000 + 767] == 0 && io.wb[0x7F0000 + 768] == 0xFF && io.wb[0x7F0000 + 770] == 6);
+
+        // the recorder: two bytes with CS1, then the motor stops; Save recording writes them
+        io.wb[0x7F1007] = 0x85; io.wb[0x7F1008] = 0xFF;
+        // the model has no FIFO: the service reads STATUS, then DATA; give it one byte per service call
+        CHECK_EQ(ops_call(&c, "ti99.service", 0, 0, &res), OPE_OK);
+        OpIn sv = in_str("name", "rec");
+        io.wb[0x7F1007] = 0x00;
+        CHECK_EQ(ops_call(&c, "ti99.service", 0, 0, &res), OPE_OK);
+        CHECK_EQ(ops_call(&c, "ti99.tape_save", &sv, 1, &res), OPE_OK);
+        CHECK(fs.has("/usb0/rec.tap"));
+
+        // a cartridge pair: GAMEC.bin (16 KB: two banks) and GAMEG.bin (8 KB: GROM 3)
+        std::vector<uint8_t> rom(16384), grom(8192);
+        for (size_t i = 0; i < rom.size(); i++) rom[i] = (uint8_t)(i * 5 + 1);
+        for (size_t i = 0; i < grom.size(); i++) grom[i] = (uint8_t)(i * 9 + 2);
+        fs.put("/usb0/GAMEC.bin", rom); fs.put("/usb0/GAMEG.bin", grom);
+        OpIn ct = in_str("path", "/usb0/GAMEC.bin");
+        ops_call(&c, "ti99.cart", &ct, 1, &res);                    // the reset at the end needs the ROMs; the images are in by then
+        same = true;
+        for (int i = 0; i < 16384; i++) same = same && io.wb[0x200000 + i] == rom[i];
+        for (int i = 0; i < 6144; i++) same = same && io.wb[0x100000 + 3 * 0x2000 + i] == grom[i];
+        CHECK(same);
+        CHECK_EQ(io.wb[0x030000], 0x10);                             // bank mask width 1, not inverted
         delete c.ops;
     }
     DONE("test_ti99");

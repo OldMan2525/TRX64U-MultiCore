@@ -100,7 +100,7 @@ CORES = [
          needed="the image; without it the machine's boot ROM shows its own error",
          sources="cores/zxnext/app/lib/zxnext.cc (mount_default, sd_card); cores/zxnext/app/lib/zxnext_regs.h"),
     dict(id="ti99", match=("ti-99",), title="TI-99/4A", folder="ti99",
-         files="`994a_rom_hb.u610`, `994a_rom_lb.u611` 4,096 bytes each (console ROM, high and low bytes); `994a_grom0.u500`, `994a_grom1.u501`, `994a_grom2.u502` 6,144 bytes each (MAME `ti99_4a` names)",
+         files="`994a_rom_hb.u610`, `994a_rom_lb.u611` 4,096 bytes each (console ROM, high and low bytes); `994a_grom0.u500`, `994a_grom1.u501`, `994a_grom2.u502` 6,144 bytes each (MAME `ti99_4a` names); optional `fdc_dsr.u26`, `fdc_dsr.u27` 4,096 bytes each (disk controller DSR, MAME `ti99_fdc`)",
          needed="all five",
          sources="cores/ti99/app/lib/ti99.cc (roms)"),
     dict(id="neogeo", match=("neo geo",), title="SNK Neo Geo (MVS / AES)", folder="neogeo",
@@ -131,7 +131,7 @@ TREE = {
     "cpc": "os464.rom basic464.rom  os664.rom basic664.rom  os6128.rom basic6128.rom  amsdos.rom",
     "zxnext": "next.img (a whole SD card image)",
     "neogeo": "sp-s2.sp1 neo-epo.sp1 uni-bios.rom  000-lo.lo  sfix.sfix  romsets.xml",
-    "ti99": "994a_rom_hb.u610  994a_rom_lb.u611  994a_grom0.u500  994a_grom1.u501  994a_grom2.u502",
+    "ti99": "994a_rom_hb.u610  994a_rom_lb.u611  994a_grom0.u500  994a_grom1.u501  994a_grom2.u502  fdc_dsr.u26  fdc_dsr.u27",
 }
 
 

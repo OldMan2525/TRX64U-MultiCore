@@ -70,6 +70,8 @@
     { "TI-99/4A", "ti99", "GROM 0 (system)", "994a_grom0.u500|994a_grom0.bin|994a_grom0", { 6144, 0, 0 }, 1, 0 },
     { "TI-99/4A", "ti99", "GROM 1 (BASIC)", "994a_grom1.u501|994a_grom1.bin|994a_grom1", { 6144, 0, 0 }, 1, 0 },
     { "TI-99/4A", "ti99", "GROM 2 (BASIC)", "994a_grom2.u502|994a_grom2.bin|994a_grom2", { 6144, 0, 0 }, 1, 0 },
+    { "TI-99/4A", "ti99", "Disk controller DSR (low)", "fdc_dsr.u26|fdc_dsr_u26.bin", { 4096, 0, 0 }, 0, 0 },
+    { "TI-99/4A", "ti99", "Disk controller DSR (high)", "fdc_dsr.u27|fdc_dsr_u27.bin", { 4096, 0, 0 }, 0, 0 },
     { "TRX64U", "c64", "BASIC", "basic-901226-01.bin|basic.bin|basic.901226-01|basic.901226-01.bin|basic.rom", { 8192, 0, 0 }, 1, 0 },
     { "TRX64U", "c64", "KERNAL", "kernal-901227-03.bin|kernal.bin|kernal.901227-03|kernal.901227-03.bin|kernal.rom", { 8192, 0, 0 }, 1, 0 },
     { "TRX64U", "c64", "CHAR", "chargen-901225-01.bin|chars.bin|characters.901225-01|characters.901225-01.bin|chargen.bin|chars.rom", { 4096, 0, 0 }, 1, 0 },

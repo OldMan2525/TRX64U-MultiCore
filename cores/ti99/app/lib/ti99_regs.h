@@ -9,7 +9,7 @@
 
 #define TI99_ID0        TI99_OFS(DRV_ident_id_ADDR)             // "TI99"
 #define TI99_CTRL       TI99_OFS(DRV_machine_ctrl_ADDR)         // b0 reset hold, b1 halt; the application writes none
-#define TI99_CFG        TI99_OFS(DRV_machine_cfg_ADDR)          // b0 turbo CPU, b1 swap joysticks, b2 32K RAM card (reset value 0x04), b3 disk controller, b4 1K scratchpad
+#define TI99_CFG        TI99_OFS(DRV_machine_cfg_ADDR)          // b0 turbo CPU, b1 swap joysticks, b2 32K RAM card (reset value 0x04), b3 disk controller (on at reset: 0x0C), b4 1K scratchpad
 #define TI99_WBADD      TI99_OFS(DRV_machine_wbadd_ADDR)        // added to bits 15:8 of the wishbone address (GROM n = n * 0x20)
 #define TI99_WBHI       TI99_OFS(DRV_machine_wbhi_ADDR)         // upper byte of the 24-bit wishbone address behind the 64 KB ROM aperture
 #define TI99_STATUS     TI99_OFS(DRV_machine_status_ADDR)       // b0 the machine is in reset, b1 held (Freeze)
@@ -37,5 +37,23 @@
 #define TI99_ROM_LB     0x1000u
 #define TI99_ROM_BYTES  4096u
 #define TI99_GROM_BYTES 6144u
+
+// the media behind the same window (ti99.cc): Mega99's disk controller (peb_fdc) at 0x800000, the cartridge ROM (cartridge_rom) at 0x200000 with its control
+// at 0x030000, GROMs 3..5 for cartridges, the cassette deck (rtl/trx/ti99_tape.v) at 0x7F0000
+#define TI99_HI_FDC        0x80u       // DSR ROM 0x0000-0x1FFF (8 KB), sector buffer 0x2000 (256), registers 0x3000-0x3006
+#define TI99_FDC_BUF       0x2000u     // through the KERNAL block of the aperture (offset = linear)
+#define TI99_FDC_REGS      0x3000u     // +0 mounted/wp, +1 read/write request, +2 ack, +3 shape, +4 track and side, +5 sector, +6 command
+#define TI99_HI_CROM       0x20u       // cartridge ROM bank n: TI99_WBADD = n * 0x20, 8 KB at offset 0
+#define TI99_HI_CROM_CTRL  0x03u       // cartridge ROM control: +0 b7:4 bank mask width, b3 inverted bank order
+#define TI99_CROM_BANKS    3           // CROM_BANKS of ti99_core.v
+#define TI99_HI_TAPE       0x7Fu
+#define TI99_TAPE_DATA     0x0000u     // the ring, 2048 bytes
+#define TI99_TAPE_RING     2048u
+#define TI99_TAPE_CTRL     0x1000u
+#define TI99_TAPE_RATE     0x1001u
+#define TI99_TAPE_HEAD     0x1003u
+#define TI99_TAPE_TAIL     0x1005u
+#define TI99_TAPE_STATUS   0x1007u
+#define TI99_TAPE_REC      0x1008u
 
 #endif

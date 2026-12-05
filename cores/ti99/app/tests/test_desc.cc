@@ -221,7 +221,7 @@ int main(int, char **argv)
             }
         }
         printf("T206: walked %d CBM image types, %d others\n", seen_cbm, seen_other);
-        CHECK(seen_cbm == 0 && seen_other == 0);                    // the TI-99/4A has no file type
+        CHECK(seen_cbm == 0 && seen_other == 1);                    // the TI-99/4A's .dsk (DSK1-3, "Mount DSK1 and reset"); .tap, .wav and .bin mount nothing
     }
 
     // T184 D3: the WiFi is set in the host. A core keeps no WiFi key of its own (no "WiFi ...", no "Wi-Fi SSID" / "Wi-Fi Password": the host's settings are the store's)
@@ -359,14 +359,15 @@ int main(int, char **argv)
         }
     }
 
-    // the real core: two tasks, Reset and Reload ROMs, nothing to ask, three settings
-    CHECK(ti99_desc.ntasks == 2 && !ti99_desc.tasks[0].ask && !ti99_desc.tasks[1].ask && ti99_desc.nsettings == 3);
+    // the real core: Reset and Reload ROMs first, asking nothing, then the media's tasks (two of them ask for a name); four settings
+    CHECK(ti99_desc.ntasks == 10 && !ti99_desc.tasks[0].ask && !ti99_desc.tasks[1].ask && ti99_desc.nsettings == 4);
+    CHECK(ti99_desc.tasks[4].ask && ti99_desc.tasks[8].ask && ti99_desc.tasks[8].pick_dir);
     // golden menu lists
     golden(&ti99_desc, "ti99");
 
     // the whitelist as a property: every entry is one of the descriptor's own or a fixed one; nothing of the C64 machine anywhere
     static const char *const forbidden[] = { "Drive A", "SID", "REU", "Monitor", "Printer", "Modem", "LED", "Power", "Stream",
-                                             "Assembly", ".u2a", "Flash Config", "Save to Flash", "Interface Type", "Tape", "Turbo", 0 };
+                                             "Assembly", ".u2a", "Flash Config", "Save to Flash", "Interface Type", "Turbo", 0 };   // "Tape" is the TI's own cassette (CS1)
     for (const CoreDesc *const *p0 = core_table; *p0; p0++) {
         const CoreDesc *d1 = *p0;
         const CoreDesc *const *p = &d1;

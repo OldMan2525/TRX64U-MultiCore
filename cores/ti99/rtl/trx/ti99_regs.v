@@ -3,7 +3,7 @@
 // registers as vc20_regs.vhd (ack one clock after re/we, read data registered, pixel layer page 6 forwarded). Written for this project.
 //   000-003 ID "TI99"   004 CAPS 0xC0   005 CAPS2 0x02   008-00B BUILD   010 IRQ_EN   014 IRQ_CAUSE (W1C)   020-027 DDR_CAL
 //   0A0 CTRL   b0 reset hold, b1 halt
-//   0A1 CFG    (reset value 0x04) b0 turbo CPU, b1 swap joysticks, b2 32K RAM card, b3 disk controller, b4 1K scratchpad mirror (as Mega99)
+//   0A1 CFG    (reset value 0x0C) b0 turbo CPU, b1 swap joysticks, b2 32K RAM card, b3 disk controller, b4 1K scratchpad mirror (as Mega99)
 //   0A2 WBADD  added to bits 15:8 of the wishbone address (ti99_win)
 //   0A3 WBHI   upper byte of the 24-bit wishbone address behind the 64 KB ROM aperture (ti99_win)
 //   0A4 STATUS b0 machine in reset, b1 held
@@ -60,7 +60,7 @@ module ti99_regs (
     localparam [11:0] R_VIDEO_FB_BASE = 12'h0C4;
     localparam [11:0] R_VIDEO_FB_STRIDE = 12'h0C8;
     // <<< generated
-    reg [7:0]  ctrl_r = 8'h00, cfg_r = 8'h04, wbhi_r = 8'h00, wbadd_r = 8'h00, irq_en = 8'h00, cause = 8'h00, q = 8'h00;
+    reg [7:0]  ctrl_r = 8'h00, cfg_r = 8'h0C, wbhi_r = 8'h00, wbadd_r = 8'h00, irq_en = 8'h00, cause = 8'h00, q = 8'h00;
     reg [31:0] base_r = 32'h01D00000, stride_r = 32'h00100000;
     reg        q_p6 = 1'b0, ack_r = 1'b0;
     reg [15:0] f_a = 0, f_b = 0, f_q = 0, o_a = 0, o_b = 0, o_q = 0;

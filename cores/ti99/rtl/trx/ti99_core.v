@@ -69,7 +69,7 @@ module ti99_core (
     // ---------------------------------------------------------------- the app's settings into sys_clk
     wire [7:0] ctrl, cfg, wbhi, wbadd;
     wire [31:0] fb_base, fb_stride;
-    (* ASYNC_REG = "TRUE" *) reg [7:0] ctrl_s1 = 8'h00, ctrl_s2 = 8'h00, cfg_s1 = 8'h04, cfg_s2 = 8'h04;
+    (* ASYNC_REG = "TRUE" *) reg [7:0] ctrl_s1 = 8'h00, ctrl_s2 = 8'h00, cfg_s1 = 8'h0C, cfg_s2 = 8'h0C;
     always @(posedge sys_clk) begin
         ctrl_s1 <= ctrl; ctrl_s2 <= ctrl_s1;
         cfg_s1  <= cfg;  cfg_s2  <= cfg_s1;
@@ -91,6 +91,8 @@ module ti99_core (
         .dma_done_tgl(dma_done_tgl), .dma_rdata(dma_rdata),
         .m_adr(m_adr), .m_dat(m_dat), .m_we(m_we), .m_stb(m_stb), .m_cyc(m_cyc), .s_dat(s_dat), .s_ack(s_ack), .busy(w_busy)
     );
+
+    wire        tape_sel = m_adr[23:16] == 8'h7F;     // the cassette deck's slave (below), not the mainboard's
 
     // ---------------------------------------------------------------- keyboard and joysticks
     wire [0:47] key_state;
@@ -122,19 +124,26 @@ module ti99_core (
         .enable_1kscratch(cfg_s2[4]), .swap_joysticks(cfg_s2[1]), .tipi_crubase(4'd0),
         .vdp_hsync(vdp_hsync), .vdp_vsync(vdp_vsync), .vdp_cburst(vdp_cburst), .vdp_color(vdp_color), .vdp_color_en(vdp_color_en),
         .vdp_extvideo(vdp_extvideo),
-        .audio_in(16'd0), .audio_out(audio_out),
+        .audio_in(tape_audio), .audio_out(audio_out),
         .key_state(key_state), .alpha_state(1'b0), .joy1(tj1), .joy2(tj2),
         .synth_key_state(48'd0), .synth_keys_enabled(1'b0),
         .cs1_cntrl(cs1), .cs2_cntrl(cs2), .audio_gate(audio_gate), .mag_out(mag_out), .drive_activity(drive_activity),
         .tipi_clk(1'b0), .tipi_rt(1'b0), .tipi_le(1'b0), .tipi_reset(tipi_reset), .tipi_dout(1'b0), .tipi_din(tipi_din), .tipi_dc(1'b0),
         .debug_pc(dbg_pc), .debug_st(dbg_st), .debug_wp(dbg_wp), .debug_ir(dbg_ir), .debug_vdp_addr(dbg_va), .debug_grom_addr(dbg_ga),
-        .wb_adr_i(m_adr), .wb_dat_i(m_dat), .wb_dat_o(wb_dat_o_w), .wb_we_i(m_we), .wb_sel_i(1'b1), .wb_stb_i(m_stb),
-        .wb_ack_o(wb_ack_o_w), .wb_cyc_i(m_cyc),
+        .wb_adr_i(m_adr), .wb_dat_i(m_dat), .wb_dat_o(wb_dat_o_w), .wb_we_i(m_we), .wb_sel_i(1'b1), .wb_stb_i(m_stb & ~tape_sel),
+        .wb_ack_o(wb_ack_o_w), .wb_cyc_i(m_cyc & ~tape_sel),
         .dma_adr_o(dma_adr_o), .dma_dat_o(dma_dat_o), .dma_dat_i(32'd0), .dma_we_o(dma_we_o), .dma_sel_o(dma_sel_o),
         .dma_stb_o(dma_stb_o), .dma_ack_i(1'b0), .dma_cyc_o(dma_cyc_o)
     );
-    assign s_dat = wb_dat_o_w;
-    assign s_ack = wb_ack_o_w;
+    // the cassette deck (ti99_tape.v) answers at wishbone 0x7F0000-0x7F1FFF, which the mainboard does not decode
+    wire [7:0]  tape_dat; wire tape_ack;
+    wire [15:0] tape_audio;
+    ti99_tape tape (
+        .clk(sys_clk), .reset(sys_rst), .ce3(clk_3mhz_en & ~hold), .cs1(cs1), .cs2(cs2), .mag_out(mag_out), .audio(tape_audio),
+        .adr(m_adr[12:0]), .dat_i(m_dat), .we(m_we), .stb(m_stb & tape_sel), .dat_o(tape_dat), .ack(tape_ack)
+    );
+    assign s_dat = tape_sel ? tape_dat : wb_dat_o_w;
+    assign s_ack = tape_sel ? tape_ack : wb_ack_o_w;
 
     // diagnostic trap: the first time the CPU's PC leaves the console ROM (>= 0x2000) after a reset; the state at that moment stays latched
     reg [15:0] pcp = 16'd0, irq_p = 16'd0, ir_pp = 16'd0;

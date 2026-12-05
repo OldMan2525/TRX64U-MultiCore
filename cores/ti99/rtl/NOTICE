@@ -2,7 +2,11 @@ TI-99/4A core: the machine is zeldin/Mega99 (https://github.com/zeldin/Mega99), 
 Licence: LGPL-3.0 (LICENSE-Mega99.txt in rtl/src); the Mega99 files carry no licence header, the licence is the upstream repository's; what each file states is listed below as found.
 Not vendored (artix7_hyperphy.v, the HyperRAM PHY, is in rtl/src but unused here; tms5200_crom.v reads tms5200_chirp_rom.hex, which is not in the tree: harmless while INCLUDE_VSP is 0): the board level files (tops, clock wizards, HyperRAM, MIG, QSPI, ICAP, the OpenRISC service processor and its MMIO, keyboard/PS2 front ends,
 TMDS/audio DACs) and clkgen.v, which rtl/trx/clkgen_nco.v replaces (a phase accumulator per clock enable that follows the host's System Mode, with a hold input).
-No ROM is part of this repository: the console ROM and the GROMs come from the person's stick (MAME ti99_4a set names).
+No ROM is part of this repository: the console ROM and the GROMs come from the person's stick (MAME ti99_4a set names); so does the disk controller's DSR
+(fdc_dsr.u26 / fdc_dsr.u27, MAME ti99_fdc), which is optional.
+The service processor's work for the disk controller and the cassette is done by the core's app (cores/ti99/app/lib/ti99.cc, after spsrc/main/fdc.c and
+tape.c of Mega99). rtl/trx/ti99_tape.v is written for this project after the behaviour of Mega99's gateware/spmmio_tape.v (the sample formats, the FM
+encoder of a .tap stream, the decoder of MAG OUT into bytes); it is not a copy of that file and is not in the file list below.
 
 Changes against upstream (full diff: rtl/mega99-trims.patch):
   mainboard.v   parameters INCLUDE_VSP, INCLUDE_TIPI, NUM_GROMS; ports clk_mode and clk_hold (to the replacement clkgen)

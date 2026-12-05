@@ -8,12 +8,13 @@ out=${OUT:-$here/build}
 mkdir -p "$out"
 cd "$out"
 fail=0
-for t in keys regs win pixw; do
+for t in keys regs win pixw tape; do
   case $t in
     keys) src="$c/rtl/trx/ti99_keys.v" ;;
     regs) src="$c/rtl/trx/ti99_regs.v" ;;
     win)  src="$c/rtl/trx/ti99_win.v" ;;
     pixw) src="$c/rtl/trx/ti99_pixw.v" ;;
+    tape) src="$c/rtl/trx/ti99_tape.v" ;;
   esac
   iverilog -g2012 -o "$t.vvp" "$src" "$here/tb_$t.v"
   vvp -n "$t.vvp" > "$t.log"

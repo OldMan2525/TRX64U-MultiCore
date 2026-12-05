@@ -13,6 +13,10 @@ folder = "ti99"
 store = "TI-99/4A Settings"
 min_contract = 1
 reset_ms = 20
+service_op = "ti99.service"
+service_period_ms = 10
+poll_when_frozen = true
+caps = ["floppy", "tape"]
 
 # 280 x 240 shown 3 x 3 (840 x 720, the generic application allows 1..3; the Scale setting of the video service fits or fills the screen from there), centred on 1920 x 1080;
 # the buffers are the core's reset values of FB_BASE / FB_STRIDE
@@ -71,6 +75,21 @@ sizes = [6144]
 required = true
 put_op = "ti99.put_grom2"
 
+# optional: the disk controller's DSR (MAME's ti99_fdc); without it the console does not see the controller
+[[rom]]
+role = "Disk controller DSR (low)"
+names = ["fdc_dsr.u26", "fdc_dsr_u26.bin"]
+sizes = [4096]
+required = false
+put_op = "ti99.put_dsr0"
+
+[[rom]]
+role = "Disk controller DSR (high)"
+names = ["fdc_dsr.u27", "fdc_dsr_u27.bin"]
+sizes = [4096]
+required = false
+put_op = "ti99.put_dsr1"
+
 # ---- settings: the bits of machine.cfg
 [[core_setting]]
 key = "32K RAM card"
@@ -91,6 +110,14 @@ group = "input"
 values = ["Normal", "Swapped"]
 reg_bind = { reg = "machine.cfg", shift = 1, mask = 1 }
 
+# CFG b3: Mega99's disk controller card (with the 32K card the reset value of CFG is 0x0C)
+[[core_setting]]
+key = "Disk controller"
+values = ["Off", "On"]
+default = 1
+when = "reset"
+reg_bind = { reg = "machine.cfg", shift = 3, mask = 1 }
+
 # ---- tasks
 [[task]]
 label = "Reset"
@@ -102,12 +129,149 @@ label = "Reload ROMs, reset"
 op = "machine.reload_roms"
 closes_menu = true
 
+[[task]]
+label = "Tape: Rewind"
+op = "ti99.tape_rewind"
+
+[[task]]
+label = "Tape: Eject"
+op = "ti99.tape_eject"
+
+[[task]]
+label = "Tape: Save recording"
+op = "ti99.tape_save"
+bind = [ { arg = "name", text = true } ]
+ask = "Name of the tape file"
+ask_state = "ti99.tape.suggest"
+
+[[task]]
+label = "Eject DSK1"
+op = "ti99.eject"
+bind = [ { arg = "drive", int = 0 } ]
+
+[[task]]
+label = "Eject DSK2"
+op = "ti99.eject"
+bind = [ { arg = "drive", int = 1 } ]
+
+[[task]]
+label = "Eject DSK3"
+op = "ti99.eject"
+bind = [ { arg = "drive", int = 2 } ]
+
+[[task]]
+label = "Create blank TI disk"
+op = "ti99.new_disk"
+bind = [ { arg = "name", text = true } ]
+ask = "Name of the new DSK"
+ask_state = "ti99.disk.suggest"
+pick_dir = true
+
+[[task]]
+label = "Remove cartridge"
+op = "ti99.cart_remove"
+closes_menu = true
+
+# ---- media: DSK1-3 (the disk controller), the cassette CS1, the cartridge
+[[media]]
+name = "DSK1"
+state = "ti99.dsk1.image"
+eject_op = "ti99.eject"
+eject_bind = [ { arg = "drive", int = 0 } ]
+exts = ".dsk"
+mount = "Mount DSK1"
+empty_tasks = "Create blank TI disk"
+
+[[media]]
+name = "DSK2"
+state = "ti99.dsk2.image"
+eject_op = "ti99.eject"
+eject_bind = [ { arg = "drive", int = 1 } ]
+exts = ".dsk"
+mount = "Mount DSK2"
+empty_tasks = "Create blank TI disk"
+
+[[media]]
+name = "DSK3"
+state = "ti99.dsk3.image"
+eject_op = "ti99.eject"
+eject_bind = [ { arg = "drive", int = 2 } ]
+exts = ".dsk"
+mount = "Mount DSK3"
+empty_tasks = "Create blank TI disk"
+
+[[media]]
+name = "Tape"
+state = "ti99.tape.image"
+eject_op = "ti99.tape_eject"
+exts = ".tap,.wav"
+mount = "Insert tape (CS1)"
+empty_tasks = "Tape: Save recording"
+mounted_tasks = "Tape: Rewind,Tape: Save recording"
+
+[[media]]
+name = "Cartridge"
+state = "ti99.cart.image"
+eject_op = "ti99.cart_remove"
+exts = ".bin"
+mount = "Insert cartridge and reset"
+eject_closes = true
+
+[[filetype]]
+ext = ".dsk"
+  [[filetype.action]]
+  label = "Mount DSK1"
+  op = "ti99.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 0 }, { arg = "boot", int = 0 } ]
+  [[filetype.action]]
+  label = "Mount DSK1 and reset"
+  op = "ti99.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 0 }, { arg = "boot", int = 1 } ]
+  closes_menu = true
+  [[filetype.action]]
+  label = "Mount DSK2"
+  op = "ti99.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 1 }, { arg = "boot", int = 0 } ]
+  [[filetype.action]]
+  label = "Mount DSK3"
+  op = "ti99.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 2 }, { arg = "boot", int = 0 } ]
+
+# OLD CS1 asks for PLAY: the deck runs while the TI's motor is on, so inserting is all
+[[filetype]]
+ext = ".tap"
+  [[filetype.action]]
+  label = "Insert tape (CS1)"
+  op = "ti99.tape_insert"
+  bind = [ { arg = "path", file = true } ]
+  closes_menu = true
+
+[[filetype]]
+ext = ".wav"
+  [[filetype.action]]
+  label = "Insert tape (CS1)"
+  op = "ti99.tape_insert"
+  bind = [ { arg = "path", file = true } ]
+  closes_menu = true
+
+# ...C.bin / ...8.bin / ...9.bin: ROM at >6000; ...G.bin: GROMs 3-5; the other half of a pair is loaded with it
+[[filetype]]
+ext = ".bin"
+  [[filetype.action]]
+  label = "Insert cartridge and reset"
+  op = "ti99.cart"
+  bind = [ { arg = "path", file = true } ]
+  closes_menu = true
+
 # ---- hotkeys (hk_defaults.h hk_typing): CTRL is a typing key on the TI, so the modifier is C= + CTRL, as for the other keyboard cores (T280 D5); then RESTORE menu, "+" / "-" volume,
 # R reset, J swap joystick ports, P picture mode. Keys as hotkeys.h: 0-63 = col * 8 + row, 64 = RESTORE, 255 = none
 [hotkeys]
 mod = [61, 58]
 actions = [64, 40, 43, 17, 34, 41, 255]
 pc_keys = true
+
+[mount]
+names = ["DSK1", "DSK2", "DSK3", "Tape"]
 
 # ---- the state block of the bug report (reads without side effects only; the probes are two-stage synchronised copies)
 

@@ -1,7 +1,16 @@
 TI-99/4A F1/home 0 task:Reset
 TI-99/4A F1/home 1 task:Reload ROMs, reset
+TI-99/4A F1/home 2 task:Remove cartridge
+TI-99/4A F1/home 3 media:ti99.dsk1.image
+TI-99/4A F1/home 4 media:ti99.dsk2.image
+TI-99/4A F1/home 5 media:ti99.dsk3.image
+TI-99/4A F1/home 6 media:ti99.tape.image
+TI-99/4A F1/home 7 media:ti99.cart.image
+TI-99/4A F1/home 8 fixed:10:Save as config...
+TI-99/4A F1/home 9 fixed:11:Load config...
 TI-99/4A F5/settings 0 set:32K RAM card
 TI-99/4A F5/settings 1 set:CPU speed
+TI-99/4A F5/settings 2 set:Disk controller
 TI-99/4A F5/input 0 set:Joystick ports
 TI-99/4A F8/expert 0 fixed:13:Actions
 TI-99/4A F8/expert 1 fixed:6:Restart core

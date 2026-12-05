@@ -18,15 +18,30 @@ reported in the core menu.
   CTRL is CTRL, left-arrow is QUIT (FCTN+=), DEL / Shift+DEL are DEL / INS, HOME is BEGIN, RUN/STOP is CLEAR, cursor keys as FCTN+S/D/E/X.
 - Host features of the generic application: reset, reload ROMs, settings menu, hotkey to the host menu.
 
+## Loading and saving programs (new in this branch, not yet tried on a board)
+- **Disk (DSK1-DSK3):** Mega99's TI disk controller (FD1771) with the app as its service processor. Needs the controller's DSR from MAME's `ti99_fdc`
+  set on the stick: `fdc_dsr.u26` and `fdc_dsr.u27` (4,096 bytes each; optional, without them the console does not see the controller). Images are V9T9
+  sector dumps (`.dsk`, SSSD 90 KB to DSDD 360 KB, read as Mega99 reads them); writes go straight into the file. In the Library a `.dsk` offers
+  Mount DSK1 / DSK1 and reset / DSK2 / DSK3; "Create blank TI disk" makes an initialised 90 KB SSSD disk. Setting "Disk controller" (On by default).
+  In BASIC: `SAVE DSK1.NAME`, `OLD DSK1.NAME`; Editor/Assembler and Extended BASIC load from disk as on the real machine.
+- **Cassette (CS1):** `.tap` (the byte stream Mega99 records, leader added on play) and `.wav` (PCM 8/16 bit, mono/stereo, 2-48 kHz). "Insert tape (CS1)"
+  makes it ready; it runs only while the TI's motor is on, so `OLD CS1` and pressing ENTER at "PRESS CASSETTE PLAY" is all. `SAVE CS1` is recorded
+  (the cassette output decoded into bytes); when the TI stops the motor the menu says how many bytes were recorded and "Tape: Save recording" writes a
+  `.tap` (answer N to "CHECK TAPE"). "Tape: Rewind" plays the tape from the start again.
+- **Cartridges:** plain images `.bin`: `...C.bin` / `...8.bin` (ROM at >6000, up to 3 banks of 8 KB, `...9.bin` inverted bank order) and `...G.bin`
+  (GROMs 3-5, 8 KB per GROM in the file); the other half of a C/G pair with the same name is loaded too. "Insert cartridge and reset"; "Remove cartridge".
+  `.rpk` (zip) is not read yet.
+
 ## Not tested yet / not done
 - Sound (TMS9919 and speech), joysticks, the turbo and 32K RAM card settings.
-- Cartridges (`.rpk`), disks (the disk controller DSR), tape, the p-code card; the TIPI and speech parts are left out of the build.
+- `.rpk` cartridges, bank-switched cartridges over 24 KB, the p-code card; the TIPI and speech parts are left out of the build.
+- Disk, cassette and `.bin` cartridges are built and checked in simulation and in the app's unit tests only (see above).
 - PAL / NTSC timing in all four System Modes (the clock follows the System Mode, but only one mode was run on a screen).
 
 ## How it is built
 `cores/ti99/rtl/src` is Mega99 trimmed to fit the 13,600 LUT / 40 BRAM partition (diff in `rtl/mega99-trims.patch`, files and sha256 in `rtl/NOTICE`).
 `rtl/trx` is ours: `ti99_win.v` (the app's ROM aperture to Mega99's wishbone map), `ti99_regs.v`, `ti99_keys.v`,
-`ti99_pixw.v` (picture into the DDR2 frame buffer), `clkgen_nco.v` (clock enables that follow the System Mode), `ti99_core.v`.
+`ti99_pixw.v` (picture into the DDR2 frame buffer), `clkgen_nco.v` (clock enables that follow the System Mode), `ti99_tape.v` (the cassette deck at wishbone 0x7F0000), `ti99_core.v`.
 The benches are in `sim/` (`iverilog -g2012`). The application side is the core's own app, `app/` (T280): `app/lib/ti99.cc` (ROM operations, hooks), `app/desc.toml` (menu data), `app/gateware.toml` (the register map), `app/sdk.toml` (what it is linked from), tests in `app/tests/`.
 
 The host's ROM aperture hands the core block-relative addresses (CHAR 0x0000, KERNAL 0x2000, BASIC 0x4000); `ti99_win.v` undoes that and

@@ -3,14 +3,27 @@ area F1 Home
   tab 1 Home
     task Reset (closes the menu)
     task Reload ROMs, reset (closes the menu)
+    task Remove cartridge (closes the menu)
+    media DSK1
+    media DSK2
+    media DSK3
+    media Tape
+    media Cartridge
+    fixed Save as config...
+    fixed Load config...
+  tab 0 Drive (a page)
 area F3 Library
   tab 1 Browse
     browser Browse
-
+      filetype .dsk: Mount DSK1 | Mount DSK1 and reset | Mount DSK2 | Mount DSK3
+      filetype .tap: Insert tape (CS1)
+      filetype .wav: Insert tape (CS1)
+      filetype .bin: Insert cartridge and reset
 area F5 TI-99/4A
   tab 1 TI-99/4A
     setting 32K RAM card = Off | On (default On, at next reset)
     setting CPU speed = Normal (3 MHz) | Fast (default Normal (3 MHz), live)
+    setting Disk controller = Off | On (default On, at next reset)
   tab 2 Input
     setting Joystick ports = Normal | Swapped (default Normal, live)
 area F8 System (shifted)
