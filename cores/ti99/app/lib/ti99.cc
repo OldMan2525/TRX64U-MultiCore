@@ -487,7 +487,7 @@ static int op_tape_save(CoreCtx *c, const OpArgs &a, OpOut &o)
 }
 
 // ---- cartridges: plain images (.bin), as the TI's cartridge tools name them: ...C.bin / ...8.bin / ...9.bin ROM at >6000 (8 KB banks,
-// up to 3: the core keeps 24 KB; 9 = inverted bank order), ...G.bin GROMs 3-5 (8 KB per GROM in the file, 6 KB used). The other half of a pair
+// up to 4: the core keeps 32 KB; 9 = inverted bank order), ...G.bin GROMs 3-7 (8 KB per GROM in the file, 6 KB used). The other half of a pair
 // (C <-> G, same name) is loaded with it when it is there. -----------------------------------------------------------------------------
 static void cart_clear(CoreCtx *c)
 {
@@ -496,7 +496,7 @@ static void cart_clear(CoreCtx *c)
     c->io->wr(TI99_WBHI, TI99_HI_CROM);
     for (int b = 0; b < TI99_CROM_BANKS; b++) { c->io->wr(TI99_WBADD, (uint8_t)(b * 0x20)); c->io->rom_write(0, zero, TI99_GROM_BYTES); c->io->rom_write(TI99_GROM_BYTES, zero, 8192 - TI99_GROM_BYTES); }
     c->io->wr(TI99_WBHI, TI99_HI_GROM);
-    for (int g = 3; g < 6; g++) { c->io->wr(TI99_WBADD, (uint8_t)(g * 0x20)); c->io->rom_write(0, zero, TI99_GROM_BYTES); }
+    for (int g = 3; g < TI99_NUM_GROMS; g++) { c->io->wr(TI99_WBADD, (uint8_t)(g * 0x20)); c->io->rom_write(0, zero, TI99_GROM_BYTES); }
     win(c, TI99_HI_CROM_CTRL);
     win_wr(c, 0, 0);
     c->io->wr(TI99_WBADD, 0);
@@ -504,14 +504,14 @@ static void cart_clear(CoreCtx *c)
 
 static int cart_load_part(CoreCtx *c, const char *path, char kind, char *msg, int msglen)
 {
-    static uint8_t img[TI99_CROM_BANKS * 8192];
+    static uint8_t img[(TI99_NUM_GROMS - 3) * 8192 > TI99_CROM_BANKS * 8192 ? (TI99_NUM_GROMS - 3) * 8192 : TI99_CROM_BANKS * 8192];
     static uint8_t back[8192];
     uint64_t size = 0; bool dir = false;
     if (!c->fs->stat(path, &size, &dir) || dir) { snprintf(msg, msglen, "cannot open %s", path); return 1; }
     if (kind == 'G') {
-        if (size > 3 * 8192) { snprintf(msg, msglen, "%s: %u bytes, the core keeps 3 cartridge GROMs (24 KB)", base_name(path), (unsigned)size); return 1; }
+        if (size > (TI99_NUM_GROMS - 3) * 8192u) { snprintf(msg, msglen, "%s: %u bytes, the core keeps %d cartridge GROMs (%d KB)", base_name(path), (unsigned)size, TI99_NUM_GROMS - 3, (TI99_NUM_GROMS - 3) * 8); return 1; }
     } else if (size > sizeof(img)) {
-        snprintf(msg, msglen, "%s: %u bytes, the core keeps 3 ROM banks (24 KB)", base_name(path), (unsigned)size); return 1;
+        snprintf(msg, msglen, "%s: %u bytes, the core keeps %d ROM banks (%d KB); larger bank-switched cartridges do not fit", base_name(path), (unsigned)size, TI99_CROM_BANKS, TI99_CROM_BANKS * 8); return 1;
     }
     int n = c->fs->load(path, img, sizeof(img));
     if (n <= 0) { snprintf(msg, msglen, "cannot read %s", path); return 1; }
@@ -534,7 +534,7 @@ static int cart_load_part(CoreCtx *c, const char *path, char kind, char *msg, in
             c->io->rom_read(0, back, len);
             if (memcmp(back, img + b * 8192, len)) { snprintf(msg, msglen, "%s: ROM bank %d read-back differs", base_name(path), b); return 1; }
         }
-        // bank mask width: 1 bank 0, 2 banks 1, 3 banks 2 (cartridge_rom.v control: b7:4 width, b3 inverted bank order)
+        // bank mask width: 1 bank 0, 2 banks 1, 3 or 4 banks 2 (cartridge_rom.v control: b7:4 width, b3 inverted bank order)
         uint8_t width = banks <= 1 ? 0 : (banks == 2 ? 1 : 2);
         win(c, TI99_HI_CROM_CTRL);
         win_wr(c, 0, (uint8_t)((width << 4) | (kind == '9' ? 0x08 : 0)));

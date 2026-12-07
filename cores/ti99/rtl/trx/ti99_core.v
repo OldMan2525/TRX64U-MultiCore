@@ -114,7 +114,7 @@ module ti99_core (
 
     mainboard #(
         .vdp_clk_multiplier(10), .cpu_clk_multiplier(36),          // accepted and ignored by clkgen_nco.v
-        .INCLUDE_PCODE(0), .USE_GROM_DMA(0), .CROM_BANKS(3), .INCLUDE_VSP(0), .INCLUDE_TIPI(0), .NUM_GROMS(6)
+        .INCLUDE_PCODE(0), .USE_GROM_DMA(0), .CROM_BANKS(4), .INCLUDE_VSP(0), .INCLUDE_TIPI(0), .NUM_GROMS(8)
     ) tib (
         .clk(sys_clk), .ext_reset(rst_q), .clk_mode(vmode), .clk_hold(hold), .sys_reset(sys_reset_o),
         .reset_9900(1'b0), .reset_9901(1'b0), .reset_9918(1'b0), .reset_9919(1'b0), .reset_5200(1'b0), .reset_peb(1'b0), .reset_grom(1'b0),

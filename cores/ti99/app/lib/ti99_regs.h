@@ -45,7 +45,8 @@
 #define TI99_FDC_REGS      0x3000u     // +0 mounted/wp, +1 read/write request, +2 ack, +3 shape, +4 track and side, +5 sector, +6 command
 #define TI99_HI_CROM       0x20u       // cartridge ROM bank n: TI99_WBADD = n * 0x20, 8 KB at offset 0
 #define TI99_HI_CROM_CTRL  0x03u       // cartridge ROM control: +0 b7:4 bank mask width, b3 inverted bank order
-#define TI99_CROM_BANKS    3           // CROM_BANKS of ti99_core.v
+#define TI99_CROM_BANKS    4           // CROM_BANKS of ti99_core.v: 32 KB of cartridge ROM
+#define TI99_NUM_GROMS     8           // NUM_GROMS of ti99_core.v: GROMs 3-7 for cartridges (Extended BASIC uses all five)
 #define TI99_HI_TAPE       0x7Fu
 #define TI99_TAPE_DATA     0x0000u     // the ring, 2048 bytes
 #define TI99_TAPE_RING     2048u

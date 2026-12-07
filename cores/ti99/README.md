@@ -28,13 +28,13 @@ reported in the core menu.
   makes it ready; it runs only while the TI's motor is on, so `OLD CS1` and pressing ENTER at "PRESS CASSETTE PLAY" is all. `SAVE CS1` is recorded
   (the cassette output decoded into bytes); when the TI stops the motor the menu says how many bytes were recorded and "Tape: Save recording" writes a
   `.tap` (answer N to "CHECK TAPE"). "Tape: Rewind" plays the tape from the start again.
-- **Cartridges:** plain images `.bin`: `...C.bin` / `...8.bin` (ROM at >6000, up to 3 banks of 8 KB, `...9.bin` inverted bank order) and `...G.bin`
-  (GROMs 3-5, 8 KB per GROM in the file); the other half of a C/G pair with the same name is loaded too. "Insert cartridge and reset"; "Remove cartridge".
+- **Cartridges:** plain images `.bin`: `...C.bin` / `...8.bin` (ROM at >6000, up to 4 banks of 8 KB = 32 KB, `...9.bin` inverted bank order) and `...G.bin`
+  (GROMs 3-7, 8 KB per GROM in the file: Extended BASIC fits); the other half of a C/G pair with the same name is loaded too. "Insert cartridge and reset"; "Remove cartridge".
   `.rpk` (zip) is not read yet.
 
 ## Not tested yet / not done
 - Sound (TMS9919 and speech), joysticks, the turbo and 32K RAM card settings.
-- `.rpk` cartridges, bank-switched cartridges over 24 KB, the p-code card; the TIPI and speech parts are left out of the build.
+- `.rpk` cartridges, bank-switched cartridges over 32 KB, the p-code card; the TIPI and speech parts are left out of the build.
 - Disk, cassette and `.bin` cartridges are built and checked in simulation and in the app's unit tests only (see above).
 - PAL / NTSC timing in all four System Modes (the clock follows the System Mode, but only one mode was run on a screen).
 

@@ -254,7 +254,7 @@ ext = ".wav"
   bind = [ { arg = "path", file = true } ]
   closes_menu = true
 
-# ...C.bin / ...8.bin / ...9.bin: ROM at >6000; ...G.bin: GROMs 3-5; the other half of a pair is loaded with it
+# ...C.bin / ...8.bin / ...9.bin: ROM at >6000; ...G.bin: GROMs 3-7; the other half of a pair is loaded with it
 [[filetype]]
 ext = ".bin"
   [[filetype.action]]
