@@ -5,5 +5,5 @@
 set mm  ../cores/amiga/rtl
 set a12 ../cores/amiga1200/rtl
 ../cores/amiga/layer2_amiga.v
-$a12/amiga_core.v $a12/amiga_regs.v $a12/amiga_fb.v $a12/amiga_sdc.v $a12/amiga_mem.v $a12/amiga_input.v
-$mm/trx/amiga_audio.v $mm/trx/amiga_ce.v $mm/trx/amiga_eport.v $mm/trx/amiga_rtc.v $mm/trx/trx_afifo.v $mm/trx/trx_tdp16.v
+$a12/amiga_core.v $a12/amiga_regs.v $a12/amiga_fb.v $a12/amiga_sdc.v $a12/amiga_mem.v $a12/amiga_input.v $a12/amiga_eport.v
+$mm/trx/amiga_audio.v $mm/trx/amiga_ce.v $mm/trx/amiga_rtc.v $mm/trx/trx_afifo.v $mm/trx/trx_tdp16.v

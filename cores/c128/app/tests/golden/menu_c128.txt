@@ -10,8 +10,8 @@ area F1 Home
 area F3 Library
   tab 1 Browse
     browser Browse
-      filetype .rom: Load as system ROM image (72 KiB) | Set as 1541 ROM | Use as JiffyDOS C128 ROM | Use as JiffyDOS C64 ROM | Use as JiffyDOS 1541 ROM | Use as JiffyDOS 1581 ROM
-      filetype .bin: Use as JiffyDOS C128 ROM | Use as JiffyDOS C64 ROM | Use as JiffyDOS 1541 ROM | Use as JiffyDOS 1581 ROM
+      filetype .rom: Load as system ROM image (72 KiB) | Set as 1541 ROM | Use as JiffyDOS C128 ROM | Use as JiffyDOS C64 ROM | Use as JiffyDOS 1541 ROM | Use as JiffyDOS 1571 ROM | Use as JiffyDOS 1581 ROM
+      filetype .bin: Use as JiffyDOS C128 ROM | Use as JiffyDOS C64 ROM | Use as JiffyDOS 1541 ROM | Use as JiffyDOS 1571 ROM | Use as JiffyDOS 1581 ROM
       filetype .prg: Load | Load + run
       filetype .p00: Load | Load + run
       filetype .d64: Mount Disk | Mount Disk Read Only | Mount Disk Unlinked | Run Disk | Browse Disk
@@ -19,6 +19,9 @@ area F3 Library
       filetype .g64: Mount Disk | Mount Disk Read Only | Mount Disk Unlinked | Run Disk
       filetype .d81: Mount Disk | Mount Disk Read Only | Run Disk | Browse Disk
         inside .prg: Mount & Run | Real Run
+      filetype .d71: Mount Disk | Mount Disk Read Only | Mount Disk Unlinked | Run Disk | Browse Disk
+        inside .prg: Mount & Run | Real Run
+      filetype .g71: Mount Disk | Mount Disk Read Only | Mount Disk Unlinked | Run Disk
 area F5 C128
   tab 1 C128
     setting 40/80 DISPLAY = 40 columns | 80 columns (default 40 columns, at next reset)
@@ -31,6 +34,7 @@ area F5 C128
     setting JiffyDOS C128 ROM = a file the person selects (none by default, at next reset)
     setting JiffyDOS C64 ROM = a file the person selects (none by default, at next reset)
     setting JiffyDOS 1541 ROM = a file the person selects (none by default, at next reset)
+    setting JiffyDOS 1571 ROM = a file the person selects (none by default, at next reset)
     setting JiffyDOS 1581 ROM = a file the person selects (none by default, at next reset)
     setting Drive = Disabled | Enabled (default Enabled, live)
     setting Drive Bus ID = 8 | 9 | 10 | 11 (default 8, live)

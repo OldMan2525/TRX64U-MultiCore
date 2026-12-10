@@ -105,6 +105,7 @@ entity a8_core is
     tap_e179   : out std_logic;
     tap_hblank : out std_logic;
     tap_vblank : out std_logic;
+    tap_avblank : out std_logic := '0';                -- T259: ANTIC's vertical blank (tap_vblank is GTIA's vsync), for the benches
     tap_pixce  : out std_logic;
     tap_rgb    : out std_logic_vector(23 downto 0);
     tap_reset_n : out std_logic;
@@ -382,13 +383,14 @@ begin
   rgb565 <= vr(7 downto 3) & vg(7 downto 2) & vb(7 downto 3);
   dotst  <= ce and pixce;
   pixw : entity work.a8_pixw
-    port map (sys_clk => sys_clk, sys_rst => sys_rst, dotst => dotst, rgb565 => rgb565, hblank => hblank, vblank => vsync,
+    port map (sys_clk => sys_clk, sys_rst => sys_rst, dotst => dotst, ntsc => not pal_l, rgb565 => rgb565, hblank => hblank, vblank => vsync,
               quiet => pw_quiet, frame_tgl => frame_tgl, latest => fb_latest, seq => fb_seq, overruns => fb_over,
               fb_base => fb_base, fb_stride => fb_stride, ui_clk => ui_clk, ui_rst => ui_rst,
               e_addr => e_addr, e_cmd => e_cmd, e_en => e_en, e_rdy => e_rdy, e_wdf_data => e_wdf_data,
               e_wdf_mask => e_wdf_mask, e_wdf_wren => e_wdf_wren);
 
-  -- the raster the host's scaler locks to: 504 dots of 4 clocks, 312 lines, colour 0; not tied to the machine, never stops
+  -- the raster the host's scaler locks to: 504 dots of 4 clocks, colour 0, never stops; its line count is the machine's video standard
+  -- (312 lines PAL, 262 NTSC, as pal_l), because the host's av_rgb.v takes the A/V standard (60 Hz below 288 lines) from the highest pix_y (T259 D38)
   process (sys_clk)
   begin
     if rising_edge(sys_clk) then
@@ -396,7 +398,7 @@ begin
       if dph = 3 then
         if dx = 503 then
           dx <= (others => '0');
-          if dy = 311 then dy <= (others => '0'); else dy <= dy + 1; end if;
+          if (pal_l = '1' and dy = 311) or (pal_l = '0' and dy >= 261) then dy <= (others => '0'); else dy <= dy + 1; end if;   -- >= : a standard change with dy above 261 wraps at once
         else
           dx <= dx + 1;
         end if;
@@ -469,7 +471,7 @@ begin
 
   -- ================================================================ taps for the benches
   tap_ce <= ce; tap_cpu <= cpu_rdy; tap_antic <= antic_rdy; tap_addr <= bus_addr; tap_e179 <= e179;
-  tap_hblank <= hblank; tap_vblank <= vsync; tap_pixce <= pixce; tap_rgb <= vr & vg & vb; tap_reset_n <= not sreset;
+  tap_hblank <= hblank; tap_vblank <= vsync; tap_avblank <= vblank; tap_pixce <= pixce; tap_rgb <= vr & vg & vb; tap_reset_n <= not sreset;
   tap_snoop <= snoop_b; tap_wdata <= ram_wdata; tap_we <= ram_we; tap_audio <= aud_l;
   tap_halted <= held_i;
 end architecture;

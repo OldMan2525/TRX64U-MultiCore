@@ -2191,7 +2191,7 @@ static int run_test(DiagEnv *env, const DiagTest &t, bool quiet, DiagOutcome *ou
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------
-// T201: the A/V tests. A file with kind = "avtest" walks combinations of the A/V encoder's knobs (docs/specs/T201-diag-av-out.md): per combination it sets the knobs, asks
+// T201: the A/V tests. A file with kind = "avtest" walks combinations of the A/V encoder's knobs (docs/specs/done/T201-diag-av-out.md): per combination it sets the knobs, asks
 // the narrow questions, and writes the answers with the combination to results/<id>_<stamp>.toml and .txt. No probe engine is involved.
 //   [test] name, id, version        [ask] questions = [...], timeout_s, first_gate (a NO to the first question skips the others), stop_after_ok (all YES ends the walk)
 //   [base] knob = "label"           the knobs that stay fixed (every knob not named in the file keeps the value the A/V panel holds); preset = "name" (T259 P4): first every knob takes the value of

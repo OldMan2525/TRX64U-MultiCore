@@ -533,7 +533,7 @@ int main()
         }
     }
 
-    // ---- T212 (docs/specs/T212-core-menu-areas.md S1-S11): Home is the session and its quick actions, F7 the app's settings, F5 the machine's, F8 the status
+    // ---- T212 (docs/specs/done/T212-core-menu-areas.md S1-S11): Home is the session and its quick actions, F7 the app's settings, F5 the machine's, F8 the status
     {
         FakeFs fs;
         world(fs);

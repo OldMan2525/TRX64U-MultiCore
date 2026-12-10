@@ -456,7 +456,12 @@ static uint32_t home_head_sig(MenuCtl &m)
     m.video_line(l, sizeof(l));
     h = sig_str(h, l);
     m.machine_line(l, sizeof(l));
-    return sig_str(h, l);
+    h = sig_str(h, l);
+    char hw[4][12];
+    for (int i = 0, k = m.hw_tags(hw, 4); i < k; i++) {
+        h = sig_str(h, hw[i]);
+    }
+    return h;
 }
 static uint32_t home_row_sig(MenuCtl &m, int i)
 {
@@ -482,6 +487,10 @@ static uint32_t home_signature(MenuCtl &m)
     h = sig_str(h, l);
     m.machine_line(l, sizeof(l));
     h = sig_str(h, l);
+    char hw[4][12];
+    for (int i = 0, k = m.hw_tags(hw, 4); i < k; i++) {
+        h = sig_str(h, hw[i]);
+    }
     int n = m.rows();
     h = (h ^ (uint32_t)n) * 16777619u;
     for (int i = 0; i < n; i++) {
@@ -1108,7 +1117,11 @@ static void ui_home(lv_obj_t *c, MenuCtl &m, int x, int y)
     // T205: the media slots and configs stand below these lines now; the compact canvas (480p) takes them closer so the last row stays above the button
     const bool cp = trx_compact();
     const int cy = iy + (cp ? t.space_sm : t.space_md), d_what = cp ? 32 : 36, d_mode = cp ? 26 : 30, d_rows = cp ? 24 : 28;
-    trx_chip(left, t.space_lg, cy, g_desc ? (g_desc->short_title ? g_desc->short_title : g_desc->cor_name) : "CORE", t.accent);
+    int chx = t.space_lg + trx_chip(left, t.space_lg, cy, g_desc ? (g_desc->short_title ? g_desc->short_title : g_desc->cor_name) : "CORE", t.accent);
+    char hw[4][12];                                  // T170 D9 (Alex 2026-12-06: "write beside the machine which other hardware it is"): the type each emulated drive runs
+    for (int i = 0, k = m.hw_tags(hw, 4); i < k; i++) {
+        chx += t.space_sm + trx_chip(left, chx + t.space_sm, cy, hw[i], t.ok);
+    }
     char what[120];
     m.session_line(what, sizeof(what));
     char wfit[120], mfit[120];                       // T209: one line each, cut in the middle to the panel (a label of automatic height wraps over the line below)
@@ -1626,10 +1639,10 @@ void ui_message(const char *title, const char *text, bool bad)
     g_msg_panel = panel;
 }
 
-void ui_picture_question(int left_s, const char *now, const char *prev)
+void ui_picture_question(int left_s, const char *now, const char *prev, int hint_hz, bool keeps_family)
 {
-    char txt[200];
-    picmodes_confirm(left_s, now, prev, txt, sizeof(txt));
+    char txt[300];
+    picmodes_confirm_hint(left_s, now, prev, hint_hz, txt, sizeof(txt), keeps_family);
     if (pq_up && have_ui && g_msg_label) {                 // T187 F1: the countdown of every second changes the text in place; clean and rebuild showed an empty pane for a frame (the capture of the NES caught it)
         snprintf(msg_text_s, sizeof(msg_text_s), "%s", txt);
         printf("[coreapp] Keep this picture?: %s\n", txt);

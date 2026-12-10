@@ -28,7 +28,9 @@ area F5 A1200
     setting Floppy write protect = No | Yes (default No, at next reset)
     setting Real-time clock = Off | On (default Off, at next reset)
     setting LED Load Indicator = On | Off (default On, live)
-  tab 2 Input
+  tab 2 Video
+    setting Interlace = Off | Weave | Weave + motion fix (default Weave + motion fix, live)
+  tab 3 Input
     setting Joystick ports = Normal | Swapped (default Normal, live)
     setting Mouse sensitivity = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 (default 8, live)
     setting Mouse acceleration = Off | Adaptive (default Off, live)

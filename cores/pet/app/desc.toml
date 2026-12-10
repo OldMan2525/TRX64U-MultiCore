@@ -80,7 +80,7 @@ put_op = "pet.put_basic"
 
 [[rom]]
 role = "Editor"
-names = ["edit-4-40-n-60Hz.901499-01.bin", "edit-4-40-n-50Hz.901498-01.bin", "edit-4-40-b-60Hz.ts.bin", "edit-4-80-b-60Hz.901474-03.bin", "edit-2-n.901447-24.bin", "edit-2-b.901474-01.bin", "edit-1-n.901439-03.bin", "edit.bin"]
+names = ["edit-4-40-n-60Hz.901499-01.bin", "edit-4-40-n-50Hz.901498-01.bin", "edit-4-40-b-60Hz.ts.bin", "edit-4-80-b-60Hz.901474-03.bin", "edit-4-80-b-50Hz.901474-04.bin", "edit-2-n.901447-24.bin", "edit-2-b.901474-01.bin", "edit-1-n.901439-03.bin", "edit.bin"]
 sizes = [2048]
 required = true
 put_op = "pet.put_editor"

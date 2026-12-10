@@ -1,6 +1,6 @@
 #!/bin/sh
 # The boot bench (tb_coleco_boot.v): GHDL turns the console into a Verilog netlist, iverilog runs the machine with a test "BIOS" written here (gen_testrom.py, no Coleco code):
-# the BIOS goes in through the ROM aperture, a cartridge bank is written and read back, the reset is released, two frames reach the DDR2 model, the picture and the SN76489 tone are checked.
+# the BIOS goes in through the ROM aperture, a cartridge bank is written and read back, the reset is released, three frames reach the DDR2 model (T259 D38: the raster wraps at least once), the picture and the SN76489 tone are checked.
 # Needs ghdl and iverilog (the sims container has both). Run from anywhere: sh cores/coleco/sim/run_boot.sh [MODE 0..3, the System Mode: 1 = NTSC]
 set -e
 here=$(cd "$(dirname "$0")" && pwd)

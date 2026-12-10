@@ -14,6 +14,8 @@
 #include "cores.h"
 #include "zxnext_fw.h"
 #include "sectors.h"
+#include "picture.h"
+#include "videomode.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -26,6 +28,8 @@ struct ZxnState {
     bool default_done;                            // the default image is mounted, or settled otherwise: no more looking
     bool default_told;                            // "No SD image" has been said
     uint32_t default_ms;                          // the last look of the service
+    bool rate_known;                              // hz60 is the rate the System Mode was last set from
+    bool hz60;
 };
 
 static ZxnState *zxn_state(CoreCtx *c)
@@ -185,7 +189,7 @@ static void write_rtc(CoreCtx *c)
 }
 
 // The service: the sector mailbox (a card is read block after block, so a pass that served any asks to be called again at once), the idle sync of
-// a written image, the mouse, the default image until it is there, and the clock once a second.
+// a written image, the mouse, the machine's 50 / 60 Hz as the System Mode, the default image until it is there, and the clock once a second.
 static int op_service(CoreCtx *c, const OpArgs &, OpOut &o)
 {
     engines_of(c);
@@ -201,6 +205,14 @@ static int op_service(CoreCtx *c, const OpArgs &, OpOut &o)
             st->last_cmd = lc;
             st->cmd_lines++;
             printf("[zxnext] SD %s%u\n", (lc & 0x80) ? "ACMD" : "CMD", (unsigned)(lc & 0x7F));
+        }
+    }
+    {   // T259 D37: the System Mode is the machine's own rate (NextReg 0x05 bit 2, F3, as the register MACHINE reports it): the first look and every change set it
+        bool hz = (c->io->rd(ZXN_MACHINE) & ZXN_M_60HZ) != 0;
+        if (!st->rate_known || hz != st->hz60) {
+            st->rate_known = true;
+            st->hz60 = hz;
+            picture_set_system(c, hz ? VID_SYS_NTSC60 : VID_SYS_PAL50);
         }
     }
     uint32_t now = c->io->now_ms();
@@ -234,7 +246,8 @@ static int op_mount_reset(CoreCtx *c, const OpArgs &a, OpOut &o)
     return boot_cold_reset(c, o.msg, o.msglen) ? OPE_FAILED : OPE_OK;
 }
 
-// A press of one of the Next's special keys (F3 50/60 Hz, F8 CPU speed) or of its Multiface button: the register is held for 60 ms.
+// A press of one of the Next's special keys (F3 50/60 Hz, F8 CPU speed): the register is held for 60 ms. The machine takes a press only
+// while it runs (zxn_keyhold keeps one until it has), so the 60 ms need not fall outside a Freeze.
 static int op_fkey(CoreCtx *c, const OpArgs &a, OpOut &)
 {
     int n = a.i(0);
@@ -243,10 +256,14 @@ static int op_fkey(CoreCtx *c, const OpArgs &a, OpOut &)
     c->io->wr(ZXN_FKEYS + (n >> 3), 0);
     return OPE_OK;
 }
+// The M1 button (T259 D36): the Next raises the Multiface NMI from its F9 line (zxnext.vhd hotkey_m1); the button bits only show in NextReg 0x10.
+// So the press goes to both, held for 60 ms like a special key (zxn_keyhold keeps it through a Freeze).
 static int op_nmi_m1(CoreCtx *c, const OpArgs &, OpOut &)
 {
     c->io->wr(ZXN_BUTTONS, 1);
+    c->io->wr(ZXN_FKEYS + (ZXN_FKEY_F9 >> 3), (uint8_t)(1 << (ZXN_FKEY_F9 & 7)));
     c->io->delay_ms(60);
+    c->io->wr(ZXN_FKEYS + (ZXN_FKEY_F9 >> 3), 0);
     c->io->wr(ZXN_BUTTONS, 0);
     return OPE_OK;
 }

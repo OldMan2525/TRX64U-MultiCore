@@ -48,7 +48,8 @@ module denise ( input wire ce28,
   input  wire           ecs,            // enables ECS chipset features
   input  wire           aga,            // enables AGA features
   output wire           hires,          // hires
-  output wire           shres           // shres
+  output wire           shres,          // shres
+  output wire           spr_o           // TRX T270 D11: a sprite pixel is on the video output (aligned with red/green/blue)
 );
 
 
@@ -499,10 +500,12 @@ end
 
 reg window_del;
 reg sprsel_del;
+reg spr_vis_del;   // TRX T270 D11
 
 always @(posedge clk) if (ce28) begin
   window_del <= window_ena;
   sprsel_del <= sprsel;
+  spr_vis_del <= sprsel & (brdsprt | window_ena);   // the same select as clut_data above: a sprite pixel that is shown, one ce28 later like sprsel_del and the colour table's rgb
 end
 
 // ham_rgb / clut_rgb multiplexer
@@ -516,6 +519,7 @@ assign t_blank = /*blank |*/ (ecs & ecsena & brdrblnk & (~window_del | ~display_
 
 // RGB video output
 assign {red[7:0],green[7:0],blue[7:0]} = t_blank ? 24'h000000 : out_rgb;
+assign spr_o = spr_vis_del & ~t_blank;   // TRX T270 D11
 
 
 endmodule

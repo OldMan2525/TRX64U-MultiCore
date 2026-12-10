@@ -56,7 +56,7 @@ extern const uint8_t xinput_360_magic[8];
 #define GIP_INPUT_MIN      18       // header 4 + payload 14
 extern const uint8_t xinput_gip_poweron[5];     // 05 20 00 01 00
 
-// ---- T196 S7: what the diag core's xpad test measures (docs/specs/T196-xinput-pads.md section 2 S7) ----
+// ---- T196 S7: what the diag core's xpad test measures (docs/specs/done/T196-xinput-pads.md section 2 S7) ----
 // Production never reads it; the counters cost a few increments per packet. The driver fills the attach and OUT fields, the session the GIP fields, and
 // xi_stats_report() the press/release edges of the decoded report.
 struct XiStats {

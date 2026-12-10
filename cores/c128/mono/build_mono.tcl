@@ -162,7 +162,7 @@ uplevel #0 $core_read_flat
 
 # layer 2: layer2_c128.v is renamed "layer2" (the module top.v instantiates); the c64u copies of Gideon's VHDL are read where the host
 # does not read a file of the same name (39 of the 57 are byte-identical to vendor/gideon, checked with cmp); drive_registers differs
-# (no 1571) and gets another entity name
+# (the C128's copy, cores/c128/drive/, T170 D8) and gets another entity name
 set hostnames {}
 foreach f $gvhdl { lappend hostnames [file tail $f] }
 set fh [open $c128/layer2_c128.v]; set txt [read $fh]; close $fh
@@ -170,8 +170,8 @@ regsub {module layer2_c128 } $txt {module layer2 } txt
 set fh [open $bdir/layer2_mono.v w]; puts -nonewline $fh $txt; close $fh
 set patched {}
 foreach {fn pat rep} [list \
-    $gdir/drive_registers.vhd {entity drive_registers is} {entity drive_registers_c64u is} \
-    $gdir/mm_drive.vhd {entity work.drive_registers} {entity work.drive_registers_c64u}] {
+    $c128/drive/drive_registers.vhd {entity drive_registers is} {entity drive_registers_c64u is} \
+    $c128/drive/mm_drive.vhd {entity work.drive_registers} {entity work.drive_registers_c64u}] {
   set fh [open $fn]; set t [read $fh]; close $fh
   set t [string map [list $pat $rep] $t]
   if {[string match *drive_registers.vhd $fn]} { set t [string map {{architecture rtl of drive_registers is} {architecture rtl of drive_registers_c64u is}} $t] }

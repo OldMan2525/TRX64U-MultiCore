@@ -66,16 +66,16 @@ static bool slot_ok(const char *s, OpOut &o)
 #define SLOT_OR_FAIL(a, k, o) if (!slot_ok(a.s(k), o)) return OPE_FAILED
 
 static const char *const mode_labels[] = { "rw", "ro", "unlinked" };
-static const char *const save_labels[] = { "d64", "g64" };
-static const char *const create_labels[] = { "d64", "g64", "d81" };
+static const char *const save_labels[] = { "d64", "g64", "d81", "d71", "g71" };     // the index is the DiskFormat; d81 is refused by save(), d71 / g71 by a drive of one side (T170 D8)
+static const char *const create_labels[] = { "d64", "g64", "d81", "d71", "g71" };
 
 static const ArgSpec slot_arg[]   = { ARG_SLOT("slot") };
 static const ArgSpec mount_args[] = { ARG_SLOT("slot"), ARG_PATH("path"), ARG_ENUM("mode", mode_labels, 3) };
 static const ArgSpec run_args[]   = { ARG_SLOT("slot"), ARG_PATH("path") };
 static const char *const how_labels[] = { "dma", "load" };
 static const ArgSpec run_file_args[] = { ARG_SLOT("slot"), ARG_PATH("path"), ARG_ENUM("how", how_labels, 2) };
-static const ArgSpec save_args[]  = { ARG_SLOT("slot"), ARG_STRING("path", 255), ARG_ENUM("format", save_labels, 2) };
-static const ArgSpec create_args[] = { ARG_STRING("path", 255), ARG_ENUM("format", create_labels, 3), ARG_STRING("name", 24) };
+static const ArgSpec save_args[]  = { ARG_SLOT("slot"), ARG_STRING("path", 255), ARG_ENUM("format", save_labels, 5) };
+static const ArgSpec create_args[] = { ARG_STRING("path", 255), ARG_ENUM("format", create_labels, 5), ARG_STRING("name", 24) };
 static const ArgSpec rom_file_args[] = { ARG_SLOT("slot"), ARG_PATH("path") };
 static const ArgSpec blob_arg[]   = { ARG_BLOB("data") };
 static const ArgSpec bool_arg[]   = { ARG_INT("value", 0, 1) };
@@ -234,16 +234,11 @@ static int op_set_rom(CoreCtx *c, const OpArgs &a, OpOut &o)
     return d->set_rom_file(a.s(1), o.msg, o.msglen) ? OPE_FAILED : OPE_OK;
 }
 
-static int op_put_rom(CoreCtx *c, const OpArgs &a, OpOut &o)
+// the drive ROM of a type (T170 D8: the 1571's too; a drive without that type keeps nothing of it)
+template <int TYPE> static int op_put_rom_t(CoreCtx *c, const OpArgs &a, OpOut &o)
 {
     DRIVE_OR_FAIL(c, o, d);
-    return d->put_rom(DT_1541, a.p(0), a.len(0), o.msg, o.msglen) ? OPE_FAILED : OPE_OK;
-}
-
-static int op_put_rom1581(CoreCtx *c, const OpArgs &a, OpOut &o)
-{
-    DRIVE_OR_FAIL(c, o, d);
-    return d->put_rom(DT_1581, a.p(0), a.len(0), o.msg, o.msglen) ? OPE_FAILED : OPE_OK;
+    return d->put_rom(TYPE, a.p(0), a.len(0), o.msg, o.msglen) ? OPE_FAILED : OPE_OK;
 }
 
 // The settings. A value that cannot be applied (no ROM yet: the drive stays off) is told, not an error of the setting.
@@ -410,7 +405,7 @@ template <int FMT, bool SAVE> static const char *state_suggest(CoreCtx *c)
     } else {
         snprintf(stem, sizeof(stem), "blank");
     }
-    d->suggest_name(stem, FMT == DF_G64 ? ".g64" : FMT == DF_D81 ? ".d81" : ".d64", buf, sizeof(buf));
+    d->suggest_name(stem, FMT == DF_G64 ? ".g64" : FMT == DF_G71 ? ".g71" : FMT == DF_D71 ? ".d71" : FMT == DF_D81 ? ".d81" : ".d64", buf, sizeof(buf));
     return buf;
 }
 
@@ -449,8 +444,9 @@ void cbm1541_register(OpRegistry &r)
     r.add_op("drive.set_rom", rom_file_args, 2, op_set_rom);
     r.add_op("drive.mount_run", run_args, 2, op_mount_run);
     r.add_op("drive.mount_run_file", run_file_args, 3, op_mount_run_file);
-    r.add_op("drive.put_rom", blob_arg, 1, op_put_rom);
-    r.add_op("drive.put_rom1581", blob_arg, 1, op_put_rom1581);
+    r.add_op("drive.put_rom", blob_arg, 1, op_put_rom_t<DT_1541>);
+    r.add_op("drive.put_rom1581", blob_arg, 1, op_put_rom_t<DT_1581>);
+    r.add_op("drive.put_rom1571", blob_arg, 1, op_put_rom_t<DT_1571>);
     r.add_op("drive.set_power", bool_arg, 1, op_set_power);
     r.add_op("drive.set_bus_id", id_arg, 1, op_set_bus_id);
     r.add_op("drive.set_ram", bool_arg, 1, op_set_ram);
@@ -460,9 +456,14 @@ void cbm1541_register(OpRegistry &r)
     r.add_state("drive.drive_a.path", state_path);
     r.add_state("drive.drive_a.image", state_image);
     r.add_state("drive.drive_a.mode", state_mode);
+    r.add_state("hw.drive_a", [](CoreCtx *c) -> const char * { const char *t = c->drive ? ((CbmDrive *)c->drive)->type_name() : 0; return t && strcmp(t, "none") ? t : 0; });   // T170 D11: the SDK's hardware chip on Home, "1541" / "1571" / "1581"; none until a ROM made the drive one
     r.add_state("drive.suggest.d64", state_suggest<DF_D64, false>);
     r.add_state("drive.suggest.g64", state_suggest<DF_G64, false>);
     r.add_state("drive.suggest.d81", state_suggest<DF_D81, false>);
     r.add_state("drive.suggest.save_d64",state_suggest<DF_D64, true>);
     r.add_state("drive.suggest.save_g64", state_suggest<DF_G64, true>);
+    r.add_state("drive.suggest.d71", state_suggest<DF_D71, false>);
+    r.add_state("drive.suggest.g71", state_suggest<DF_G71, false>);
+    r.add_state("drive.suggest.save_d71", state_suggest<DF_D71, true>);
+    r.add_state("drive.suggest.save_g71", state_suggest<DF_G71, true>);
 }

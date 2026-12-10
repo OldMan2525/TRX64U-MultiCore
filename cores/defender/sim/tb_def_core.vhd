@@ -45,6 +45,11 @@ architecture sim of tb_def_core is
   signal done : boolean := false;
   signal wr_white, wr_other : integer := 0;
   signal wr_rows_max : integer := 0;
+  -- T259 D38: av_rgb.v's reading of pix_y for the standard (std 0, Auto): py_max, the highest line number of a frame of pix_y, s60 = py_max < 288
+  -- (the same statements as host/av_rgb.v py_d / py_run / py_max, initial value 311); and the rows of the four buffers the pixel writer wrote
+  signal py_max : integer := 311;
+  type rowhit_t is array (0 to 1023) of boolean;
+  signal rowhit : rowhit_t := (others => false);
 
   type img_t is array (0 to 16#2FFF#) of std_logic_vector(7 downto 0);
   function make_img return img_t is
@@ -78,6 +83,30 @@ begin
               j_rdata => j_rdata, j_rvalid => j_rvalid,
               ui_clk => ui_clk, ui_rst => '0', e_addr => e_addr, e_cmd => e_cmd, e_en => e_en, e_rdy => '1',
               e_wdf_data => e_wdf_data, e_wdf_mask => e_wdf_mask, e_wdf_wren => e_wdf_wren);
+
+  process (sys_clk)
+    variable py_d : integer := 0;
+    variable py_run : integer := 0;
+    variable y : integer;
+  begin
+    if rising_edge(sys_clk) then
+      y := to_integer(unsigned(pix_y));
+      if y = 0 and py_d /= 0 then py_max <= py_run; py_run := 0;
+      elsif y > py_run then py_run := y; end if;
+      py_d := y;
+    end if;
+  end process;
+
+  process (ui_clk)
+    variable idx : integer;
+  begin
+    if rising_edge(ui_clk) then
+      if e_en = '1' and e_wdf_wren = '1' then
+        idx := to_integer(unsigned(e_addr)) - 16#E80000#;
+        rowhit((idx / 16#80000#) * 256 + (idx mod 16#80000#) / 304) <= true;
+      end if;
+    end if;
+  end process;
 
   -- DDR2 model: count white and other pixels written into buffer rows
   process (ui_clk)
@@ -128,6 +157,8 @@ begin
     variable q : std_logic_vector(7 downto 0);
     variable errs : integer := 0;
     variable f0, f1 : integer;
+    variable q2 : std_logic_vector(7 downto 0);
+    variable rows_w, ext_w : integer;
   begin
     wait for 200 ns;
     sys_rst <= '0';
@@ -172,6 +203,22 @@ begin
     reg_rd(16#0C1#, q); report "FRAME_SEQ " & integer'image(to_integer(unsigned(q)));
     assert f1 - f0 >= 2 and f1 - f0 <= 4 report "FAIL frame rate" severity failure;
     assert wr_white >= 304 * 240 report "FAIL not enough white pixels" severity failure;
+    -- T259 D38 S21: the host takes 60 Hz for std 0 (Auto) from a raster of pix_y under 288 lines; the machine is a 60 Hz one at every System Mode
+    report "T259 av_rgb: py_max " & integer'image(py_max) & " -> std 0 takes " & boolean'image(py_max < 288);
+    if py_max < 288 then report "ok   av_rgb takes 60 Hz from pix_y (py_max " & integer'image(py_max) & " < 288; S21)";
+    else report "FAIL av_rgb takes 60 Hz from pix_y: py_max " & integer'image(py_max) & " is not < 288 (S21)" severity failure; end if;
+    -- S22: the buffer is 240 rows = the 60 Hz window (av_rgb.v ACT 240, no crop, f_top 0); every row of the announced buffer is written, none above
+    reg_rd(16#0C0#, q);
+    reg_rd(16#0C1#, q2);
+    assert q(7) = '1' report "FAIL no complete frame announced" severity failure;
+    rows_w := 0; ext_w := 0;
+    for r in 0 to 255 loop
+      if rowhit(to_integer(unsigned(q(1 downto 0))) * 256 + r) then rows_w := rows_w + 1; if r >= 240 then ext_w := ext_w + 1; end if; end if;
+    end loop;
+    report "T259 buffer: rows written in the announced buffer " & integer'image(rows_w) & ", past row 239: " & integer'image(ext_w);
+    if rows_w = 240 and ext_w = 0 then report "ok   every row 0 .. 239 of the announced buffer is written, none above: 240 rows = the 60 Hz window (S22)";
+    else report "FAIL rows written " & integer'image(rows_w) severity failure; end if;
+    report "ok   a complete frame is announced: latest " & integer'image(to_integer(unsigned(q))) & " seq " & integer'image(to_integer(unsigned(q2)));
     report "PASS sysmode " & integer'image(SYSMODE);
     done <= true;
     wait;

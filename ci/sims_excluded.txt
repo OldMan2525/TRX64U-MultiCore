@@ -36,3 +36,8 @@ cores/c128/sim/run_prgrun.sh|T217: needs the real C128 ROMs (C128_ROMDIR), which
 cores/pet/sim/run_chrwin.sh|one case of run_boot.sh (pet_boot), which is listed (T216: the 4 KiB character ROM window)
 cores/c128/sim/run_ruler.sh|T257 fault 4: needs the real C128 ROMs (C128_ROMDIR), which never go into the repository or CI; local machine bench
 cores/c128/sim/run_vdcsw.sh|T257 fault 5: needs the demo's VRAM image and logged writes (VDCSW_DATA), never in the repository; SKIPs without them
+cores/amiga1200/sim/fbload/run.sh|A1200 black HDMI lines (board 2026-12-05): measures the frame writer on the real DDR2 controller, arbiter and video fetchers, about 12 min of wall clock per Amiga frame, too long for the push pipeline; run by hand (T259 D35 proof: `run.sh 3 1 285 1` lost 0, PASS)
+cores/amiga/sim/fbload/run.sh|A500 frame writer under load (T259 D40, the A1200 fbload ported): the real DDR2 controller, arbiter and video fetchers, about 12 min a frame in iverilog; run by hand (`sh cores/amiga/sim/fbload/run.sh <load> <lace> <lines> <fail_on_loss>`), as the A1200's
+cores/amiga/sim/run_fbeq.sh|T270 S13: compares the frame writers with the file as it was before the motion-adaptive weave (git show of a commit), so it needs the repository's history; run by hand (about 1 min, PASS tb_fbeq errors=0 for both copies)
+cores/c128/sim/run_drive71.sh|T170 F1/F2: the whole C128 with the real drive gateware; needs the real C128 and 1571 ROMs and a disk image, never in the repository; about 400 s of wall time per simulated second, run by hand
+cores/c128/sim/run_drvhost.sh|T170 F1/F2: the real 1571 gateware behind a model of the KERNAL's serial bus; needs the real 1571 ROM and a disk image, never in the repository; run by hand

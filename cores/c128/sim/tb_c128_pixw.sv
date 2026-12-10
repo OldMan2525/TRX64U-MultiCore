@@ -23,7 +23,7 @@ module tb_c128_pixw;
     wire [3:0] rgbi;
     wire ce, hb, vb;
     wire [1:0] vdc_il;
-    c128_x dut (.clk(clk), .rst(rst), .warm(1'b0), .bus_en(bus_en), .vdc_cs(cs), .vdc_we(we), .vdc_rs(rs), .vdc_din(din), .vdc_dout(dout),
+    c128_x dut (.vmode(2'd0), .clk(clk), .rst(rst), .warm(1'b0), .bus_en(bus_en), .vdc_cs(cs), .vdc_we(we), .vdc_rs(rs), .vdc_din(din), .vdc_dout(dout),
         .vicie_cs(1'b0), .vicie_we(1'b0), .vicie_a0(1'b0), .vicie_din(8'd0), .vicie_dout(), .k_sel(), .fast(),
         .vdc_rgbi(rgbi), .vdc_ce(ce), .vdc_hb(hb), .vdc_vb(vb), .vdc_il(vdc_il),
         .vd_clk(1'b0), .vd_addr(16'd0), .vd_we(1'b0), .vd_wdata(8'd0), .vd_rdata(), .vk_clk(clk), .vk_req(18'd0), .vk_ans());
@@ -78,7 +78,9 @@ module tb_c128_pixw;
             4'hC: pal = 16'hAAA0; 4'hD: pal = 16'hFFEA; 4'hE: pal = 16'hAD55; default: pal = 16'hFFFF;
         endcase
     endfunction
-    wire av = ~vb, ah = ~hb;
+    // T257 fault 9: the shadow is the VDC's OWN picture (its active signals), not the writer's capture window (vdc_hb / vdc_vb); every picture of this bench is at or before the window's
+    // standard place, so the window opens where the picture starts and the buffer is the picture at 0, 0 (tb_c128_vdcpos.sv places pictures elsewhere)
+    wire av = dut.act_v, ah = dut.act_h;
     reg av_prev = 1'b0, ah_prev = 1'b0;
     integer vf = 0;                                   // VDC frames started since the writer was switched on
     integer vdone = 0;                                // ... and finished

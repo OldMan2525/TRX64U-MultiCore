@@ -13,6 +13,11 @@ bool DiskReader::read_sector(int track, int sector, uint8_t *buf)
             return false;
         }
         off = ((uint64_t)(track - 1) * 40 + (uint64_t)sector) * 256;
+    } else if (d71_) {
+        if (track < 1 || track > D71_TRACKS || sector < 0 || sector >= d71_sectors(track - 1)) {
+            return false;
+        }
+        off = (uint64_t)(d71_sectors_before(track - 1) + sector) * 256;
     } else {
         if (track < 1 || track > D64_MAX_TRACKS || sector < 0 || sector >= d64_sectors(track - 1)) {
             return false;
@@ -139,7 +144,7 @@ bool disk_split(const char *path, char *image, int imagelen, const char **entry)
         if (*p != '.') {
             continue;
         }
-        if ((strncasecmp(p, ".d64", 4) && strncasecmp(p, ".d81", 4)) || (p[4] != '/' && p[4] != 0)) {
+        if ((strncasecmp(p, ".d64", 4) && strncasecmp(p, ".d71", 4) && strncasecmp(p, ".d81", 4)) || (p[4] != '/' && p[4] != 0)) {
             continue;
         }
         int l = (int)(p + 4 - path);
@@ -158,6 +163,12 @@ static bool is_d81(const char *image)
 {
     size_t l = strlen(image);
     return l >= 4 && !strcasecmp(image + l - 4, ".d81");
+}
+
+static bool is_d71(const char *image)
+{
+    size_t l = strlen(image);
+    return l >= 4 && !strcasecmp(image + l - 4, ".d71");
 }
 
 // ---- the folder ------------------------------------------------------------------------------------------------------------------
@@ -202,7 +213,7 @@ bool disk_lookup(CoreFs *fs, const char *path, DiskEntry *e, char *image, int im
     if (!f) {
         return false;
     }
-    DiskReader r(f, is_d81(image));
+    DiskReader r(f, is_d81(image), is_d71(image));
     static DiskEntry all[160];
     int n = r.list(all, 160);
     bool found = false;
@@ -239,7 +250,7 @@ int DiskFs::list(const char *dir, FsEntry *out, int max)
     if (!f) {
         return -1;
     }
-    DiskReader r(f, is_d81(image));
+    DiskReader r(f, is_d81(image), is_d71(image));
     static DiskEntry all[160];
     int n = r.list(all, 160);
     int k = 0;
@@ -262,7 +273,7 @@ bool DiskFs::stat(const char *path, uint64_t *size, bool *dir)
         if (!f) {
             return false;
         }
-        DiskReader r(f, is_d81(image));
+        DiskReader r(f, is_d81(image), is_d71(image));
         int n = r.file_size(e.track, e.sector);
         inner_->close(f);
         if (n < 0) {
@@ -294,7 +305,7 @@ CoreFile *DiskFs::open(const char *path, bool rw)
     if (!f) {
         return 0;
     }
-    DiskReader r(f, is_d81(image));
+    DiskReader r(f, is_d81(image), is_d71(image));
     int n = r.file_size(e.track, e.sector);
     uint8_t *data = n >= 0 ? new uint8_t[n ? n : 1] : 0;
     if (data && r.read_file(e.track, e.sector, data, (uint32_t)n) != n) {

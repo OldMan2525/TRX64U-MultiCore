@@ -17,12 +17,13 @@ toml_a = "gateware.toml"
 base_toml_a = "host.toml"
 base_blocks = ["cart_regs", "icap_id", "icap_data", "icap_enable", "icap_count", "partition", "audio_master"]
 
-# The core's own code: its descriptor and hooks (init, release, the BIOS and cartridge operations through the 16 KB aperture, the register map, the mount slot). Its files are in cores/coleco/app/lib;
+# The core's own code: its descriptor and hooks (init, release, the BIOS and cartridge operations through the 16 KB aperture, the register map, the mount slot) and zip
+# reading for .zip cartridges. Inflate is the SDK miniz tinfl compiled as a source of this library. Its files are in cores/coleco/app/lib;
 # hk_defaults.h is a copy of the shared app's (every core holds its own copy, T239 D17).
 [[library]]
 name = "coleco"
-sources = ["coleco.cc"]
-headers = ["coleco_regs.h", "hk_defaults.h"]
+sources = ["coleco.cc", "coleco_zip.cc", "coleco_tinfl.c"]
+headers = ["coleco_regs.h", "coleco_zip.h", "hk_defaults.h"]
 # pad: coleco.cc declares the USB pads (the PadSpec of the descriptor, caps "pad")
 needs = ["pad"]
 # T239.5 D4: the tests of the library, by the step of the matrix (units of tests/coreapp/run.sh, built as this app: coleapp, the group coleco): unit = 2 unit tests (coleco the descriptor and the BIOS

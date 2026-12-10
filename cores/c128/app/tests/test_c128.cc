@@ -7,6 +7,7 @@
 #include "cbm_rig.h"
 #include "drive_model.h"
 #include "cbm1541.h"
+#include "d1541_drive.h"
 #include "regset.h"
 #include "sha256.h"
 #include "c128_keys.h"
@@ -123,6 +124,22 @@ struct C128Io : FakeIo {
     }
 };
 
+// T170 F3: the host's gateware for a frame-buffer core (the C128's VDC / capture layer is one): it runs the row it is asked for, so the HDMI family is whatever the application requests
+// (the VIC path's gateware, which replaces the family by the System Mode's, is not this core's: picture_extend gives a core with a frame buffer no VIC scale). g_gw_io: non-null = a gateware answers.
+static C128Io *g_gw_io = 0;
+static int g_gw_row = 2;
+static bool g_gw_refuse = false;                    // the gateware is still busy with the host's own mode change: the request does not come up, the row stays
+bool video_gateware_present(void) { return g_gw_io != 0; }
+int video_gateware_row(void) { return g_gw_io ? g_gw_row : -1; }
+bool video_apply_gateware(int sys, int hdmi)
+{
+    if (g_gw_refuse) {
+        return false;
+    }
+    g_gw_row = video_mode_index(hdmi, sys);
+    return true;
+}
+
 static Bytes pattern(int role, size_t n)
 {
     Bytes v(n);
@@ -176,8 +193,23 @@ static const Want want[] = {
     { "CURSOR DOWN", 0x51, 0, 2, 4 }, { "CURSOR LEFT", 0x50, 0, 2, 5 }, { "CURSOR RIGHT", 0x4F, 0, 2, 6 }, { "NO SCROLL", 0x48, 0, 2, 7 },
 };
 
+// T289: VICE's file name of a ROM is in the row of its role
+static bool vice_name(const CoreDesc &d, const char *role, const char *name)
+{
+    for (int i = 0; i < d.nroms; i++)
+        if (!strcmp(d.roms[i].role, role))
+            for (int k = 0; k < ROM_NAMES_MAX && d.roms[i].names[k]; k++)
+                if (!strcmp(d.roms[i].names[k], name)) return true;
+    return false;
+}
+
 int main()
 {
+    CHECK(vice_name(c128_desc, "1541 drive", "dos1541ii-251968-03.bin"));
+    CHECK(vice_name(c128_desc, "1581 drive", "dos1581-318045-02.bin"));
+    CHECK(vice_name(c128_desc, "1571 drive", "dos1571-310654-05.bin"));
+    CHECK(vice_name(c128_desc, "1571 drive", "1571.310654-05.bin"));
+
     OpResult res;
 
     // ---- the start: the image goes to the window at 0x00C00000 and nowhere else, the cache is flushed after the last byte, the machine is
@@ -242,6 +274,45 @@ int main()
             CHECK_EQ(r.px.last(PX_SIZE), (480u << 16) | 640u);
             CHECK_EQ(r.px.last(PX_POS), (60u << 16) | 320u);
             CHECK_EQ(r.px.last(PX_CTRL), Video::ctrl_value(2, true));
+            // T257: a picture shaking across the window's reference (200 lines, 201, 200 ...) switches once up and does not flap; back to 400 only after 1 s of frames of 200 lines or less
+            int n0 = r.px.count(PX_SIZE);
+            for (int i = 0; i < 20; i++) {
+                r.io.e[0x60] = (i & 1) ? 0x86 : 0x82;
+                r.io.delay_ms(16);
+                CHECK_EQ(ops_call(&r.c, "c128.service", 0, 0, &res), OPE_OK);
+            }
+            CHECK_EQ(r.px.count(PX_SIZE), n0);                                // 480 stayed, no switch
+            r.io.e[0x60] = 0x82;
+            for (int i = 0; i < 50; i++) {                                    // 800 ms of small frames
+                r.io.delay_ms(16);
+                CHECK_EQ(ops_call(&r.c, "c128.service", 0, 0, &res), OPE_OK);
+            }
+            CHECK_EQ(r.px.count(PX_SIZE), n0);
+            CHECK_EQ(r.px.last(PX_SIZE), (480u << 16) | 640u);
+            r.io.e[0x60] = 0x86;                                              // a big frame resets the hold
+            r.io.delay_ms(16);
+            CHECK_EQ(ops_call(&r.c, "c128.service", 0, 0, &res), OPE_OK);
+            r.io.e[0x60] = 0x82;
+            for (int i = 0; i < 50; i++) {
+                r.io.delay_ms(16);
+                CHECK_EQ(ops_call(&r.c, "c128.service", 0, 0, &res), OPE_OK);
+            }
+            CHECK_EQ(r.px.last(PX_SIZE), (480u << 16) | 640u);                // 800 ms since the reset: still 480
+            for (int i = 0; i < 20; i++) {
+                r.io.delay_ms(16);
+                CHECK_EQ(ops_call(&r.c, "c128.service", 0, 0, &res), OPE_OK);
+            }
+            CHECK_EQ(r.px.last(PX_SIZE), (400u << 16) | 640u);                // held for over 1 s: one switch down
+            int n1 = r.px.count(PX_SIZE);
+            CHECK(n1 > n0);
+            for (int i = 0; i < 5; i++) {
+                r.io.delay_ms(16);
+                CHECK_EQ(ops_call(&r.c, "c128.service", 0, 0, &res), OPE_OK);
+            }
+            CHECK_EQ(r.px.count(PX_SIZE), n1);
+            r.io.e[0x60] = 0x86;                                              // and up again at once
+            CHECK_EQ(ops_call(&r.c, "c128.service", 0, 0, &res), OPE_OK);
+            CHECK_EQ(r.px.last(PX_SIZE), (480u << 16) | 640u);
         }
         r.io.e[0x60] = 0x82; r.io.e[0x61] = 5;
         CHECK(r.vid->poll());
@@ -976,7 +1047,7 @@ int main()
         // the rows: kind 3, WHEN_RESET, nothing selected by default, the ROM set itself Standard by default
         {
             const char *keys[4] = { "JiffyDOS C128 ROM", "JiffyDOS C64 ROM", "JiffyDOS 1541 ROM", "JiffyDOS 1581 ROM" };
-            const char *ops[4] = { "c128.use_jiffy_c128", "c128.use_jiffy_c64", "c128.use_jiffy_1541", "c128.use_jiffy_1581" };
+            const char *ops[4] = { "c128.use_jiffy_c128", "c128.use_jiffy_c64", "c128.use_jiffy_1541", "c128.use_jiffy_1581" };   // (the 1571 row, T170 F4, has its own scenario below)
             for (int k = 0; k < 4; k++) {
                 int idx = -1;
                 for (int i = 0; i < c128_desc.nsettings; i++) if (!strcmp(c128_desc.settings[i].key, keys[k])) idx = i;
@@ -1251,6 +1322,278 @@ int main()
             CHECK(r->io.dm.rom() == s41);
             delete (CbmDrive *)r->c.drive; r->c.drive = 0;
             delete r;
+            // T170 D8 decision 2 (JiffyDOS wins): 1571.rom is there; ROM set JiffyDOS = drive A is the 1541 with its JiffyDOS ROM, Standard = the 1571
+            {
+                Bytes s71 = pattern(9, 32768);
+                for (int start_jiffy = 0; start_jiffy < 2; start_jiffy++) {
+                    Rig *q = rig(true, true);
+                    q->io.dm.has1571 = true;
+                    q->fs.put("/usb0/roms/c128/1571.rom", s71);
+                    if (start_jiffy) q->set("ROM set", 1);
+                    CHECK(q->boot());
+                    CHECK_STR(((CbmDrive *)q->c.drive)->type_name(), start_jiffy ? "1541" : "1571");
+                    CHECK(q->io.dm.rom() == (start_jiffy ? j41 : s71));
+                    OpResult q2;
+                    setrom(*q, start_jiffy ? 0 : 1, &q2);                    // the other way
+                    CHECK_STR(((CbmDrive *)q->c.drive)->type_name(), start_jiffy ? "1571" : "1541");
+                    CHECK(q->io.dm.rom() == (start_jiffy ? s71 : j41));
+                    setrom(*q, start_jiffy ? 1 : 0, &q2);                    // and back
+                    CHECK_STR(((CbmDrive *)q->c.drive)->type_name(), start_jiffy ? "1541" : "1571");
+                    CHECK(q->io.dm.rom() == (start_jiffy ? j41 : s71));
+                    // "Set as 1541 ROM" with JiffyDOS set takes effect (the 1541 stays, the answer says what runs); under Standard the 1571 keeps the drive and the answer says so
+                    Bytes n41 = pattern(21, 32768);
+                    q->fs.put("/usb0/n41.rom", n41);
+                    OpIn sp[1] = { in_str("path", "/usb0/n41.rom") };
+                    OpResult q3;
+                    CHECK_EQ(ops_call(&q->c, "c128.set_drive_rom", sp, 1, &q3), OPE_OK);
+                    if (start_jiffy) {
+                        CHECK(strstr(q3.msg, "runs the 1541 (JiffyDOS ROM)") != 0);
+                        CHECK(q->io.dm.rom() == j41);
+                    } else {
+                        CHECK(strstr(q3.msg, "runs the 1571") != 0);
+                        CHECK(q->io.dm.rom() == s71);
+                        setrom(*q, 1, &q2);                                  // the browser's file is the stock 1541 ROM now: JiffyDOS still wins
+                        CHECK_STR(((CbmDrive *)q->c.drive)->type_name(), "1541");
+                        CHECK(q->io.dm.rom() == j41);
+                    }
+                    // a .d64 in the drive is one-sided: the ROM set's switch to JiffyDOS still takes drive A to the 1541 (review 12-06: sides() is the drive's capacity)
+                    setrom(*q, 0, &q2);
+                    CHECK_STR(((CbmDrive *)q->c.drive)->type_name(), "1571");
+                    q->fs.put("/usb0/one.d64", Bytes(174848, 0));
+                    OpIn md[3] = { in_str("slot", "iec:drive_a"), in_str("path", "/usb0/one.d64"), in_str("mode", "rw") };
+                    OpResult qm;
+                    CHECK_EQ(ops_call(&q->c, "drive.mount", md, 3, &qm), OPE_OK);
+                    setrom(*q, 1, &q2);
+                    CHECK_STR(((CbmDrive *)q->c.drive)->type_name(), "1541");
+                    CHECK(q->io.dm.rom() == j41);
+                    CHECK(strstr(q2.msg, "Eject the .d71") == 0);
+                    delete (CbmDrive *)q->c.drive; q->c.drive = 0;
+                    delete q;
+                }
+            }
+            // T170 D10 S7: JiffyDOS on the 1571. ROM set JiffyDOS with jiffydos_1571.bin in the roms folder: drive A is the 1571 with that ROM; without the file the 1541 with the
+            // JiffyDOS 1541 ROM (D8). Standard: the 1571 with 1571.rom either way. A .d71 and a .d64 are mounted under each. The chip's value (D9, S6) is the state `hw.drive_a` (the SDK's hardware chip, D11).
+            {
+                Bytes s71 = pattern(9, 32768), j71 = pattern(11, 32768);
+                for (int with_file = 0; with_file < 2; with_file++) {
+                    for (int start_jiffy = 0; start_jiffy < 2; start_jiffy++) {
+                        Rig *q = rig(true, true);
+                        q->io.dm.has1571 = true;
+                        q->fs.put("/usb0/roms/c128/1571.rom", s71);
+                        if (with_file) q->fs.put("/usb0/roms/c128/jiffydos_1571.bin", j71);
+                        q->fs.put("/usb0/a.d71", Bytes(349696, 0));
+                        if (start_jiffy) q->set("ROM set", 1);
+                        CHECK(q->boot());
+                        const bool is71 = !start_jiffy || with_file;
+                        CHECK_STR(((CbmDrive *)q->c.drive)->type_name(), is71 ? "1571" : "1541");
+                        CHECK_STR(ops_state(&q->c, "hw.drive_a"), is71 ? "1571" : "1541");
+                        CHECK(q->io.dm.rom() == (!start_jiffy ? s71 : with_file ? j71 : j41));
+                        OpResult q2;
+                        setrom(*q, start_jiffy ? 0 : 1, &q2);                // the other ROM set
+                        const bool now71 = start_jiffy || with_file;
+                        CHECK_STR(((CbmDrive *)q->c.drive)->type_name(), now71 ? "1571" : "1541");
+                        CHECK(q->io.dm.rom() == (start_jiffy ? s71 : with_file ? j71 : j41));
+                        setrom(*q, start_jiffy ? 1 : 0, &q2);                // and back
+                        CHECK_STR(((CbmDrive *)q->c.drive)->type_name(), is71 ? "1571" : "1541");
+                        CHECK(q->io.dm.rom() == (!start_jiffy ? s71 : with_file ? j71 : j41));
+                        // a .d64 mounts under each; a .d71 under the 1571 and is refused by the pinned 1541; the type follows the image (a .d81 makes the 1581)
+                        OpIn m64[3] = { in_str("slot", "iec:drive_a"), in_str("path", "/usb0/a.d64"), in_str("mode", "rw") };
+                        OpResult q4;
+                        CHECK_EQ(ops_call(&q->c, "drive.mount", m64, 3, &q4), OPE_OK);
+                        CHECK_STR(ops_state(&q->c, "hw.drive_a"), is71 ? "1571" : "1541");
+                        OpIn m71[3] = { in_str("slot", "iec:drive_a"), in_str("path", "/usb0/a.d71"), in_str("mode", "rw") };
+                        OpResult q5;
+                        if (is71) {
+                            CHECK_EQ(ops_call(&q->c, "drive.mount", m71, 3, &q5), OPE_OK);
+                            CHECK_STR(ops_state(&q->c, "hw.drive_a"), "1571");
+                        } else {
+                            CHECK(ops_call(&q->c, "drive.mount", m71, 3, &q5) != OPE_OK);
+                            CHECK_STR(ops_state(&q->c, "hw.drive_a"), "1541");
+                        }
+                        OpIn m81[3] = { in_str("slot", "iec:drive_a"), in_str("path", "/usb0/a.d81"), in_str("mode", "rw") };
+                        OpResult q6;
+                        CHECK_EQ(ops_call(&q->c, "drive.mount", m81, 3, &q6), OPE_OK);
+                        CHECK_STR(ops_state(&q->c, "hw.drive_a"), "1581");
+                        // the JiffyDOS 1571 file put by hand (the maintenance page's put operation) unpins the 1541 at once: with a .d64 in (the .d81 made the drive a 1581,
+                        // an eject leaves it so), drive A is the 1571 with that ROM
+                        if (!with_file && start_jiffy) {
+                            OpIn md[3] = { in_str("slot", "iec:drive_a"), in_str("path", "/usb0/a.d64"), in_str("mode", "rw") };
+                            OpResult q8;
+                            CHECK_EQ(ops_call(&q->c, "drive.mount", md, 3, &q8), OPE_OK);
+                            CHECK_STR(ops_state(&q->c, "hw.drive_a"), "1541");
+                            OpIn pj = in_blob("data", j71.data(), (uint32_t)j71.size());
+                            OpResult q7;
+                            CHECK_EQ(ops_call(&q->c, "c128.put_drive_rom_jiffy1571", &pj, 1, &q7), OPE_OK);
+                            CHECK_STR(((CbmDrive *)q->c.drive)->type_name(), "1571");
+                            CHECK(q->io.dm.rom() == j71);
+                        }
+                        delete (CbmDrive *)q->c.drive; q->c.drive = 0;
+                        delete q;
+                    }
+                }
+            }
+            // T170 F4 (board 2026-12-06): the settings row "JiffyDOS 1571 ROM" / the file action "Use as JiffyDOS 1571 ROM" (op c128.use_jiffy_1571) picks the JiffyDOS 1571 ROM by its file, as the
+            // 1541 and 1581 rows do. ROM set JiffyDOS with the file picked: drive A is the 1571 with that ROM (also against a JiffyDOS 1541 ROM, which the 1571 outranks), Standard: the 1571 with
+            // its stock ROM; a file of the wrong size is refused and changes nothing; clearing the row takes the ROM away again (the 1541 with its JiffyDOS ROM comes back).
+            {
+                Bytes s71 = pattern(9, 32768), j71 = pattern(11, 32768);
+                for (int start_jiffy = 0; start_jiffy < 2; start_jiffy++) {
+                    Rig *q = rig(true, true);
+                    q->io.dm.has1571 = true;
+                    q->fs.put("/usb0/roms/c128/1571.rom", s71);
+                    q->fs.put("/usb0/kit/j71.bin", j71);
+                    q->fs.put("/usb0/kit/j41.bin", pattern(13, 32768));
+                    q->fs.put("/usb0/kit/short.bin", pattern(14, 16384));
+                    if (start_jiffy) q->set("ROM set", 1);
+                    CHECK(q->boot());
+                    CHECK(q->st->find("JiffyDOS 1571 ROM") >= 0);
+                    auto use = [&](const char *op, const char *path, OpResult *res) {
+                        memset(res, 0, sizeof(*res));
+                        OpIn in = in_str("path", path);
+                        return ops_call(&q->c, op, &in, 1, res);
+                    };
+                    OpResult u;
+                    const Bytes before = q->io.dm.rom();
+                    CHECK_EQ(use("c128.use_jiffy_1541", "/usb0/kit/j41.bin", &u), OPE_OK);
+                    CHECK_EQ(use("c128.use_jiffy_1571", "/usb0/kit/short.bin", &u), OPE_FAILED);          // 16384 bytes: the row takes 32768 only
+                    CHECK(strstr(u.msg, "32768") != 0);
+                    CHECK_STR(q->st->text(q->st->find("JiffyDOS 1571 ROM")), "");
+                    CHECK(q->io.dm.rom() == before);                                                         // nothing changed
+                    CHECK_EQ(use("c128.use_jiffy_1571", "/usb0/kit/j71.bin", &u), OPE_OK);
+                    CHECK_STR(q->st->text(q->st->find("JiffyDOS 1571 ROM")), "/usb0/kit/j71.bin");
+                    CHECK_STR(((CbmDrive *)q->c.drive)->type_name(), "1571");
+                    CHECK_STR(ops_state(&q->c, "hw.drive_a"), "1571");
+                    CHECK(q->io.dm.rom() == (start_jiffy ? j71 : s71));                                      // the ROM set chooses which of the two runs
+                    OpResult q2;
+                    setrom(*q, start_jiffy ? 0 : 1, &q2);                                                    // the other ROM set
+                    CHECK_STR(ops_state(&q->c, "hw.drive_a"), "1571");
+                    CHECK(q->io.dm.rom() == (start_jiffy ? s71 : j71));
+                    setrom(*q, 1, &q2);
+                    CHECK(q->io.dm.rom() == j71);
+                    {   // T170 F4 S2: a refused file leaves the previous row value and the drive as they are
+                        const Bytes keep = q->io.dm.rom();
+                        CHECK_EQ(use("c128.use_jiffy_1571", "/usb0/kit/short.bin", &u), OPE_FAILED);
+                        CHECK_STR(q->st->text(q->st->find("JiffyDOS 1571 ROM")), "/usb0/kit/j71.bin");
+                        CHECK(q->io.dm.rom() == keep);
+                    }
+                    CHECK_EQ(use("c128.use_jiffy_1571", "", &u), OPE_OK);                                    // cleared: the JiffyDOS 1541 ROM comes back (the 1541, pinned)
+                    setrom(*q, 1, &q2);
+                    CHECK_STR(ops_state(&q->c, "hw.drive_a"), "1541");
+                    delete (CbmDrive *)q->c.drive; q->c.drive = 0;
+                    delete q;
+                }
+            }
+            // T170 F4 B1/S1: the row survives a restart (a new rig on the stored .cfg), and clearing it gives a jiffydos_1571.bin of the roms folder back
+            {
+                Bytes s41 = pattern(5, 32768), s71 = pattern(9, 32768), j71 = pattern(11, 32768), jf = pattern(17, 32768);
+                for (int variant = 0; variant < 3; variant++) {                    // 0: JiffyDOS, 1: Standard with 1571.rom, 2: Standard without 1571.rom
+                    Rig *q = new Rig();
+                    q->io.dm.multi = true; q->io.dm.has1571 = true;
+                    q->image();
+                    if (variant != 2) q->fs.put("/usb0/roms/c128/1571.rom", s71);
+                    q->fs.put("/usb0/roms/c128/1541.rom", s41);
+                    q->fs.put("/usb0/kit/j71.bin", j71);
+                    if (variant == 0) q->set("ROM set", 1);
+                    CHECK(q->boot());
+                    OpIn in = in_str("path", "/usb0/kit/j71.bin");
+                    OpResult u;
+                    CHECK_EQ(ops_call(&q->c, "c128.use_jiffy_1571", &in, 1, &u), OPE_OK);
+                    Rig *n = new Rig();
+                    n->io.dm.multi = true; n->io.dm.has1571 = true;
+                    n->fs.files = q->fs.files; n->fs.names = q->fs.names;
+                    n->st->load();
+                    CHECK_STR(n->st->text(n->st->find("JiffyDOS 1571 ROM")), "/usb0/kit/j71.bin");
+                    if (variant == 0) n->set("ROM set", 1);
+                    CHECK(n->boot());
+                    CHECK_STR(ops_state(&n->c, "hw.drive_a"), variant == 2 ? "1541" : "1571");
+                    if (variant != 2) CHECK(n->io.dm.rom() == (variant == 0 ? j71 : s71));
+                    delete (CbmDrive *)n->c.drive; n->c.drive = 0;
+                    delete n;
+                    delete (CbmDrive *)q->c.drive; q->c.drive = 0;
+                    delete q;
+                }
+                {   // S1 and the nit: the folder's file comes back when the row is cleared, and a later folder put replaces the row's ROM
+                    Rig *q = new Rig();
+                    q->io.dm.multi = true; q->io.dm.has1571 = true;
+                    q->image();
+                    q->fs.put("/usb0/roms/c128/1571.rom", s71);
+                    q->fs.put("/usb0/roms/c128/jiffydos_1571.bin", jf);
+                    q->fs.put("/usb0/kit/j71.bin", j71);
+                    q->set("ROM set", 1);
+                    CHECK(q->boot());
+                    CHECK(q->io.dm.rom() == jf);
+                    OpResult u;
+                    OpIn in = in_str("path", "/usb0/kit/j71.bin");
+                    CHECK_EQ(ops_call(&q->c, "c128.use_jiffy_1571", &in, 1, &u), OPE_OK);
+                    CHECK(q->io.dm.rom() == j71);
+                    OpIn none = in_str("path", "");
+                    CHECK_EQ(ops_call(&q->c, "c128.use_jiffy_1571", &none, 1, &u), OPE_OK);
+                    CHECK(q->io.dm.rom() == jf);
+                    CHECK_EQ(ops_call(&q->c, "c128.use_jiffy_1571", &in, 1, &u), OPE_OK);
+                    OpIn pj = in_blob("data", jf.data(), (uint32_t)jf.size());
+                    CHECK_EQ(ops_call(&q->c, "c128.put_drive_rom_jiffy1571", &pj, 1, &u), OPE_OK);
+                    CHECK_EQ(ops_call(&q->c, "c128.use_jiffy_1571", &none, 1, &u), OPE_OK);        // the row no longer owns the ROM: nothing to take away
+                    CHECK(q->io.dm.rom() == jf);
+                    delete (CbmDrive *)q->c.drive; q->c.drive = 0;
+                    delete q;
+                }
+            }
+            // T170 D10 (review): no 1571.rom, only the JiffyDOS 1571 file. JiffyDOS: the 1571 with it; Standard: the 1541 with its stock ROM (D8: Standard without 1571.rom is the
+            // 1541), never the JiffyDOS 1571 ROM under Standard
+            {
+                Bytes j71 = pattern(11, 32768);
+                for (int start_jiffy = 0; start_jiffy < 2; start_jiffy++) {
+                    Rig *q = rig(true, true);
+                    q->io.dm.has1571 = true;
+                    q->fs.put("/usb0/roms/c128/jiffydos_1571.bin", j71);
+                    if (start_jiffy) q->set("ROM set", 1);
+                    CHECK(q->boot());
+                    OpResult q9;
+                    for (int step = 0; step < 2; step++) {
+                        const bool jiffy = (start_jiffy ^ step) != 0;
+                        if (step) setrom(*q, jiffy ? 1 : 0, &q9);
+                        CHECK_STR(ops_state(&q->c, "hw.drive_a"), jiffy ? "1571" : "1541");
+                        CHECK(q->io.dm.rom() == (jiffy ? j71 : s41));
+                    }
+                    delete (CbmDrive *)q->c.drive; q->c.drive = 0;
+                    delete q;
+                }
+            }
+            // T170 D9 S6: F1 Home shows the type as a chip beside the machine (MenuCtl::hw_tags): the 1571 where the gateware and its ROM are, the 1581 with a .d81 in, the 1541 otherwise
+            {
+                struct Host : MenuHost {
+                    void info(int, char *out, int) { out[0] = 0; }
+                    bool return_to_host(char *msg, int n) { snprintf(msg, n, "no"); return false; }
+                };
+                for (int has71 = 0; has71 < 2; has71++) {
+                    Rig *q = rig(true, true);
+                    q->io.dm.has1571 = has71;
+                    q->fs.put("/usb0/roms/c128/1571.rom", pattern(9, 32768));
+                    CHECK(q->boot());
+                    Host host;
+                    MenuCtl m(&q->c, &host);
+                    m.open();
+                    m.key(KEY_F1);
+                    auto badge = [&]() {                                   // T170 D9: Home's chip beside the machine (the drive's type)
+                        char hw[4][12];
+                        int k = m.hw_tags(hw, 4);
+                        CHECK(k <= 1);
+                        return std::string(k ? hw[0] : "");
+                    };
+                    CHECK_STR(badge().c_str(), has71 ? "1571" : "1541");
+                    OpIn m81[3] = { in_str("slot", "iec:drive_a"), in_str("path", "/usb0/a.d81"), in_str("mode", "rw") };
+                    OpResult q6;
+                    CHECK_EQ(ops_call(&q->c, "drive.mount", m81, 3, &q6), OPE_OK);
+                    CHECK_STR(badge().c_str(), "1581");
+                    OpIn m64[3] = { in_str("slot", "iec:drive_a"), in_str("path", "/usb0/a.d64"), in_str("mode", "rw") };
+                    CHECK_EQ(ops_call(&q->c, "drive.mount", m64, 3, &q6), OPE_OK);
+                    CHECK_STR(badge().c_str(), has71 ? "1571" : "1541");
+                    setrom(*q, 1, &q6);                                          // the ROM set JiffyDOS pins the 1541 (a JiffyDOS 1541 ROM is selected): the badge follows
+                    CHECK_STR(badge().c_str(), "1541");
+                    delete (CbmDrive *)q->c.drive; q->c.drive = 0;
+                    delete q;
+                }
+            }
             // the window the drive library shows: a 16 KiB ROM lies in both halves of its 32 KiB (d1541_drive.cc put_rom)
             auto win = [](Bytes b) { if (b.size() == 16384) b.insert(b.end(), b.begin(), b.end()); return b; };
             // T258 D6 S11: the 8,192-byte JiffyDOS file is the upper half: the stock ROM's first 8 KiB, then the file (a 16 KiB and a 32 KiB stock ROM alike)
@@ -1303,6 +1646,13 @@ int main()
                 // T258 D10: the row's foot note (Setting::note_state) says what the half needs and where it goes; it fits the foot (under 100 characters)
                 const char *fn = ops_state(&h->c, "c128.jf1541_note");
                 CHECK(fn && !strcmp(fn, "The half needs the stock 1541 ROM too: put it in roms/c128 (USB stick or SD card)") && strlen(fn) < 100);
+                // T252: a core that runs from its .cor reads ROMs only from the roms folder beside it, so both texts name that folder, not roms/c128 on a stick
+                snprintf(h->c.cor_path, sizeof(h->c.cor_path), "/sd/cores/Commodore_128.cor");
+                setrom(*h, 1, &ho);
+                CHECK(!strcmp(ho.msg, "JiffyDOS 1541 ROM needs the stock ROM too. Put it in /sd/cores/Commodore_128/roms."));
+                fn = ops_state(&h->c, "c128.jf1541_note");
+                CHECK(fn && !strcmp(fn, "The half needs the stock 1541 ROM too: put it in /sd/cores/Commodore_128/roms") && strlen(fn) < 100);
+                h->c.cor_path[0] = 0;
                 // the stock ROM arrives later (put again): the composition follows
                 Bytes sk = pattern(13, 16384);
                 OpIn in = in_blob("data", sk.data(), sk.size());
@@ -1552,6 +1902,54 @@ int main()
                 }
             }
         }
+    }
+
+    // ---- T170 F3 (board 2026-12-06): "Keep this picture?" at every start and reset. The machine is set to System Mode PAL and the host hands over a 60 Hz mode (59.8 Hz); the
+    // gateware (modelled above) runs the System Mode's family. The start and the resets run the application's own path: picture_extend and picture_start as run.cc calls them, the
+    // settings of boot_start / boot_cold_reset / boot_warm_reset (the System Mode, then Picture). None of them may change the rate family nor ask; a mode the person picks asks.
+    for (int var = 0; var < 3; var++) {                      // the gateware powers up in 50 Hz, in 60 Hz, or in 50 Hz and does not take the picture's first request (the host is still busy)
+        const int pre60 = var == 1;
+        Rig r0;
+        r0.image();
+        r0.io.vfmt = pre60 ? 0x2B : 0x00;
+        g_gw_io = &r0.io;
+        g_gw_row = video_mode_index(VID_HDMI_1080P, pre60 ? VID_SYS_NTSC60 : VID_SYS_PAL50);
+        PictureEnv env = { EDID_ROW_MASK, 0, true, VID_SYS_NTSC60, false, false, false, false, false, false };   // the hand-over says 60 Hz; a frame-buffer core: picture_extend gives it no VIC scale
+        CoreDesc ext;
+        Setting store[SETTINGS_MAX];
+        CHECK(picture_extend(&c128_desc, &ext, store, &env) == 0);
+        Settings *xs = new Settings(ext.settings, ext.nsettings, ext.store, &r0.fs, "/sd/cores/c128x.cfg", 0);
+        xs->load();
+        xs->set(xs->find("System Mode"), 0);
+        xs->set(xs->find("Picture shown"), 1);                // 80 columns
+        r0.c.desc = &ext;
+        r0.c.settings = xs;
+        g_gw_refuse = var == 2;
+        picture_start(&r0.c, VID_SYS_NTSC60, VID_HDMI_1080P);
+        g_gw_refuse = false;
+        CHECK(r0.boot());
+        char msg[160];
+        auto family_is_pal = [&]() {
+            int s = -1, h = -1;
+            return video_unpack(video_current, &s, &h) && s == VID_SYS_PAL50 && video_row_sys(g_gw_row) == VID_SYS_PAL50;     // the app's and the gateware's family
+        };
+        CHECK(!picture_confirm_pending());                    // the start
+        CHECK(family_is_pal());
+        CHECK(boot_cold_reset(&r0.c, msg, sizeof(msg)) == 0);
+        CHECK(!picture_confirm_pending());                    // the cold reset
+        CHECK(family_is_pal());
+        CHECK(boot_warm_reset(&r0.c, msg, sizeof(msg)) == 0);
+        CHECK(!picture_confirm_pending());                    // the warm reset
+        CHECK(family_is_pal());
+        CHECK(boot_restart(&r0.c, msg, sizeof(msg)) == 0);
+        CHECK(!picture_confirm_pending());                    // the restart
+        CHECK(family_is_pal());
+        // a mode the person picks still asks (Q7), at the System Mode's rate
+        picture_apply(&r0.c, 3);                              // 720p
+        CHECK(picture_confirm_pending());
+        CHECK(family_is_pal());
+        picture_confirm_key();
+        g_gw_io = 0;
     }
 
     DONE("test_c128");

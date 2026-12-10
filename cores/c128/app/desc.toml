@@ -309,16 +309,30 @@ put_op = "c128.put_rom"
 
 [[rom]]
 role = "1541 drive"
-names = ["1541.rom", "1541.bin", "1541-ii.bin", "1541-ii.rom", "1541ii.rom", "1541c.rom", "dos1541.rom", "dos1541-325302-01+901229-05.bin"]
+names = ["1541.rom", "1541.bin", "1541-ii.bin", "1541-ii.rom", "1541ii.rom", "1541c.rom", "dos1541.rom", "dos1541-325302-01+901229-05.bin", "dos1541ii-251968-03.bin"]
 sizes = [16384, 32768]
 shared = true
 put_op = "c128.put_drive_rom"
 
 [[rom]]
 role = "1581 drive"
-names = ["1581.rom", "1581.bin", "dos1581.rom"]
+names = ["1581.rom", "1581.bin", "dos1581.rom", "dos1581-318045-02.bin"]
 sizes = [32768]
 put_op = "c128.put_drive_rom1581"
+
+# T170 D8: the user's 1571 ROM (32 KiB), never in the repository; with it in the core folder the drive is a 1571 (fast serial, about five times the 1541's load speed), except under the ROM set JiffyDOS with a JiffyDOS 1541 ROM and no JiffyDOS 1571 ROM (D10)
+[[rom]]
+role = "1571 drive"
+names = ["1571.rom", "1571.bin", "dos1571.rom", "dos1571", "dos1571-318047-02.bin", "dos1571-310654-05.bin", "1571.310654-05.bin", "dos1571-310654-03.bin"]
+sizes = [32768]
+put_op = "c128.put_drive_rom1571"
+
+# T170 D10: the user's JiffyDOS 1571 ROM (32 KiB), never in the repository; with it in the core folder and the ROM set JiffyDOS, drive 8 is the 1571 with this ROM
+[[rom]]
+role = "JiffyDOS 1571 drive"
+names = ["jiffydos_1571.bin", "jiffydos_1571.rom", "jiffydos-1571.bin", "jiffydos1571.bin"]
+sizes = [32768]
+put_op = "c128.put_drive_rom_jiffy1571"
 
 # T258: VICE's six files are the parts of the system image (spec 1): found by VICE's names, the image is made from them at their offsets when no image file is found
 [[rom]]
@@ -453,6 +467,12 @@ apply = "c128.use_jiffy_1541"
 note_state = "c128.jf1541_note"      # T258 D10: the foot note says what the 8 KiB half needs (the stock 1541 ROM), in place of the path
 
 [[core_setting]]
+key = "JiffyDOS 1571 ROM"
+file = true
+when = "reset"
+apply = "c128.use_jiffy_1571"
+
+[[core_setting]]
 key = "JiffyDOS 1581 ROM"
 file = true
 when = "reset"
@@ -539,16 +559,46 @@ ask = "Name of the new D81"
 ask_state = "drive.suggest.d81"
 pick_dir = true
 
+[[task]]
+label = "Create blank D71"
+op = "drive.create"
+bind = [ { arg = "path", text = true }, { arg = "format", str = "d71" }, { arg = "name", str = "" } ]
+ask = "Name of the new D71"
+ask_state = "drive.suggest.d71"
+pick_dir = true
+
+[[task]]
+label = "Create blank G71"
+op = "drive.create"
+bind = [ { arg = "path", text = true }, { arg = "format", str = "g71" }, { arg = "name", str = "" } ]
+ask = "Name of the new G71"
+ask_state = "drive.suggest.g71"
+pick_dir = true
+
+[[task]]
+label = "Save Disk as D71"
+op = "drive.save"
+bind = [ { arg = "slot", str = "iec:drive_a" }, { arg = "path", text = true }, { arg = "format", str = "d71" } ]
+ask = "Save as D71, name"
+ask_state = "drive.suggest.save_d71"
+
+[[task]]
+label = "Save Disk as G71"
+op = "drive.save"
+bind = [ { arg = "slot", str = "iec:drive_a" }, { arg = "path", text = true }, { arg = "format", str = "g71" } ]
+ask = "Save as G71, name"
+ask_state = "drive.suggest.save_g71"
+
 # ---- media slots
 [[media]]
 name = "Drive A:"
 state = "drive.drive_a.image"
 eject_op = "drive.eject"
 eject_bind = [ { arg = "slot", str = "iec:drive_a" } ]
-exts = ".d64,.g64,.d81"
+exts = ".d64,.g64,.d81,.d71,.g71"
 mount = "Mount Disk"
-empty_tasks = "Create blank D64,Create blank G64,Create blank D81"
-mounted_tasks = "Save Disk as D64,Save Disk as G64,Reset Drive"
+empty_tasks = "Create blank D64,Create blank G64,Create blank D81,Create blank D71,Create blank G71"
+mounted_tasks = "Save Disk as D64,Save Disk as G64,Save Disk as D71,Save Disk as G71,Reset Drive"
 
 # ---- file types
 # T185 D4: the JiffyDOS kit files are chosen here or in the settings; the file is checked when chosen and refused with the reason
@@ -576,6 +626,10 @@ ext = ".rom"
   op = "c128.use_jiffy_1541"
   bind = [ { arg = "path", file = true } ]
   [[filetype.action]]
+  label = "Use as JiffyDOS 1571 ROM"
+  op = "c128.use_jiffy_1571"
+  bind = [ { arg = "path", file = true } ]
+  [[filetype.action]]
   label = "Use as JiffyDOS 1581 ROM"
   op = "c128.use_jiffy_1581"
   bind = [ { arg = "path", file = true } ]
@@ -593,6 +647,10 @@ ext = ".bin"
   [[filetype.action]]
   label = "Use as JiffyDOS 1541 ROM"
   op = "c128.use_jiffy_1541"
+  bind = [ { arg = "path", file = true } ]
+  [[filetype.action]]
+  label = "Use as JiffyDOS 1571 ROM"
+  op = "c128.use_jiffy_1571"
   bind = [ { arg = "path", file = true } ]
   [[filetype.action]]
   label = "Use as JiffyDOS 1581 ROM"
@@ -718,3 +776,66 @@ inner_ext = ".prg"
   op = "drive.mount_run_file"
   bind = [ { arg = "slot", str = "iec:drive_a" }, { arg = "path", file = true }, { arg = "how", str = "load" } ]
   closes_menu = true
+
+# T170 D8: the 1571 (the C128's gateware): .d71 and .g71 are the two sided disks, mounted and browsed as the .d64 and .g64 are
+[[filetype]]
+ext = ".d71"
+inner_ext = ".prg"
+  [[filetype.action]]
+  label = "Mount Disk"
+  op = "drive.mount"
+  bind = [ { arg = "slot", str = "iec:drive_a" }, { arg = "path", file = true }, { arg = "mode", str = "rw" } ]
+  closes_menu = true
+  [[filetype.action]]
+  label = "Mount Disk Read Only"
+  op = "drive.mount"
+  bind = [ { arg = "slot", str = "iec:drive_a" }, { arg = "path", file = true }, { arg = "mode", str = "ro" } ]
+  closes_menu = true
+  [[filetype.action]]
+  label = "Mount Disk Unlinked"
+  op = "drive.mount"
+  bind = [ { arg = "slot", str = "iec:drive_a" }, { arg = "path", file = true }, { arg = "mode", str = "unlinked" } ]
+  closes_menu = true
+  [[filetype.action]]
+  label = "Run Disk"
+  op = "drive.mount_run"
+  bind = [ { arg = "slot", str = "iec:drive_a" }, { arg = "path", file = true } ]
+  closes_menu = true
+  [[filetype.action]]
+  label = "Browse Disk"
+  op = "menu.browse"
+  bind = [ { arg = "path", file = true } ]
+  [[filetype.inner]]
+  label = "Mount & Run"
+  op = "drive.mount_run_file"
+  bind = [ { arg = "slot", str = "iec:drive_a" }, { arg = "path", file = true }, { arg = "how", str = "dma" } ]
+  closes_menu = true
+  [[filetype.inner]]
+  label = "Real Run"
+  op = "drive.mount_run_file"
+  bind = [ { arg = "slot", str = "iec:drive_a" }, { arg = "path", file = true }, { arg = "how", str = "load" } ]
+  closes_menu = true
+
+[[filetype]]
+ext = ".g71"
+  [[filetype.action]]
+  label = "Mount Disk"
+  op = "drive.mount"
+  bind = [ { arg = "slot", str = "iec:drive_a" }, { arg = "path", file = true }, { arg = "mode", str = "rw" } ]
+  closes_menu = true
+  [[filetype.action]]
+  label = "Mount Disk Read Only"
+  op = "drive.mount"
+  bind = [ { arg = "slot", str = "iec:drive_a" }, { arg = "path", file = true }, { arg = "mode", str = "ro" } ]
+  closes_menu = true
+  [[filetype.action]]
+  label = "Mount Disk Unlinked"
+  op = "drive.mount"
+  bind = [ { arg = "slot", str = "iec:drive_a" }, { arg = "path", file = true }, { arg = "mode", str = "unlinked" } ]
+  closes_menu = true
+  [[filetype.action]]
+  label = "Run Disk"
+  op = "drive.mount_run"
+  bind = [ { arg = "slot", str = "iec:drive_a" }, { arg = "path", file = true } ]
+  closes_menu = true
+

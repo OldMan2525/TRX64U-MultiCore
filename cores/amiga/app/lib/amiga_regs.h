@@ -22,6 +22,7 @@
 #define AM_FLOPPY_CFG   AM_OFS(DRV_am_machine_floppy_cfg_ADDR)     // [1] write protect all, [3:2] number of drives - 1
 #define AM_IDE_CFG      AM_OFS(DRV_am_machine_ide_cfg_ADDR)        // 0x21 = IDE on
 #define AM_JOY_CFG      AM_OFS(DRV_am_machine_joy_cfg_ADDR)        // b0 swaps the host's joystick ports 1 and 2 before the Amiga's two ports; written at once, no commit
+#define AM_LACE_CFG     AM_OFS(DRV_am_video_lace_cfg_ADDR)         // T270 D12: b0 weave an interlaced screen, b1 the motion fix; written at once, no commit
 #define AM_RTC_EN       AM_OFS(DRV_am_rtc_rtc_en_ADDR)
 #define AM_RTC_VAL      AM_OFS(DRV_am_rtc_rtc_val_ADDR)
 #define AM_RTC_IDX      AM_OFS(DRV_am_rtc_rtc_idx_ADDR)

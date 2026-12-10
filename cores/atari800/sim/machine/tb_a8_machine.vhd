@@ -45,15 +45,22 @@ entity tb_a8_machine is
     OPTION     : integer := 0;
     EXP_RAMTOP : integer := -1;
     EXP_SDLST  : integer := -1;
+    -- T259 D38/D39: NTSC = 1 writes the machine flags with PAL off (the app's Video standard NTSC); the picture report then says where
+    -- the machine's lines lie in the frame buffer and what the host's A/V window takes of them
+    NTSC       : integer := 0;
     PPM       : string  := "");
 end entity;
 
 architecture sim of tb_a8_machine is
   constant TSYS : time := 31.718 ns;                -- 31.527778 MHz
+  function sel(c : integer; a, b : integer) return integer is begin if c = 1 then return a; else return b; end if; end function;
   constant X0 : integer := 2;
-  constant Y0 : integer := 18;
+  constant Y0 : integer := sel(NTSC, -12, 18);      -- the line that is buffer row 0 (a8_pixw Y0 / NY0)
+  constant RF : integer := sel(NTSC, 12, 0);        -- first row the writer fills
+  constant RL : integer := sel(NTSC, 263, 287);     -- last row the writer fills (the frame is complete with it)
   constant COLS : integer := 384;
   constant LINES : integer := 288;
+  -- T259 D39: the rows the pixel writer fills: PAL line Y0 = row 0, rows 0 .. 287; NTSC line NY0 = row 0, rows 0 .. 263 (rows 0 .. 11 get no machine line)
   signal sys_clk, cpu_clk, ui_clk, mclk : std_logic := '0';
   signal sys_rst, ui_rst : std_logic := '1';
   signal reset_req, halt_req : std_logic := '0';
@@ -111,6 +118,12 @@ architecture sim of tb_a8_machine is
   signal zc_count : integer := 0;
   signal zc_t0, zc_t1 : time := 0 ns;
   signal aud_on : boolean := false;
+  signal a_vblank : std_logic;                       -- ANTIC's vertical blank (the machine's, as a8_core sees it)
+  signal pic_l0, pic_l1 : integer := -1;            -- first / last line after the vsync's end (as a8_pixw's ly) with ANTIC's vblank low, last whole frame
+  signal py_max : integer := 311;                   -- av_rgb's reading of pix_y (initial value as in av_rgb)
+  signal fr_lines : integer := 0;                   -- lines between the vsync's end and its next start, the last whole frame
+  type rows_t is array (0 to 3) of bit_vector(0 to LINES - 1);
+  shared variable wrote : rows_t := (others => (others => '0'));   -- rows of buffer k the e_ port wrote since its frame began
 begin
   sys_clk <= not sys_clk after TSYS / 2 when not done;
   cpu_clk <= not cpu_clk after 5 ns when not done;
@@ -140,7 +153,7 @@ begin
       e_addr => e_addr, e_cmd => e_cmd, e_en => e_en, e_rdy => e_rdy, e_wdf_data => e_wdf_data, e_wdf_mask => e_wdf_mask,
       e_wdf_wren => e_wdf_wren,
       tap_ce => tap_ce, tap_cpu => tap_cpu, tap_antic => tap_antic, tap_addr => tap_addr, tap_e179 => tap_e179,
-      tap_hblank => tap_hblank, tap_vblank => tap_vblank, tap_pixce => tap_pixce, tap_rgb => tap_rgb,
+      tap_hblank => tap_hblank, tap_vblank => tap_vblank, tap_avblank => a_vblank, tap_pixce => tap_pixce, tap_rgb => tap_rgb,
       tap_reset_n => tap_reset_n, tap_snoop => open, tap_wdata => open, tap_we => open,
       tap_audio => open, tap_halted => open);
 
@@ -183,6 +196,9 @@ begin
         byte_addr := to_integer(unsigned(e_addr)) * 2 - 16#1000000#;
         assert e_cmd = "000" and e_wdf_wren = '1' report "e_ port: only writes with data" severity failure;
         ddr.wr128(byte_addr, e_wdf_data, e_wdf_mask);
+        if byte_addr >= 16#D00000# and byte_addr < 16#D00000# + 4 * 16#100000# and ((byte_addr - 16#D00000#) mod 16#100000#) / (COLS * 2) < LINES then
+          wrote((byte_addr - 16#D00000#) / 16#100000#)(((byte_addr - 16#D00000#) mod 16#100000#) / (COLS * 2)) := '1';
+        end if;
       end if;
       seed := (seed * 1103515245 + 12345) mod 2147483648;
       rnd := (seed / 65536) mod 100;
@@ -204,6 +220,7 @@ begin
     variable pos : integer;
     variable px, last_px : std_logic_vector(15 downto 0) := (others => '0');
     variable vis : integer := 0;
+    variable l0, l1 : integer := -1;
   begin
     if rising_edge(sys_clk) then
       cnt_vb := cnt_vb + 1; cnt_hb := cnt_hb + 1;
@@ -217,29 +234,46 @@ begin
           if in_frame and tap_vblank = '0' then
             line_no := line_no + 1;
             nlines := nlines + 1;
+            if a_vblank = '0' then
+              if l0 < 0 then l0 := line_no; end if;
+              l1 := line_no;
+            end if;
           end if;
           hb_period <= cnt_hb; cnt_hb := 0;
         end if;
         if vb_d = '1' and tap_vblank = '0' then            -- a frame starts
-          in_frame := true; line_no := -1; nlines := 0;
+          in_frame := true; line_no := -1; nlines := 0; l0 := -1; l1 := -1;
           lines_per_frame <= all_lines; all_lines := 0;
           cur := fno mod 4; fno := fno + 1;
+          wrote(cur) := (others => '0');
           vb_period <= cnt_vb; cnt_vb := 0;
         end if;
         if vb_d = '0' and tap_vblank = '1' then            -- a frame ends
-          ref_frames <= fno;
+          ref_frames <= fno; fr_lines <= nlines; pic_l0 <= l0; pic_l1 <= l1;
           in_frame := false;
         end if;
         if in_frame and tap_vblank = '0' then
           -- the window counts every pixel from the end of hblank; what hblank hides repeats the last visible pixel (a8_pixw)
           if tap_hblank = '1' then px := last_px; else px := rgb565; last_px := rgb565; vis := vis + 1; end if;
-          if line_no - Y0 >= 0 and line_no - Y0 < LINES and x - X0 >= 0 and x - X0 < COLS then
+          if line_no - Y0 >= 0 and line_no - Y0 <= RL and x - X0 >= 0 and x - X0 < COLS then
             ref(cur)(line_no - Y0, x - X0) := px;
           end if;
           if x < 1023 then x := x + 1; end if;
         end if;
         hb_d := tap_hblank; vb_d := tap_vblank;
       end if;
+    end if;
+  end process;
+
+  -- T259 D38: what the host's av_rgb.v takes from pix_y for the standard (std 0, Auto): its py_max, the highest line number of a frame of pix_y,
+  -- and s60 = py_max < 288, the same three statements as host/av_rgb.v py_d / py_run / py_max and the s60 line
+  pyw : process (sys_clk)
+    variable py_d, py_run : integer := 0;
+  begin
+    if rising_edge(sys_clk) then
+      if to_integer(unsigned(pix_y)) = 0 and py_d /= 0 then py_max <= py_run; py_run := 0;
+      elsif to_integer(unsigned(pix_y)) > py_run then py_run := to_integer(unsigned(pix_y)); end if;
+      py_d := to_integer(unsigned(pix_y));
     end if;
   end process;
 
@@ -426,15 +460,28 @@ begin
     variable status : file_open_status;
     variable ll : line;
     variable rv, rv2, rv3 : integer;
+    variable wr_first, wr_last, wr_n, pic_first, pic_last : integer;
+    variable kr : integer;
   begin
     sys_rst <= '1'; ui_rst <= '1';
     wait for 200 ns;
     sys_rst <= '0'; ui_rst <= '0';
     wsys(10);
     -- the app holds the machine in reset while it loads the ROMs, sets the configuration and the cartridge
+    -- T259 D39: the frame buffers hold something else than black before the machine starts, so that rows nobody writes would show
+    if NTSC = 1 then
+      for kb in 0 to 3 loop
+        for y in 0 to LINES - 1 loop
+          for w in 0 to COLS / 8 - 1 loop
+            ddr.wr128(16#D00000# + kb * 16#100000# + y * COLS * 2 + w * 16, (others => '1'), (others => '0'));
+          end loop;
+        end loop;
+      end loop;
+    end if;
     cw_write(16#0A0#, x"01");
     cw_write(16#0A1#, std_logic_vector(to_unsigned(RAMSEL, 8)));
     cw_write(16#0A3#, std_logic_vector(to_unsigned(CART_MODE, 8)));
+    if NTSC = 1 then cw_write(16#0A2#, x"00"); end if;     -- A8_FLAGS: PAL off (default x02 = PAL)
     d := x"00"; cw_read(16#000#, d);
     ck(d = x"41", "identity byte 0 is 'A'");
     cw_read(16#003#, d); ck(d = x"4C", "identity byte 3 is 'L'");
@@ -523,8 +570,13 @@ begin
     cw_rd16(16#0FC#, rv); report "cache: stalled clocks (low 16 bits) " & integer'image(rv);
     -- ============================================================ S3: the clock
     wait for 45 ms;
-    ck(vb_period = 632320, "a PAL frame is 632,320 sys_clk: " & integer'image(vb_period));
-    ck(lines_per_frame = 312, "the frame has 312 lines: " & integer'image(lines_per_frame));
+    if NTSC = 0 then
+      ck(vb_period = 632320, "a PAL frame is 632,320 sys_clk: " & integer'image(vb_period));
+      ck(lines_per_frame = 312, "the frame has 312 lines: " & integer'image(lines_per_frame));
+    else
+      ck(lines_per_frame = 262, "the NTSC frame has 262 lines: " & integer'image(lines_per_frame));
+    end if;
+    report "T259 frame: " & integer'image(vb_period) & " sys_clk, " & integer'image(lines_per_frame) & " lines vsync to vsync, " & integer'image(fr_lines) & " lines after the vsync's end";
     report "picture: " & integer'image(px_width) & " pixels a line between hblanks, window " & integer'image(COLS) & " x " & integer'image(LINES);
     ck(px_width > 300 and px_width <= X0 + COLS, "ANTIC's hblank leaves a visible part within the window: " & integer'image(px_width) & " of " & integer'image(COLS));
     ck(hb_period = 2026 or hb_period = 2027, "a line is 114 machine cycles = 2026.67 sys_clk: " & integer'image(hb_period));
@@ -537,7 +589,7 @@ begin
     j := 0;
     -- the buffer of the newest frame; the bench's own capture of the same frame
     k := fb mod 4;
-    for y in 0 to LINES - 1 loop
+    for y in RF to RL loop
       for xx in 0 to COLS - 1 loop
         bytes_lo := ddr.rd8(16#D00000# + k * 16#100000# + y * COLS * 2 + xx * 2);
         bytes_hi := ddr.rd8(16#D00000# + k * 16#100000# + y * COLS * 2 + xx * 2 + 1);
@@ -547,7 +599,43 @@ begin
         if px /= ref(k)(y, xx) then errs := errs + 1; end if;
       end loop;
     end loop;
-    ck(errs = 0, "the frame buffer equals the bench's own capture of the machine's pixels: " & integer'image(errs) & " of " & integer'image(LINES * COLS) & " differ");
+    ck(errs = 0, "the frame buffer equals the bench's own capture of the machine's pixels (rows " & integer'image(RF) & " .. " & integer'image(RL) & "): " & integer'image(errs) & " of " & integer'image((RL - RF + 1) * COLS) & " differ");
+    -- T259 D39: where the machine's picture lies in the frame buffer, and which rows the host's 60 Hz / 50 Hz A/V window takes of it
+    -- (av_rgb.v: ACT = 240 / 288 lines; a source taller than ACT is cropped by (h - ACT) / 2 at the top: f_src0 = over[10:1], f_rows = ACT)
+    kr := (ref_frames + 2) mod 4;                          -- the frame before the last: complete in the DDR2 model (the newest may be in flight)
+    wr_first := -1; wr_last := -1; wr_n := 0; pic_first := -1; pic_last := -1;
+    for y in 0 to LINES - 1 loop
+      if wrote(kr)(y) = '1' then
+        wr_n := wr_n + 1; if wr_first < 0 then wr_first := y; end if; wr_last := y;
+      end if;
+    end loop;
+    pic_first := pic_l0 - Y0; pic_last := pic_l1 - Y0;
+    if NTSC = 1 then
+      -- rows without a machine line (0 .. RF - 1 and RL + 1 .. 287) of the announced buffer are black (they were all ones before the run)
+      errs := 0;
+      for y in 0 to LINES - 1 loop
+        if y < RF or y > RL then
+          for xx in 0 to COLS - 1 loop
+            bytes_lo := ddr.rd8(16#D00000# + k * 16#100000# + y * COLS * 2 + xx * 2);
+            bytes_hi := ddr.rd8(16#D00000# + k * 16#100000# + y * COLS * 2 + xx * 2 + 1);
+            if (bytes_hi & bytes_lo) /= x"0000" then errs := errs + 1; end if;
+          end loop;
+        end if;
+      end loop;
+      ck(errs = 0, "rows 0 .. " & integer'image(RF - 1) & " and " & integer'image(RL + 1) & " .. 287 of the announced buffer are black: " & integer'image(errs) & " pixels are not (D39)");
+    end if;
+    ck(wr_first = 0 and wr_last = 287 and wr_n = 288, "every row 0 .. 287 of the buffer is written (machine lines " & integer'image(RF) & " .. " & integer'image(RL) & ", the rest black): " & integer'image(wr_first) & " .. " & integer'image(wr_last) & ", " & integer'image(wr_n) & " rows");
+    ck(pic_first >= 24 and pic_last <= 263, "ANTIC's picture is rows " & integer'image(pic_first) & " .. " & integer'image(pic_last) & ", inside the 60 Hz A/V window 24 .. 263 (S22)");
+    ck(pic_first - 24 = 263 - pic_last, "the picture is centred in the buffer: " & integer'image(pic_first) & " rows above, " & integer'image(287 - pic_last) & " below (of 288; S22)");
+    ck((NTSC = 1) = (py_max < 288), "av_rgb takes 60 Hz from pix_y (py_max " & integer'image(py_max) & " < 288) exactly at NTSC (S21)");
+    report "T259 buffer: rows written " & integer'image(wr_n) & " (first " & integer'image(wr_first) & ", last " & integer'image(wr_last) &
+           " of 0 .. " & integer'image(LINES - 1) & ")";
+    report "T259 machine: ANTIC's picture (vblank low) is lines " & integer'image(pic_l0) & " .. " & integer'image(pic_l1) & " after the vsync's end = " &
+           integer'image(pic_l1 - pic_l0 + 1) & " lines; a8_pixw Y0 " & integer'image(Y0) & " puts line Y0 in buffer row 0, so the picture is rows " &
+           integer'image(pic_l0 - Y0) & " .. " & integer'image(pic_l1 - Y0);
+    report "T259 av_rgb: py_max " & integer'image(py_max) & " -> std 0 takes " & boolean'image(py_max < 288) & " for 60 Hz (s60); 60 Hz window = buffer rows 24 .. 263 (240 of " &
+           integer'image(LINES) & ", crop (288 - 240) / 2 = 24), 50 Hz window = rows 0 .. 287; picture inside the 60 Hz window: " &
+           boolean'image(pic_first >= 24 and pic_last <= 263) & ", margin above " & integer'image(pic_first - 24) & " below " & integer'image(263 - pic_last);
     ck(j > 1000, "the picture is not a flat colour: " & integer'image(j) & " pixels differ from the corner");
     if PPM /= "" then
       file_open(status, fo, PPM, write_mode);

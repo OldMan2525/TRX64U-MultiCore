@@ -12,13 +12,20 @@ typedef std::vector<uint8_t> Bytes;
 
 struct Disk {
     bool d81;
+    bool d71 = false;                  // T170 D8: 70 tracks, side 1 is 36 .. 70 (track 53 is the second BAM)
     Bytes img;
     int dir_t, dir_s, dir_n;           // where the next directory entry goes
     int next_t, next_s;                // the next free sector for file data
     int d81_dir_sector;
-    Disk(bool is81, int dir81 = 3) : d81(is81), d81_dir_sector(dir81)
+    Disk(bool is81, int dir81 = 3, bool is71 = false) : d81(is81), d71(is71), d81_dir_sector(dir81)
     {
-        if (d81) {
+        if (d71) {
+            BinImage b;
+            b.format71("TESTDISK,01");
+            img.assign(b.bin_data, b.bin_data + D71_NO_ERRORS);
+            dir_t = 18; dir_s = 1;
+            next_t = 1; next_s = 0;
+        } else if (d81) {
             img.assign(819200, 0);
             Bytes tmp(819200);
             d81_blank(tmp.data(), 819200, "TESTDISK");
@@ -43,13 +50,15 @@ struct Disk {
     }
     uint8_t *sec(int t, int s)
     {
-        size_t o = d81 ? ((size_t)(t - 1) * 40 + (size_t)s) * 256 : (size_t)(d64_sectors_before(t - 1) + s) * 256;
+        size_t o = d81 ? ((size_t)(t - 1) * 40 + (size_t)s) * 256
+                 : d71 ? (size_t)(d71_sectors_before(t - 1) + s) * 256 : (size_t)(d64_sectors_before(t - 1) + s) * 256;
         return &img[o];
     }
-    int per_track(int t) { return d81 ? 40 : d64_sectors(t - 1); }
+    int per_track(int t) { return d81 ? 40 : d71 ? d71_sectors(t - 1) : d64_sectors(t - 1); }
     void take(int *t, int *s)
     {
         if (!d81 && next_t == 18) next_t = 19;
+        if (d71 && next_t == 53) next_t = 54;
         if (d81 && next_t == 40) next_t = 41;
         *t = next_t; *s = next_s;
         if (++next_s >= per_track(next_t)) { next_s = 0; next_t++; }

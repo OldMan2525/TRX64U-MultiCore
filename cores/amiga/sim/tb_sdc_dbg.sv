@@ -34,7 +34,7 @@ module tb_sdc;
         .app_rd_data_valid(app_rd_valid));
 
     wire b_valid, b_we, b_ready; wire [26:0] b_addr; wire [127:0] b_data, b_rdata;
-    amiga_eport eport (.ui_clk(ui_clk), .ui_rst(ui_rst_m | ~calib), .a_valid(1'b0), .a_addr(27'd0), .a_data(128'd0), .a_ready(),
+    amiga_eport eport (.ui_clk(ui_clk), .ui_rst(ui_rst_m | ~calib), .a_valid(1'b0), .a_addr(27'd0), .a_data(128'd0), .a_mask(16'd0), .a_ready(),
         .b_valid(b_valid), .b_we(b_we), .b_addr(b_addr), .b_data(b_data), .b_ready(b_ready), .b_rdata(b_rdata),
         .e_addr(e_addr), .e_cmd(e_cmd), .e_en(e_en), .e_rdy(e_rdy), .e_wdf_data(e_wdf_data), .e_wdf_mask(e_wdf_mask),
         .e_wdf_wren(e_wdf_wren), .e_rd_valid(e_valid), .rd_data(c_rd));

@@ -251,6 +251,7 @@ module minimig
 	output [7:0]  red,
 	output [7:0]  green,
 	output [7:0]  blue,
+	output        spr_o,    // TRX T270 D11: Denise shows a sprite pixel (aligned with red/green/blue)
 	output	      ce_pix,
 	output [1:0]  res,
 	output [8:0]  htotal, //video line length (140ns units)
@@ -619,6 +620,7 @@ denise DENISE1
 	.red(red),
 	.green(green),
 	.blue(blue),
+	.spr_o(spr_o),
 	.a1k(chipset_config[2]),
 	.ecs(|chipset_config[4:3]),
 	.aga(chipset_config[4]),

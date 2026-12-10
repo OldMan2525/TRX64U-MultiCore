@@ -25,9 +25,9 @@ foreach f [glob $mm/src/minimig-aga/*.v] { if {[file tail $f] ni $a12_own} { lap
 set trx_v [list]
 # amiga_fb.v and amiga_regs.v too, and minimig.v / nanomig.v (T97 5.10: the crop window and the display window are registers of the A1200 only;
 # the display window is snooped in minimig.v, nanomig.v carries the port - the A500 keeps its sources and its cache key)
-set a12_trx {amiga_core.v amiga_fb.v amiga_regs.v amiga_sdc.v amiga_mem.v amiga_input.v}   ;# amiga_input.v: T141, the A1200's own copy
+set a12_trx {amiga_core.v amiga_fb.v amiga_regs.v amiga_sdc.v amiga_mem.v amiga_input.v amiga_eport.v}   ;# amiga_input.v: T141, the A1200's own copy; amiga_eport.v: T259 D35 (the frame writer passes through)
 foreach f [glob $mm/trx/*.v] { if {[file tail $f] ni $a12_trx} { lappend trx_v $f } }
-set mm_v [concat $mm_v $a12/nanomig.v $a12/minimig.v $a12/userio.v $trx_v $a12/amiga_core.v $a12/amiga_fb.v $a12/amiga_regs.v $a12/amiga_input.v $a12/cpu_wrapper.v $a12/paula_floppy_fifo.v $a12/tg68k_020.v $a12/amiga_mem.v]
+set mm_v [concat $mm_v $a12/nanomig.v $a12/minimig.v $a12/userio.v $trx_v $a12/amiga_core.v $a12/amiga_fb.v $a12/amiga_regs.v $a12/amiga_input.v $a12/amiga_eport.v $a12/cpu_wrapper.v $a12/paula_floppy_fifo.v $a12/tg68k_020.v $a12/amiga_mem.v]
 set mm_v [concat $mm_v $a12/paula_floppy.v $a12/amiga_sdc.v $a12/trx_afifo_rr.v]
 # the 68020: TG68K (Tobias Gubener), VHDL, the package first; its entity is TG68KdotC_Kernel_core (rtl/NOTICE)
 set a12_vhdl [list $a12/tg68k/TG68K_Pack.vhd $a12/tg68k/TG68K_ALU.vhd $a12/tg68k/TG68KdotC_Kernel.vhd]

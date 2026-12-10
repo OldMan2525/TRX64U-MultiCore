@@ -1,8 +1,8 @@
 // Copy of coreapp/cores/drive_rom_pick.h at commit 2fd95fc63 (T239.5 D16: this copy is the C128's own; the original is the VIC-20's since T239 D17).
 // The choice between the stock and the JiffyDOS DOS ROM of one drive type, shared by the cores that offer JiffyDOS (the SuperCPU core: the 1541; the
-// C128 core: the 1541 and the 1581, T185 D2). A core keeps one DriveRomPick per drive type. Both ROMs the person supplied are held here: which one the
+// C128 core: the 1541 and the 1581, T185 D2, and the 1571, T170 D8/D10). A core keeps one DriveRomPick per drive type. Both ROMs the person supplied are held here: which one the
 // drive has depends on the JiffyDOS setting, and the setting can change at any time (a put of a ROM and a change of the setting both end in
-// drive_pick_apply). The bytes go to the drive library's operation `put_op` (drive.put_rom, drive.put_rom1581).
+// drive_pick_apply). The bytes go to the drive library's operation `put_op` (drive.put_rom, drive.put_rom1581, drive.put_rom1571).
 #ifndef COREAPP_DRIVE_ROM_PICK_H
 #define COREAPP_DRIVE_ROM_PICK_H
 
@@ -47,7 +47,13 @@ static inline void drive_pick_apply(CoreCtx *c, DriveRomPick &s, const DriveRomK
     uint32_t jn = half ? rom_half_over(s.jiffy_rom + ROM_HALF, s.stock, s.n_stock, s.jiffy_rom) : s.n_jiffy;
     int want = (jiffy && jn) ? DR_JIFFY : (s.n_stock ? DR_STOCK : DR_NONE);
     if (jiffy && !jn && (!k.quiet || s.n_jiffy) && msg && msglen) {
-        snprintf(msg, msglen, s.n_jiffy ? "JiffyDOS %s ROM needs the stock ROM too. Put it in roms/%s on a USB stick or SD card." : "JiffyDOS %s ROM not supplied", k.what, c->desc->folder);
+        if (s.n_jiffy) {
+            char where[96];
+            bool own = rom_put_where(c, where, sizeof(where));       // T252: the core's own roms folder when it runs from its .cor
+            snprintf(msg, msglen, own ? "JiffyDOS %s ROM needs the stock ROM too. Put it in %s." : "JiffyDOS %s ROM needs the stock ROM too. Put it in %s on a USB stick or SD card.", k.what, where);
+        } else {
+            snprintf(msg, msglen, "JiffyDOS %s ROM not supplied", k.what);
+        }
     }
     if (want == DR_NONE || want == s.applied) {
         return;

@@ -70,7 +70,7 @@ set core_read {
   read_verilog $c128/c64_core_c128.v $c128/c64_mem_c128.v $c128/c64_mem_c128d.v $c128/c128_ramd.v $c128/c128_romc.v $c128/c128_chr.v $c128/cart_slot_c64u.v $c128/slot_port_c64u.v
   read_xdc -mode out_of_context $c128/c64_core_ooc.xdc
 }
-set core_files [concat [trx_tree $core] [trx_tree $trxsid] [glob $c128/*.v] [glob $c128/*.vhd] [glob $c128/vdc/*] \
+set core_files [concat [trx_tree $core] [trx_tree $trxsid] [glob $c128/*.v] [glob $c128/*.vhd] [glob $c128/vdc/*] [glob $c128/drive/*] \
   ../cores/c64u/c64_redip_sid_pot.v \
   [lsort [glob mem/*.mem]]]
 set vdcdefs {}
@@ -83,7 +83,9 @@ puts "=== c128 variant: VDC $vdcmode"
 set gdir $c64u/gideon
 set g_names { io_bus_pkg.vhd io_bus_splitter.vhd c1541_timing.vhd pkg_6502_defs.vhd pkg_6502_decode.vhd proc_control.vhd bit_cpx_cpy.vhd shifter.vhd alu.vhd implied.vhd data_oper.vhd proc_registers.vhd proc_interrupt.vhd proc_core.vhd cpu6502.vhd via6522.vhd cia_pkg.vhd cia_timer.vhd tl_string_util_pkg.vhd cia_registers.vhd sync_fifo.vhd stepper.vhd mem_bus_pkg.vhd wd177x.vhd mm_drive_cpu.vhd noise_generator.vhd floppy_stream.vhd pseudo_dpram_8x32.vhd endianness_pkg.vhd floppy_param_mem.vhd floppy_mem.vhd floppy.vhd floppy_sound.vhd c1541_pkg.vhd drive_registers.vhd mem_bus_arbiter_pri.vhd mem_to_mem32.vhd mm_drive.vhd bin2gcr.vhd gcr2bin.vhd gcr_codec.vhd tape_speed_control.vhd c2n_playback_io.vhd spike_filter.vhd c2n_record.vhd dpram.vhd slot_bus_pkg.vhd command_if_pkg.vhd command_protocol.vhd command_interface.vhd synchronizer_gzw.vhd io_bus_bridge2.vhd  }
 set g_files {}
-foreach n $g_names { lappend g_files $gdir/$n }
+# T170 D8: the drive A files that carry the 1571 are this core's own copies (cores/c128/drive/); the c64u core keeps its 1541/1581-only files and its key
+foreach n $g_names { if {$n in {mm_drive_cpu.vhd drive_registers.vhd mm_drive.vhd}} { lappend g_files $c128/drive/$n } else { lappend g_files $gdir/$n } }
+lappend g_files $c128/drive/c128_drive_l2.vhd
 lappend g_files $gdir/c64u_pseudo_dpram_8x32_x7.vhd $gdir/c64u_drive_mem.vhd $gdir/uci_unit_c64u.vhd $gdir/c64u_l2.vhd
 set l2_v [list $c128/layer2_c128.v ../cores/c1541/drive_leds_map.v $c64u/c64u_io.v $c64u/c64u_sys.v $c128/cart_fill_c64u.v \
   $c64u/dma_win_c64u.v $c128/iec_bus_c128.v $c128/c128_iectrace.v $c64u/sid_sock_audio_c64u.v $c128/c128_rome.v $c128/c128_ddrx.v $c128/dma_win_c128.v $c128/c128_regs.v $c128/c128_act.v $c128/c128_keys.v $c128/c128_joyswap.v $c128/c128_pixw.v $c128/c128_rgbi.v \

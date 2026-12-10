@@ -45,6 +45,11 @@ Scenario: S6 the gateware builds
 
 **D2 Bits.** C128/SCPU use the existing c64u `PIN_CTRL`: b0 MOTOR, b1 WRITE, b4 READ+SENSE inputs = 0x13. b2 (the streamer drives READ) and b3 (SENSE pulled) stay 0 with an external datasette. (PET and C16/Plus4 write 0x11: their WRITE bit stays 0 until a SAVE is proven - on the C16/Plus4 cassette WRITE shares P1 with the serial CLK out, so IEC traffic would reach the pin; C128, SCPU and VC-20 write 0x13.)
 
+**D2a C16/Plus4 drives WRITE (Alex, 2026-12-05: "Ja, für den C264 core erstmal." - "yes, for the C264 core first").** The C264 writes 0x13 like
+the C128: the SAVE bench (§5, 2026-12-05) shows the core's WRITE wave is the KERNAL's and LOADs back in the core's own READ path, and with 0x11 the
+pin was released (`layer2_c264.v` `c2n_write_en = tp_pin[1]`), so no SAVE could reach a datasette (#86). IEC traffic on the shared P1 reaches the
+pin, as on a real C16/Plus4. The PET keeps 0x11. Proof on a real tape: the #86 tester.
+
 **D3 VC-20 and C16/Plus4 follow the PET pattern:** a `TAPE_PIN` register (VC-20 0x0B0, C264 0x0B2, same bits as PET_TAPE_PIN), inputs through two flip-flops, outputs registered in sys_clk, every pin released at 0. No file streamer in these two, so READ and SENSE are never driven. VC-20: `cass_read` -> VIA2 CA1, `cass_sw` -> VIA1 PA6, `cass_motor` = CA2 (low = on), `cass_write` = VIA2 PB3. C16/Plus4 (7501, sources: MJK 7501 page ist.uwaterloo.ca/~schepers/MJK/7501.html, zimmers 264memnio.txt): P3 MOTOR out (low = on, KERNAL convention, unmeasured), P4 READ in, cassette WRITE shares P1 with the serial CLK out (unproven), P5 not externally accessible; SENSE read at $FD10 b2 (6529 CST sense, low = pressed).
 
 ## §4 Out
@@ -72,3 +77,25 @@ Scenario: S6 the gateware builds
   this already 3-4 days ago" and "tick it off in the TODOs/specs, otherwise it shows up again with some agent" (translated).
 - **2026-11-21 - the SuperCPU leaves this spec (T249):** Alex (translated): "the datasette out of the core, there is no SuperCPU
   software for the datasette." The c64scpu loses its `TAPE` define and its "Datasette port" setting; the other cores keep theirs.
+
+### 2026-12-05: SAVE in simulation vs VICE
+
+Bench `cores/c264/sim/tb_c264_save.v` (Verilator, whole core, real ROMs kernal-318004-05 / basic-318006-01 read from a directory at run time, nothing copied into the repository; `save_edges.py` analyses the edge file). TAPE_PIN = 0x13, SENSE low, `10 PRINT "A"` poked as the app writes a PRG, `SAVE"T"` typed into the keyboard buffer, every edge of `tp_write` and `tp_motor_on` logged in ps.
+
+```
+GHDL_IMG=a8-ghdl TB=tb_c264_save MS=1600 OUT=save PLUSARGS="+MAXMS=120000" sh cores/c264/sim/run_boot.sh $R/kernal-318004-05.bin $R/basic-318006-01.bin
+python3 cores/c264/sim/save_edges.py cores/c264/sim/build/save.edges our.tap our.replay
+```
+
+- **SAVE finishes:** screen `SAVE"T"` / `SAVING T` / `READY.`; WRITE edges 85983 (24.26 s of tape), MOTOR edges at 16907.8 ms (off) and 16908.2 ms (on again, between the two blocks) and 26444.7 ms (off at the end). No WRITE edge with MOTOR off, no half period below 239.1 us (no glitch).
+- **Pulses (falling to falling, TAP units of 8 cycles at 886724 Hz, as VICE's TAP chapter defines for C16):** 38054 short (54/53/55 units = 485 us), 4484 medium (107/106 = 960 us), 444+4 long (213/214 = 1920 us, the byte markers), one 555 ms gap between the blocks, header leader 16382 short pulses (7.94 s). Ratios 1 : 2 : 4 as the KERNAL's timer constants ($D0, $1A4, $34E at `$E447`-`$E45D`) say; 485 us = 2 * (208 + 7 loop cycles) at 886 kHz, so the TED timers run at the KERNAL's rate. Duty is symmetric: high 239-246 us, low 240-246 us per short half; the only unequal edge is the first one (540 us).
+- **The pin level is the KERNAL's `eor #$02` on `$01` in the write routine `$E425` as is:** `tp_write = port_out[1]` (`c264_core.v:246`), one edge per timer expiry, 7501 P1 = IEC CLK out shares the line as in the real machine.
+- **Loopback (item 4):** the recorded wave (leader cut to 3000 periods to save run time, tape standing while MOTOR is off) fed into the READ pin, `LOAD` typed: `SEARCHING` / `FOUND T` / `LOADING` / `READY.` at 27 s. So the core's own SAVE waveform LOADs in the core's own READ path.
+- **Not reproduced:** the KERNAL's IRQ switches the motor on whenever SENSE reads low (`$CFBF`), so the bench keeps SENSE low from reset and sees MOTOR on from 120.9 ms; that is the KERNAL, not the gateware.
+- **VICE (xplus4 3.10):** headless recording was not possible: the VICE tape record button exists only in the GTK menu, `-keybuf` / `-limitcycles` / the monitor cannot press it, macOS accessibility scripting is denied, and `-1 blank.tap` with the tape traps on did not attach an empty TAP. So there is NO VICE-written reference histogram. Our TAP (`save_edges.py`, version 1, machine 2, PAL, 42990 pulses) attaches in xplus4 (`TAP: .tap clock is 886724Hz`, `version: 1, system: 2`) but `-autostart our.tap` stays on a blank screen at 30M, 80M and 300M cycles, also with all pulses scaled by 2 and 0.5. With no known-good C16 TAP to run as a control this does not show that the TAP is bad; it shows that VICE's tape LOAD in this headless setup is not an established reference here.
+- **Reading, no fix:** nothing in the gateware waveform differs from what the KERNAL asks for; `c264_core.v:245-247` (`tp_motor_on = ~port_out[3]`, `tp_write = port_out[1]`) and the TED timers behave as the ROM expects. One difference to the real chip stays open and is NOT the cause of the sim result: `port_out = port_data` ignores `port_dir` (`c264_cpu.v:46`; a real 7501 pin with DDR bit 0 floats high). The KERNAL sets DDR $0F before it touches the tape (measured: dir $0F from 42.78 ms), so all four tape/IEC output bits are outputs in every run here.
+- **Where the board failure can still be:** the physical chain (WRITE pin level/inversion into the datasette and the recorded flux read back), the app (`TAPE_PIN` b1 gating of a050e995), or the motor/sense behaviour around `FOUND` (the KERNAL stops the motor 9.5 s there with the tape standing, `10.1 s` off, `19.6 s` on in the loopback). The next step is a board capture (the c264 debug build of the 11-15 entry) of WRITE and READ against this edge list.
+- Not checked: SAVE of a longer program, the double-clock case with the screen on, a real datasette, a VICE-written TAP.
+- **Cause found on reading the app (coordinator, 2026-12-05):** `cores/c264/app/desc.toml` wrote `TAPE_PIN` 0x11 with `External datasette`, so b1 was 0 and
+  `layer2_c264.v` released the WRITE pin (`c2n_write_en = tp_pin[1]`): the KERNAL's wave never left the board. D2a: the C264 writes 0x13.
+

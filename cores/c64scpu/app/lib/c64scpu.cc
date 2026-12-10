@@ -279,15 +279,15 @@ static const ArgSpec path_arg[] = { ARG_PATH("path") };
 // The names of the C64 ROMs are those of the C64 core's set (Gideon's /flash/roms first); the SuperCPU ROM's are the coordinator's reading of what
 // VICE and the dumps call it (T182 T7).
 static const RomSpec roms[8] = {
-    { "SuperCPU ROM", { "scpu64.rom", "scpu.rom", "supercpu.rom", "scpu64-v2.04.rom", 0 }, { 131072, 65536, 262144 }, true, scpu_rom_check, "c64scpu.put_srom" },
+    { "SuperCPU ROM", { "scpu64.rom", "scpu.rom", "supercpu.rom", "scpu64-v2.04.rom", "scpu64", 0 }, { 131072, 65536, 262144 }, true, scpu_rom_check, "c64scpu.put_srom" },
     { "BASIC", { "basic-901226-01.bin", "basic.bin", "basic.901226-01", "basic.901226-01.bin", "basic.rom", 0 }, { SCPU_BASIC_BYTES, 0 }, true, 0, "c64scpu.put_basic" },
     { "KERNAL", { "kernal-901227-03.bin", "kernal.bin", "kernal.901227-03", "kernal.901227-03.bin", "kernal.rom", 0 }, { SCPU_KERNAL_BYTES, 0 }, true, 0, "c64scpu.put_kernal" },
     { "CHAR", { "chargen-901225-01.bin", "chars.bin", "characters.901225-01", "characters.901225-01.bin", "chargen.bin", "chars.rom", 0 }, { SCPU_CHR_BYTES, 0 }, true, 0, "c64scpu.put_char" },
-    { "1541 drive", { "1541.rom", "1541.bin", "1541-ii.bin", "1541-ii.rom", "1541ii.rom", "1541c.rom", "dos1541.rom", "dos1541-325302-01+901229-05.bin", 0 },
+    { "1541 drive", { "1541.rom", "1541.bin", "1541-ii.bin", "1541-ii.rom", "1541ii.rom", "1541c.rom", "dos1541.rom", "dos1541-325302-01+901229-05.bin", "dos1541ii-251968-03.bin", 0 },
       { 16384, 32768, 0 }, false, 0, "c64scpu.put_drive_rom", 0, true },
     { "JiffyDOS 1541 ROM", { "jiffydos-1541.bin", "jiffydos1541.bin", "jiffydos_1541.bin", "jiffydos-1541-ii.bin", "jiffydos1541-ii.bin", "jiffydos.bin", 0 },
       { 16384, 32768, 0 }, false, 0, "c64scpu.put_jiffy_rom" },
-    { "1581 drive", { "1581.rom", "1581.bin", "dos1581.rom", 0 }, { 32768, 0 }, false, 0, "c64scpu.put_drive_rom1581", 0 },
+    { "1581 drive", { "1581.rom", "1581.bin", "dos1581.rom", "dos1581-318045-02.bin", 0 }, { 32768, 0 }, false, 0, "c64scpu.put_drive_rom1581", 0 },
     { "JiffyDOS 1581 ROM", { "jiffydos-1581.bin", "jiffydos1581.bin", "jiffydos_1581.bin", "jiffydos-1581.rom", 0 },
       { 32768, 0 }, false, 0, "c64scpu.put_jiffy_rom1581" },
 };

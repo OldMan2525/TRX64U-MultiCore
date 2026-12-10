@@ -56,7 +56,7 @@ end architecture;
 
 ----------------------------------------------------------------------------------------------
 -- Video: the raster the host's vic_scaler locks to (as vc20_video / c264): 504 dots of 4 clocks,
--- 312 lines, colour 0, free running. The picture goes through def_pixw into the DDR2.
+-- 262 lines (60 Hz, T259 D38), colour 0, free running. The picture goes through def_pixw into the DDR2.
 ----------------------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -83,7 +83,7 @@ begin
       if dph = 3 then
         if dx = 503 then
           dx <= (others => '0');
-          if dy = 311 then dy <= (others => '0'); else dy <= dy + 1; end if;
+          if dy >= 261 then dy <= (others => '0'); else dy <= dy + 1; end if;   -- 262 lines: the machine is 60 Hz, and av_rgb.v takes 60 Hz below 288 (T259 D38)
         else
           dx <= dx + 1;
         end if;

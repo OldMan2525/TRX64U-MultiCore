@@ -198,7 +198,7 @@ module coleco_core #(
         .e_wdf_mask(e_wdf_mask), .e_wdf_wren(e_wdf_wren)
     );
 
-    // the raster the host's scaler locks to: 504 dots of 4 clocks, 312 lines, colour 0; never stops
+    // the raster the host's scaler locks to: 504 dots of 4 clocks, 262 lines (the NTSC VDP's 60 Hz: host/av_rgb.v takes 60 Hz for std 0 below 288 lines, T259 D38), colour 0; never stops
     reg [1:0] dph = 2'd0;
     reg [8:0] dx = 9'd0, dy = 9'd0;
     always @(posedge sys_clk) begin
@@ -206,7 +206,7 @@ module coleco_core #(
         if (dph == 2'd3) begin
             if (dx == 9'd503) begin
                 dx <= 9'd0;
-                dy <= (dy == 9'd311) ? 9'd0 : dy + 9'd1;
+                dy <= (dy >= 9'd261) ? 9'd0 : dy + 9'd1;
             end else dx <= dx + 9'd1;
         end
     end

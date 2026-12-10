@@ -17,7 +17,7 @@ mkdir -p "$out"
 cd "$out"
 run() {   # name, then iverilog -P options
     n=$1; shift
-    iverilog -g2012 "$@" -o tb_sdc_$n.vvp "$here/tb_sdc.sv" $sim/mig_ui_model.v $hd/ddr2_port.v ${sdcv:-$root/cores/amiga/rtl/a500/trx_afifo_rr.v $t/amiga_sdc.v} $t/amiga_eport.v > build_$n.log 2>&1 || { head -30 build_$n.log; echo FAIL build; exit 1; }
+    iverilog -g2012 "$@" -o tb_sdc_$n.vvp "$here/tb_sdc.sv" $sim/mig_ui_model.v $hd/ddr2_port.v ${sdcv:-$root/cores/amiga/rtl/a500/trx_afifo_rr.v $t/amiga_sdc.v} ${eportv:-$t/amiga_eport.v} > build_$n.log 2>&1 || { head -30 build_$n.log; echo FAIL build; exit 1; }
     vvp -n tb_sdc_$n.vvp > run_$n.log
     cat run_$n.log
 }
@@ -34,6 +34,7 @@ if [ "$which" != a500 ]; then
 echo "== A1200 copy (registered-read queues): bytes, sectors"
 hd=$root/cores/amiga1200/mono/host
 sdcv="$root/cores/amiga1200/rtl/trx_afifo_rr.v $root/cores/amiga1200/rtl/amiga_sdc.v"
+eportv=$root/cores/amiga1200/rtl/amiga_eport.v   # T259 D35: the A1200's own e_ port mux (client B unchanged)
 run a12bytes
 grep -q 'PASS tb_sdc errors=0' run_a12bytes.log
 run a12sect -Ptb_sdc.HDFSECT=1 -Ptb_sdc.HSIZE_REG=17594304 -Ptb_sdc.HSIZE_BYTES=9008283648 -Ptb_sdc.HLBA_LAST=17594303

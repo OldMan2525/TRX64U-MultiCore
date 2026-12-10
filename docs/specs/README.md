@@ -19,15 +19,15 @@ Specs of the TRX64U MultiCore line (one host, n swappable cores; layout since 20
 
 | Spec | Task | State |
 |---|---|---|
-| [T104.2](T104.2-generic-app-on-trx64-ultimate.md) | The generic app boots on the TRX64 Ultimate monolith, then a C64 descriptor and cbm1541 (D10) | Wanted (Alex 10-28): TRX64 runs our app; next: drive pages to main, RISC-V build, board run (S1) |
+| [T104.2](done/T104.2-generic-app-on-trx64-ultimate.md) | The generic app boots on the TRX64 Ultimate monolith, then a C64 descriptor and cbm1541 (D10) | Wanted (Alex 10-28): TRX64 runs our app; next: drive pages to main, RISC-V build, board run (S1) |
 | [T104.3](done/T104.3-applications.md) | Applications: ABI 3 svc table, the app runner, declarative UI rendered by the app (Alex 10-26) | Runner, host, 4 apps proven in ue2emu (merged 10-29, trxmon stays linked); board S8, overlay Q1 open |
 | [T107](done/T107-application-owns-the-picture.md) | Every application chooses its own video mode, the host re-asserts its own when a core returns | D7/D8/D11 designed in T164 (host); Sony cause found (pixel repetition, §5); host app 720-wide UI open |
-| [T108](T108-atari800-media.md) | The Atari 800 XL starts what you give it: a disk, an executable or a cartridge | Board S8: a game from D1: and a .xex (cartridge works, Alex 10-28); recheck the 10-23 app stop |
+| [T108](done/T108-atari800-media.md) | The Atari 800 XL starts what you give it: a disk, an executable or a cartridge | Board S8: a game from D1: and a .xex (cartridge works, Alex 10-28); recheck the 10-23 app stop |
 | [T111](done/T111-exfat-format.md) | A host application formats a stick or SD card as exFAT, for images above 4 GiB | Built: File Browser F formats exFAT (f_mkfs + own MBR); builder benches green; board B1-B4 are Alex's |
 | [T112](T112-core-folders.md) | One folder per core (.cor, .cfg, roms/); ROM search starts beside the core | Layer-2 and large .cor: ROMs and .cfg beside the .cor, benches green; board S1/S2 open |
 | [T116](T116-zx-next-core.md) | ZX Spectrum Next core: the original FPGA source, RAM on DDR2, SD card served from an image | Board passed (Alex 10-28); D11 Auto passed (11-04); open: frame-lock and S6 picture-bench decisions (5.3) |
 | [T118](T118-hdmi-geometry-per-core.md) | The HDMI picture is the same for every core, or we know which signal differs | Bench: encoder input identical for VC-20 and A1200 (hypothesis refuted); board difference open |
-| [T122](T122-create-blank-media.md) | Every core with a drive creates a new, formatted disk image from its menu (D81, Apple II, ADF, ATR, CPC) | Built; board B1, B3-B8 for all cores go to the testers (Alex 10-31); B2 A1200 passed |
+| [T122](done/T122-create-blank-media.md) | Every core with a drive creates a new, formatted disk image from its menu (D81, Apple II, ADF, ATR, CPC) | Built; board B1, B3-B8 for all cores go to the testers (Alex 10-31); B2 A1200 passed |
 | [T125](T125-bbc-micro-core.md) | BBC Micro core | Spec PROPOSED 2026-11-05: BeebFpga/MiSTer core, non-commercial licence; 10 questions open |
 | [T128](T128-folder-hdd.md) | A folder on the stick/SD as an Amiga hard disk, instead of an .hdf image | Board B1-B6: mount a folder as HD0 on the A1200 (and A500 with KS 2.05/3.x), write, delete, power cut |
 | [T135](done/T135-direct-boot.md) | Direct boot of the default core, menu on a held key | S1-S7 proven in ue2emu; open: S8, S10, S12, B1, B2; board S1/S3/S8/S9/S13/B2 |
@@ -59,38 +59,38 @@ Specs of the TRX64U MultiCore line (one host, n swappable cores; layout since 20
 | [T182](T182-c64scpu-core.md) | C64 with SuperCPU (65816, SuperRAM) as its own core C64SCPU | Board: VICE ROM to READY, 1581; CMD ROM 1.4 fixed in sim (§5.11), board + JiffyDOS test open |
 | [T183](T183-gba-core.md) | Game Boy Advance core (large core, if it fits the XC7A50T) | Spec PROPOSED (Alex 11-05): expected no-go (est. 18.5-20k LUT vs 17k usable); synth trial decides, nothing built |
 | [T184](done/T184-wifi-in-host.md) | WiFi in the host menu and the core apps: FTP over WiFi as over Ethernet (#45) | D1-D5 built; board 11-07: works (Alex); S2-S4 (power cycle, static address, boot without WiFi) open |
-| [T185](T185-c128-jiffydos.md) | C128: start with the standard ROMs or JiffyDOS, chosen in the settings (#46) | D4 built + tested (files selected, Stock default); board 11-11: works, faster (J.3 timing not measured) |
+| [T185](done/T185-c128-jiffydos.md) | C128: start with the standard ROMs or JiffyDOS, chosen in the settings (#46) | D4 built + tested (files selected, Stock default); board 11-11: works, faster (J.3 timing not measured) |
 | [T187](done/T187-core-app-ux-rework.md) | Core app menus: same layout in every core, selection visible, no overlap (board 11-06, UX review) | Built D1-D9 incl. host Picture page, ux-review PASS (core+host), merged 11-11; open: S2, S5, S6 |
 | [T188](done/T188-amiga-frame-lock.md) | Amiga cores: output frame follows the core (#48) | Done (Alex 11-15); merged 11-13 (run 1796 green) |
-| [T189](T189-host-tone-preset.md) | Host audio: tone preset Flat/Bass/Treble beside the master volume (#49) | DECIDED 11-07 (D1-D7): shelf before gain, 2 DSP, per-core .cfg, all cores; build open |
-| [T191](T191-amiga-rtc.md) | Amiga cores: optional battery-backed clock at $DC0000, time from the board (#52) | Merged main; S8 board PASS 11-08; S7 Vivado per-module line open (yosys 248 LUT) |
+| [T189](done/T189-host-tone-preset.md) | Host audio: tone preset Flat/Bass/Treble beside the master volume (#49) | DECIDED 11-07 (D1-D7): shelf before gain, 2 DSP, per-core .cfg, all cores; build open |
+| [T191](done/T191-amiga-rtc.md) | Amiga cores: optional battery-backed clock at $DC0000, time from the board (#52) | Merged main; S8 board PASS 11-08; S7 Vivado per-module line open (yosys 248 LUT) |
 | [T192 arc42](T192-arc42.md) | Architecture of the UI framework (arc42), companion of the T192 epic | Draft |
-| [T192](T192-ui-architecture-epic.md) | Epic: one C++ functional core, many UIs (host + core app): contract, bundles, search, TUI, remote | MVP merged main 11-09 (0c5612d2d); T192.1-3 built, T192.4-6 PROPOSED; board open |
+| [T192](done/T192-ui-architecture-epic.md) | Epic: one C++ functional core, many UIs (host + core app): contract, bundles, search, TUI, remote | MVP merged main 11-09 (0c5612d2d); T192.1-3 built, T192.4-6 PROPOSED; board open |
 | [T192.1](done/T192.1-ui-core-framework.md) | Shared UI core framework (both apps): state, intents + ids, events, jobs, token, WebSocket | MVP built on both apps (core: A1200 only, H3); review fixes in; token risk H2 accepted for MVP; board open |
 | [T192.2](done/T192.2-host-app-on-core.md) | Host app on the framework: host_core domain + declarative host menu, 1:1 parity in ue2emu | D23 cut (t192-cut-host): nav, rows, intents, stepped flows in host_core; WiFi modals, walk open |
-| [T192.3](T192.3-core-app-on-core.md) | Core app on the framework: MenuCtl leaks out, intents and stable ids | D23 cut + v1 state deleted, 49 T153 on v2, picture/dialog Qs; open: §5 (board, NES pad), D30 unbuilt |
+| [T192.3](done/T192.3-core-app-on-core.md) | Core app on the framework: MenuCtl leaks out, intents and stable ids | D23 cut + v1 state deleted, 49 T153 on v2, picture/dialog Qs; open: §5 (board, NES pad), D30 unbuilt |
 | [T192.4](T192.4-search-overlay.md) | Search overlay (C= SPACE) for host and core app: settings, pages, actions | Spec PROPOSED 11-07 (open questions in §6); after the MVP (D20) |
 | [T192.5](T192.5-text-ui.md) | Text UI for both apps: local on HDMI and remote over ws:// | Spec PROPOSED 11-07 (open questions in §6); after the MVP (D20) |
 | [T192.6](T192.6-bundles-safe-mode.md) | Key/interface bundles (TOML) and safe mode C=+S | Spec PROPOSED 11-07 (open questions in §6); after the MVP (D20) |
 | [T193](T193-further-ci-simplification.md) | Further CI simplification: generated run.yml per push, Gitea shows the children as a graph | Spec PROPOSED 11-08 (idea only) |
 | [T195](done/T195-board-buttons.md) | Board buttons UI_BUTTON[2:0] (header reset as on the U64 Elite) in host and every core | Merged main 11-09; S1 bench pass; S3 Vivado line not recorded; S4 board (header button) open |
-| [T196](T196-xinput-pads.md) | XInput (Xbox) pads on a USB cable, console cores only (#55) | Merged main; S5 board PASS 11-10; S6 tester (third-party pad) open |
+| [T196](done/T196-xinput-pads.md) | XInput (Xbox) pads on a USB cable, console cores only (#55) | Merged main; S5 board PASS 11-10; S6 tester (third-party pad) open |
 | [T197](done/T197-zip-everywhere.md) | Zip library (miniz) for any app; unzip in host F3 and cores with room | Built, merged main 11-13; open: S5 board |
 | [T198](done/T198-per-core-configs.md) | Per-core configs: boot menu overlay starts a core with a saved config (#58) | Merged main; ux PASS; S17 board (save, overlay, start, power cycle) open |
 | [T200](T200-network-security.md) | Network security: token on every changing route, grant, all cores, monitor, update (review) | Spec 11-10 (Alex), step by step |
-| [T201](T201-diag-av-out.md) | Diag core A/V test: test picture, live encoder knobs on HDMI, question sequence finds NTSC/colour settings (#59) | v2 D4 (60 Hz vsync walk) run 1686 green, WNS +0.185, diag.cor on SD; release with go; S7, S8 open |
+| [T201](done/T201-diag-av-out.md) | Diag core A/V test: test picture, live encoder knobs on HDMI, question sequence finds NTSC/colour settings (#59) | v2 D4 (60 Hz vsync walk) run 1686 green, WNS +0.185, diag.cor on SD; release with go; S7, S8 open |
 | [T202](T202-zip-as-folder.md) | Zip as a folder: browse a .zip in F3, use one entry without unpacking all (#72) | Spec 11-11 (Alex), questions open |
 | [T204](T204-home-dir-picker.md) | Core app: Home directory picked with a folder browser (starts at the saved folder, else /) | Spec 11-11 (Alex D1); after the test release (D2) |
-| [T205](T205-core-settings-one-place.md) | Core app: settings in one place (F5: core, Video, Audio, Input); F6 goes | Built, T207 merged; ux-review PASS (emulator); board S6 open |
+| [T205](done/T205-core-settings-one-place.md) | Core app: settings in one place (F5: core, Video, Audio, Input); F6 goes | Built, T207 merged; ux-review PASS (emulator); board S6 open |
 | [T208](done/T208-scpu-metal-dust.md) | SCPU: Metal Dust picture faults while scrolling, menu speed (mirror queue / IRQ timing) | Done (Alex 11-15); BA write hold, board S4 PASS 11-15; trace code only in refs/backup/t208-trace |
-| [T209](T209-one-line-rows.md) | Host + core app: one line per row (no sublines), closer rows, scroll before the edge, paging keys in the foot | Merged main; D1-D20 built; open: host paging keys, S8 board |
-| [T211](T211-own-key-names.md) | Host UI: own key names, F keys as navigation (no PAGEUP=F1 aliasing) | Alex 11-12 |
-| [T212](T212-core-menu-areas.md) | Core app areas: F1 quick actions, F5 machine, F7 app settings (host value as default), status to F8 | D1-D17 decided; built on branch t212-core-areas (not merged); board open |
+| [T209](done/T209-one-line-rows.md) | Host + core app: one line per row (no sublines), closer rows, scroll before the edge, paging keys in the foot | Merged main; D1-D20 built; open: host paging keys, S8 board |
+| [T211](done/T211-own-key-names.md) | Host UI: own key names, F keys as navigation (no PAGEUP=F1 aliasing) | Alex 11-12 |
+| [T212](done/T212-core-menu-areas.md) | Core app areas: F1 quick actions, F5 machine, F7 app settings (host value as default), status to F8 | D1-D17 decided; built on branch t212-core-areas (not merged); board open |
 | [T213](T213-bitstream-api.md) | Epic: bitstream API (a) - API TOML per core, C modules in the service, child spec per core | Alex 11-12 |
 | [T214](T214-real-datasette-commodore-cores.md) | Real datasette in C128, SCPU, VC-20, C16/Plus4 as on the PET | Merged to main (run 871 green); board LOAD per core (S4) |
-| [T216](T216-pet-finish.md) | PET finish: business keyboard per model, SuperPET row only there, 4040 ROM guide | Merged to main; S1 cause, S4 board open |
-| [T217](T217-scpu-mount-run-prg.md) | SCPU: Mount & Run of a PRG in a disk image reaches the 65816 (page 0 in SCPU SRAM) | Alex 11-12 |
-| [T218](T218-snes-dsp-n.md) | SNES: DSP-n cartridges (DSP-1/1B, 2, 3, 4) run; firmware from the SD (appended to the .sfc first, else dsp*.bin) | Built on t218-snes-dsp, sim proof; open: pipeline (S6), board S1/S2/S4 |
+| [T216](done/T216-pet-finish.md) | PET finish: business keyboard per model, SuperPET row only there, 4040 ROM guide | Merged to main; S1 cause, S4 board open |
+| [T217](done/T217-scpu-mount-run-prg.md) | SCPU: Mount & Run of a PRG in a disk image reaches the 65816 (page 0 in SCPU SRAM) | Alex 11-12 |
+| [T218](done/T218-snes-dsp-n.md) | SNES: DSP-n cartridges (DSP-1/1B, 2, 3, 4) run; firmware from the SD (appended to the .sfc first, else dsp*.bin) | Built on t218-snes-dsp, sim proof; open: pipeline (S6), board S1/S2/S4 |
 | [T53](T53-ue2-build.md) | Ultimate 64 Elite II (XC7A100T) build | Placeholder until the 100T board geometry is known |
 | [T89.1](T89.1-apple2-disk-hdd.md) | The Apple IIe reads WOZ disks bit by bit and boots from a ProDOS hard disk in slot 7 | Proposed, nothing built |
 | [T92](T92-cpc-core.md) | Amstrad/Schneider CPC core from Amstrad_MiSTer in the host/core split (after T91, which builds the shared modules) | Board 11-02: CAT works, game starts with sound (GitHub #17); left: floppy LED (T159) |

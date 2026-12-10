@@ -632,10 +632,10 @@ size = 0x38
   offset = 0x34
   width = 32
   dir = "r"
-# 0x10020000: the drive of the core (Gideon's mm_drive, c64u_drive_l2 behind drv_io_*): the 1541 or the 1581 as the app selects, with the shipped maps cbm1541 (the 1541 and the parameter RAM) and wd177x (the 1581's controller)
+# 0x10020000: the drive of the core (Gideon's mm_drive, c128_drive_l2 behind drv_io_*): the 1541, the 1571 or the 1581 as the app selects (T170 D8), with the shipped maps cbm1541 (the 1541 and the parameter RAM) and wd177x (the 1581's controller)
 [[block]]
 name = "drive_a"
-module = "c64u_drive_l2"
+module = "c128_drive_l2"
 owner = "core"
 address = 0x10020000
 size = 0x1800
@@ -643,7 +643,7 @@ map = "cbm1541"
 
 [[block]]
 name = "drive_wd"
-module = "c64u_drive_l2"
+module = "c128_drive_l2"
 owner = "core"
 address = 0x10021800
 size = 0x10

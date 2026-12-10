@@ -114,6 +114,13 @@ values = ["Normal", "Swapped"]
 reg_bind = { reg = 0x0A7, shift = 0, mask = 1 }
 
 [[core_setting]]
+key = "Interlace"
+group = "video"
+values = ["Off", "Weave", "Weave + motion fix"]
+default = 2
+reg_bind = { reg = 0x0B2, shift = 0, mask = 3, bytes = [0x00, 0x01, 0x03] }
+
+[[core_setting]]
 key = "LED Load Indicator"
 values = ["On", "Off"]
 apply = "led.load"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # T236: the menu simulator - the real menus of the core application and the host application natively on this machine, in a window
-# (docs/specs/T236-menu-simulator.md).
+# (docs/specs/done/T236-menu-simulator.md).
 #
 #   tools/menusim/run.sh <core> [--mode M] [--toml FILE] [--ops FILE] [--stick FILE] [--scale N]     a core's menu in the window
 #   tools/menusim/run.sh <core> --keys F3,DOWN,RETURN --shot out.png [...]                         headless: the keys, one PNG, end

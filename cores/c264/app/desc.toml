@@ -75,7 +75,7 @@ put_op = "c264.put_func_hi"
 # a shared device ROM (the C64 side keeps it in <root>/roms too): the core's folder first, then <root>/roms
 [[rom]]
 role = "1541 drive"
-names = ["1541.rom", "1541.bin", "1541-ii.bin", "1541-ii.rom", "1541ii.rom", "1541c.rom", "dos1541.rom", "dos1541-325302-01+901229-05.bin"]
+names = ["1541.rom", "1541.bin", "1541-ii.bin", "1541-ii.rom", "1541ii.rom", "1541c.rom", "dos1541.rom", "dos1541-325302-01+901229-05.bin", "dos1541ii-251968-03.bin"]
 sizes = [16384, 32768]
 shared = true
 put_op = "drive.put_rom"
@@ -105,12 +105,12 @@ values = ["Normal", "Swapped"]
 when = "reset"
 reg_bind = { reg = "c264_machine.joy_swap", mask = 0x01 }
 
-# T214: an external datasette on the C2N port (GitHub #26): TAPE_PIN b0 MOTOR driven, b4 READ / SENSE are the machine's inputs. b1 WRITE stays 0: on the TED
-# machines the cassette WRITE shares the 7501's P1 with the serial CLK out, so IEC traffic would reach the pin. Off releases every pin.
+# T214: an external datasette on the C2N port (GitHub #26): TAPE_PIN b0 MOTOR and b1 WRITE driven, b4 READ / SENSE are the machine's inputs (D2a, 2026-12-05).
+# WRITE is the 7501's P1, shared with the serial CLK out as on a real C16/Plus4: IEC traffic reaches the pin, the datasette records only with RECORD down. Off releases every pin.
 [[core_setting]]
 key = "Datasette port"
 values = ["Off (file only)", "External datasette"]
-reg_bind = { reg = "c264_media.tape_pin", mask = 0x11, bytes = [0x00, 0x11] }
+reg_bind = { reg = "c264_media.tape_pin", mask = 0x13, bytes = [0x00, 0x13] }
 
 # drive A (cbm1541_desc.h CBM1541_SETTINGS): the names and the defaults are Gideon's (c1541.cc:46-62): drive on, bus ID 8, no extra RAM, 100 ms swap delay
 [[core_setting]]

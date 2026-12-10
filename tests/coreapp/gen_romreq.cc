@@ -24,7 +24,7 @@ static void emit_trx64u()
     emit("TRX64U", "c64", "BASIC", "basic-901226-01.bin|basic.bin|basic.901226-01|basic.901226-01.bin|basic.rom", k8, 1, 0);
     emit("TRX64U", "c64", "KERNAL", "kernal-901227-03.bin|kernal.bin|kernal.901227-03|kernal.901227-03.bin|kernal.rom", k8, 1, 0);
     emit("TRX64U", "c64", "CHAR", "chargen-901225-01.bin|chars.bin|characters.901225-01|characters.901225-01.bin|chargen.bin|chars.rom", kchar, 1, 0);
-    emit("TRX64U", "c64", "1541 drive", "1541.rom|1541.bin|1541-ii.bin|1541-ii.rom|1541ii.rom|1541c.rom|dos1541.rom|dos1541-325302-01+901229-05.bin", kdrv, 2, 0);
+    emit("TRX64U", "c64", "1541 drive", "1541.rom|1541.bin|1541-ii.bin|1541-ii.rom|1541ii.rom|1541c.rom|dos1541.rom|dos1541-325302-01+901229-05.bin|dos1541ii-251968-03.bin", kdrv, 2, 0);
 }
 
 int main()
@@ -37,7 +37,7 @@ int main()
         const CoreDesc *d = *p;
         for (int i = 0; i < d->nroms; i++) {
             const RomSpec &r = d->roms[i];
-            char names[200] = "";
+            char names[320] = "";
             for (int k = 0; k < ROM_NAMES_MAX && r.names[k]; k++) {
                 if (k) {
                     strcat(names, "|");

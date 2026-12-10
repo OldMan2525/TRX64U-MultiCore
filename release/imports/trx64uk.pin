@@ -3,7 +3,7 @@
 # the asset COR_FILE of their pre-release RELEASE in the builds repository both pipelines share (uk-<branch>-<sha8>); a later build is a new pin, reviewed.
 # No U2A: its trex_crt.u2a is byte for byte the one the trx64u pin lists, and ci/imports.py refuses a U2A that two pins list.
 ID=trx64uk
-RELEASE=uk-v0.2.2-edfc8548
+RELEASE=uk-v0.3.0-18f787fa
 COR_FILE=trx64uk.cor
-COR_SHA256=d7b534e94cae82ef11e6a4886c90c6477ca935d08f2f8b88c6f95a7ca09fda7e
-COR_SIZE=3632538
+COR_SHA256=3bf4162e2d86bd209967269635a37cc30937a881bf82e4740bc24e625fd56a49
+COR_SIZE=3668602

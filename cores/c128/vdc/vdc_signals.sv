@@ -56,6 +56,7 @@ module vdc_signals (
 	output reg [1:0] blink,          // blink state. blink[0]=1/16, blink[1]=1/30
 
 	output reg       hsync,          // horizontal sync
+	output     [4:0] hps,            // T257 fault 5: the line's start offset ps of vdc_signals_h
 	output reg       vsync           // vertical sync
 );
 
@@ -88,7 +89,8 @@ vdc_signals_h signals_h (
 	.hVisible(hVisible),
 	.hdispen(hdispen),
 
-	.hsync(hsync)
+	.hsync(hsync),
+	.hps(hps)
 );
 
 wire [7:0] hp = (reg_hp ? reg_hp-8'd1 : reg_ht);
@@ -98,7 +100,20 @@ wire displayStart = endCol && col==7;
 wire half1End     = endCol && col==(reg_ht/2)-1;
 wire half2Start   = newCol && col==reg_ht/2;
 wire hSyncStart   = endCol && col==hp;
-wire vSyncStartF1 = endCol && col==(hp + (reg_ht>>1) - 1) % reg_ht;
+// T257 (2026-12-06): the column of the second field's vsync, (hp + reg_ht/2 - 1) mod reg_ht, is reduced by repeated subtraction into a register instead of a
+// combinational divider: with the field's vsync in use (fault 9/10's window and field flag) the divider was a 125-level path, WNS -35.6 ns at 31.5 MHz.
+// The registers change only between frames; the value settles a few clocks after a write. reg_ht = 0 (no line) keeps the sum, as no column reaches it.
+reg [8:0] f1_acc = 9'd0;
+reg [7:0] f1_col = 8'd0;
+always @(posedge clk) begin
+	if (reg_ht != 8'd0 && f1_acc >= {1'b0, reg_ht})
+		f1_acc <= f1_acc - {1'b0, reg_ht};
+	else begin
+		f1_col <= f1_acc[7:0];
+		f1_acc <= {1'b0, hp} + {2'b00, reg_ht[7:1]} - 9'd1;
+	end
+end
+wire vSyncStartF1 = endCol && col==f1_col;
 wire lineEnd      = endCol && col==reg_ht;
 
 reg  updateBlink;

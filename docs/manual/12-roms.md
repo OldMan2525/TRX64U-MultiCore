@@ -43,12 +43,12 @@ stay as they are.
 present or missing, and how many saves it has. It lists the files that belong to no core and the files that exist more than once, and it
 deletes the files that belong to no core. It never deletes a `.cor`, saves or anything in the folder of a core that is there.
 
-12.2.7 The files of each core:
+12.2.7 The files of each core: every Commodore core also takes the file names of VICE 3.10 (its `DRIVES`, `C64`, `C128`, `VIC20`, `PLUS4`, `PET` and `SCPU64` folders) beside the names listed here.
 
 | Core | Folder (beside `<name>.cor`) | Files | Needed |
 |---|---|---|---|
 | TRX64 (`trx64u.cor`) | the board's flash `/flash/roms` (`trx64u.cor`: copied into `cores/trx64u/roms/`) | Kernal 8,192, Basic 8,192, Char 4,096 bytes | Already on the board |
-| VIC-20 | `cores/vc20/roms/` | `kernal.bin` 8,192, `basic.bin` 8,192, `char.bin` 4,096; the drive: `1541.rom` (16,384 or 32,768; also `1541.bin`, `1541-ii.bin`, `1541-ii.rom`, `1541ii.rom`, `1541c.rom`, `dos1541.rom`, `dos1541-325302-01+901229-05.bin`); JiffyDOS (11.4.5): `jiffydos-vc20.bin` 8,192, `jiffydos-1541.bin` | All three; the drive ROM and JiffyDOS are optional |
+| VIC-20 | `cores/vc20/roms/` | `kernal.bin` 8,192, `basic.bin` 8,192, `char.bin` 4,096; the drive: `1541.rom` (16,384 or 32,768; also `1541.bin`, `1541-ii.bin`, `1541-ii.rom`, `1541ii.rom`, `1541c.rom`, `dos1541.rom`, `dos1541-325302-01+901229-05.bin`, `dos1541ii-251968-03.bin`); JiffyDOS (11.4.5): `jiffydos-vc20.bin` 8,192, `jiffydos-1541.bin` | All three; the drive ROM and JiffyDOS are optional |
 | Commodore 264 | `cores/c264/roms/` | `kernal.bin`, `basic.bin` 16,384 each (also `kernal-318004-05.bin`, `basic-318006-01.bin`); Plus/4: `3plus1lo.bin`, `3plus1hi.bin` 16,384 each (also `3plus1-317053-01.bin`, `3plus1-317054-01.bin`); the drive: `1541.rom` as for the VIC-20 | Kernal and Basic; the function ROMs for the Plus/4; the drive ROM is optional |
 | Commodore PET | `cores/pet/roms/` | BASIC, editor, KERNAL and characters of the model (11.19.1); the drives: `dos4040.bin`, `ctl4040.bin`, `dos8250.bin`, `ctl8250.bin`; SuperPET: `waterloo-*.bin` (11.19.3) | One file of each of the four roles; the drive and 6809 files are optional |
 | TI-99/4A | `cores/ti99/roms/` | `994a_rom_hb.u610`, `994a_rom_lb.u611` 4,096 each (console ROM, high and low bytes); `994a_grom0.u500`, `994a_grom1.u501`, `994a_grom2.u502` 6,144 each (MAME `ti99_4a` names); optional: `fdc_dsr.u26`, `fdc_dsr.u27` 4,096 each (the disk controller's DSR, MAME `ti99_fdc`) | The first five |
@@ -61,9 +61,9 @@ deletes the files that belong to no core. It never deletes a `.cor`, saves or an
 | ZX Spectrum | `cores/zx/roms/` | `48.rom` 16,384; `128.rom` 32,768 | One of the two |
 | ZX Spectrum Next | `cores/zxnext/roms/` (else `roms/zxnext/` of a medium) | `next.img`: a whole SD card image (FAT, MBR). The image is used where it lies, it is not copied | The image |
 | SNK Neo Geo | `cores/neogeo/roms/` | `sp-s2.sp1` (or `sp-s1.sp1`) or `neo-epo.sp1` (or `neo-po.sp1`) or `uni-bios.rom` (131,072 each); `000-lo.lo` 65,536 (or 131,072); `sfix.sfix` 131,072; `romsets.xml` (the file list of the game sets); the games as `.neo` files or folders | A BIOS, the zoom table and the fix ROM |
-| Commodore 128 | `cores/c128/roms/` | `boot0.rom` (or `c128.rom`, `c128-system.rom`, `c128_system.rom`), 73,728 bytes, or VICE's six files (12.4.7); the drives: `1541.rom`, `1581.rom`; JiffyDOS (optional, files you select yourself, 11.14.4) | The system ROM; the drive ROMs and the JiffyDOS files are optional |
+| Commodore 128 | `cores/c128/roms/` | `boot0.rom` (or `c128.rom`, `c128-system.rom`, `c128_system.rom`), 73,728 bytes, or VICE's six files (12.4.7); the drives: `1541.rom` (also `dos1541ii-251968-03.bin`), `1581.rom` (also `dos1581-318045-02.bin`), `1571.rom` (also `dos1571-310654-05.bin`, `1571.310654-05.bin`); JiffyDOS (optional, files you select yourself, 11.14.4) | The system ROM; the drive ROMs and the JiffyDOS files are optional |
 | Super Nintendo | `cores/snes/roms/` (else `roms/snes/` of a medium) | none, except for DSP-n games: `dsp1b.bin` or `dsp1.bin`, `dsp2.bin`, `dsp3.bin`, `dsp4.bin`, 8,192 bytes each (12.4.9) | Nothing; a DSP-n game needs its firmware |
-| C64 with SuperCPU (11.20) | `cores/c64scpu/roms/` | `scpu64.rom` 131,072 (or 65,536, 262,144); `basic-901226-01.bin`, `kernal-901227-03.bin` 8,192 each; `chargen-901225-01.bin` 4,096; the drives: `1541.rom`, `1581.rom` 32,768; JiffyDOS 1541 and 1581 ROMs | The SuperCPU ROM and the three C64 ROMs; the rest is optional |
+| C64 with SuperCPU (11.20) | `cores/c64scpu/roms/` | `scpu64.rom` (also VICE's `scpu64`) 131,072 (or 65,536, 262,144); `basic-901226-01.bin`, `kernal-901227-03.bin` 8,192 each; `chargen-901225-01.bin` 4,096; the drives: `1541.rom` (also `dos1541ii-251968-03.bin`), `1581.rom` 32,768 (also `dos1581-318045-02.bin`); JiffyDOS 1541 and 1581 ROMs | The SuperCPU ROM and the three C64 ROMs; the rest is optional |
 | Showcase demos, Port Diagnostics | - | none | Nothing |
 | Amstrad CPC | `cores/cpc/roms/` | `os464.rom`, `basic464.rom`; `os664.rom`, `basic664.rom`, `amsdos.rom`; `os6128.rom`, `basic6128.rom`, `amsdos.rom` (16,384 each) | The files of one model |
 

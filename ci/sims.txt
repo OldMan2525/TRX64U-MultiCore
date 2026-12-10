@@ -44,6 +44,7 @@
 1|vc20_pixw|1200|sh cores/vc20/sim/run_pixw.sh
 2|hdmigeom|1500|sh cores/vc20/sim/run_hdmigeom.sh
 1|ti99|300|sh cores/ti99/sim/run.sh
+1|ti99_core|300|sh cores/ti99/sim/run_core.sh
 1|c264_glue|600|sh cores/c264/sim/run_glue.sh
 1|c264_pixw|900|sh cores/c264/sim/run_pixw.sh
 1|c264_colors|300|sh cores/c264/sim/run_colors.sh
@@ -164,6 +165,8 @@
 1|amiga_fbsel|300|sh cores/amiga/sim/run_fbsel.sh
 1|amiga_fbstall|600|sh cores/amiga/sim/run_fbstall.sh
 1|amiga1200_fbweave|300|sh cores/amiga1200/sim/fbweave/run.sh
+# T270 D6-D8, D11 S10-S12, S17: motion-adaptive weave (motion = the sprite flag) against a model, both copies, long and short line (A500 about 8 minutes a run, measured on the builder 2026-12-06: 455 s long, A1200 50 s)
+1|amiga_madi|2400|sh cores/amiga/sim/run_madi.sh
 # T123 S1 (iverilog, seconds): the null core answers what the host boot app reads
 1|null_regs|300|sh cores/null/sim/run.sh
 # T103 c64u (iverilog, seconds): the core's cw_* window (c64u_io + c64u_sys, the cartridge descriptor included); its mutation controls must end in FAIL.
@@ -174,7 +177,7 @@
 # audio from the codec's ADC (host/i2s_out.v as the codec model); its six mutation controls must end in FAIL.
 1|c64u_sock|600|sh cores/c64u/sim/run_sock.sh
 # T281 (ColecoVision core, cores/coleco): the pad words and the keypad through coleco_regs and coleco_ctrl (iverilog), and the boot of the console (GHDL netlist of cv_console + iverilog) on a test BIOS written here: the aperture loads
-# BIOS and cartridge bank, two frames reach the DDR2 model with a correct picture, the SN76489 tone is there
+# BIOS and cartridge bank, three frames reach the DDR2 model with a correct picture, the raster under 288 lines (T259 D38), the SN76489 tone is there
 1|coleco_pad|300|sh cores/coleco/sim/run_pad.sh
 2|coleco_boot|2400|sh cores/coleco/sim/run_boot.sh 1
 # T89 (Apple //e core, NanoApple2 as changed, cores/apple2): GHDL benches on a synthetic system ROM (our own 6502 programs, cores/apple2/sim/asm)
@@ -252,6 +255,7 @@
 2|zxnext_boardid|2400|sh cores/zxnext/sim/run.sh boardid boardid0 boardid2
 # T116 S2: the same for layer2_zxnext.v
 1|zxnext_pins|120|sh cores/zxnext/sim/run_pins.sh
+1|zxnext_keyhold|120|sh cores/zxnext/sim/run_keyhold.sh
 
 # T142 (Super Nintendo core, SNES_MiSTer's VHDL at bdcd33c5 as Verilog in cores/snes/gen, glue in cores/snes/trx): Verilator benches of cores/snes/sim. Programs of our own
 # (tools/snes_asm.py) and a boot ROM stub of our own for the S-SMP, no ROM, no game. `mem` runs the core twice: behind the caches (snes_mem.v) and behind a
@@ -277,6 +281,10 @@
 1|c128_vdc|1800|sh cores/c128/sim/run_vdc.sh
 1|c128_pixw|1800|sh cores/c128/sim/run_pixw.sh
 1|c128_vdcil|1800|sh cores/c128/sim/run_vdcil.sh
+1|c128_iltext|1800|sh cores/c128/sim/run_iltext.sh
+1|c128_vdcpos|2400|sh cores/c128/sim/run_vdcpos.sh
+1|c128_vdc16|900|sh cores/c128/sim/run_vdc16.sh
+1|c128_techtech|1800|sh cores/c128/sim/run_techtech.sh
 1|c128_vkpeek|1800|sh cores/c128/sim/run_vkpeek.sh
 1|c128_romc|300|sh cores/c128/sim/run_romc.sh
 1|c128_ramd|900|sh cores/c128/sim/run_ramd.sh
@@ -393,6 +401,7 @@
 # T170: the fast serial wiring, the bus with SRQ and the bus trace (iverilog); CIA 1's serial register behind the wiring (Verilator)
 1|c128_iec|120|sh cores/c128/sim/run_iec.sh
 1|c128_iec_cia|600|sh cores/c128/sim/run_iec_cia.sh
+1|c128_drive1571|600|sh cores/c128/sim/run_drive1571.sh
 1|c128_vicpic_tear|3600|sh cores/c128/sim/run_vicpic_tear.sh
 # T222 (S1-S6): this core's copy of the host video files (cores/c64scpu/mono/host) with the HDMI rows and scales of TRX64-Ultimate's U16: the timing per row, the mode request / scale register, the TMDS bit repeater, vic_scaler on hdmi_timing (7 rows x 3 scales + 3 controls), c64_text's geometry, hdmi_out end to end (1080p50 and 576p50 from the GTP words)
 1|c64scpu_hdmi_timing|900|sh cores/c64scpu/sim/hdmi/run_one.sh tb_hdmi_timing.v

@@ -5,6 +5,7 @@
 #include "engines.h"
 #include "mediamounts.h"
 #include "partial.h"
+#include "picture.h"
 #include "writeback.h"
 #include <stdio.h>
 #include <string.h>
@@ -114,7 +115,9 @@ int boot_put_builtin_rom(CoreCtx *c, const char *put_op, char *msg, int msglen)
 
 void boot_apply_settings(CoreCtx *c, bool all)
 {
+    picture_auto(true);                           // T288 D5: a Picture change in here is the start's, not the person's (the menu, REST and the web call regset_apply_setting directly)
     regset_apply(c, all);
+    picture_auto(false);
 }
 
 // The one release of the machine at the end of every start (start, reload, restart, cold reset, the media set): a bitstream that run.cc found not to be this core's (P1-4,

@@ -13,6 +13,13 @@ uint32_t picmodes_row_dhz(int row)
     return (uint32_t)(((uint64_t)r->pixel_hz * 10 + tot / 2) / tot);
 }
 
+// T288: the row the VIC path's gateware runs for a resolution: the machine's family; a PC mode has only a 60 Hz row (mode_req.v folds it, edid.cc resolve says the same).
+static int picmodes_vic_row(int hdmi, int msys)
+{
+    int fam = (msys == VID_SYS_NTSC60 || hdmi >= VID_HDMI_800x600) ? VID_SYS_NTSC60 : VID_SYS_PAL50;
+    return video_row_of(hdmi, fam);
+}
+
 void picmodes_set_row(PictureModes *pm, int i, const char *name, int hdmi, uint16_t mask, uint16_t native, int msys, int now_hdmi, bool cur_auto)
 {
     PictureModeRow &r = pm->row[i];
@@ -23,9 +30,12 @@ void picmodes_set_row(PictureModes *pm, int i, const char *name, int hdmi, uint1
     r.named = false;
     int row;
     if (hdmi >= 0 && video_modes_resolve(mask, msys, hdmi, &row)) {
+        if (pm->vic) {                                                                  // T288: the gateware runs this row whatever the screen names
+            row = picmodes_vic_row(hdmi, msys);
+        }
         r.refresh_dhz = picmodes_row_dhz(row);
         r.native = (native >> row) & 1;
-        if (i > 0 && hdmi < VID_HDMI_800x600 && video_row_sys(row) != (msys == VID_SYS_NTSC60 ? 1 : 0)) {      // a PC mode has only a 60 Hz row: that is no fallback
+        if (!pm->vic && i > 0 && hdmi < VID_HDMI_800x600 && video_row_sys(row) != (msys == VID_SYS_NTSC60 ? 1 : 0)) {      // a PC mode has only a 60 Hz row: that is no fallback
             pm->fallback = true;
         }
     }
@@ -141,9 +151,33 @@ const char *picmodes_confirm_keys(void)
     return "RETURN keeps it      LEFT or ESC goes back now";
 }
 
+void picmodes_hint_text(int hint_hz, char *out, int n)
+{
+    if (hint_hz != 50 && hint_hz != 60) {
+        if (n > 0) {
+            out[0] = 0;
+        }
+        return;
+    }
+    snprintf(out, n, "Your screen does not list %d Hz - it may still work. Do you see the picture?", hint_hz);   // T288 D6 (Alex): option B
+}
+
+void picmodes_confirm_hint(int left_s, const char *now, const char *prev, int hint_hz, char *out, int n, bool keeps_family)
+{
+    char h[96];
+    picmodes_hint_text(hint_hz, h, sizeof(h));
+    char back[128];
+    if (keeps_family) {      // T288 D6: on the VIC path the timeout cannot leave the System Mode's family (D4): only the resolution comes back
+        snprintf(back, sizeof(back), "In %d s the previous resolution comes back.", left_s);
+    } else {
+        snprintf(back, sizeof(back), "In %d s %s comes back.", left_s, prev);
+    }
+    snprintf(out, n, "%s\n%s%s%s\n\n%s", now, h, h[0] ? "\n" : "", back, picmodes_confirm_keys());
+}
+
 void picmodes_confirm(int left_s, const char *now, const char *prev, char *out, int n)
 {
-    snprintf(out, n, "%s\nIn %d s %s comes back.\n\n%s", now, left_s, prev, picmodes_confirm_keys());
+    picmodes_confirm_hint(left_s, now, prev, 0, out, n);
 }
 
 void picmodes_kept_text(const char *name, char *out, int n)

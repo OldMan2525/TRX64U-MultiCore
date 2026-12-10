@@ -11,9 +11,13 @@ files carry their header, no ROM-like file is present.
   (Erik Scheffers, no licence text). Edits: `output` ports that are assigned in procedures become `output reg` (`vdc_top.sv` `db_out`;
   `vdc_ramiface.sv` `reg_ua reg_wc reg_da reg_ba busy rowbuf attrbuf charbuf dispaddr`); `vdc_signals_h.sv` / `vdc_signals.sv` / `vdc_top.sv` (T113 D1, T257): `reg_cdh` and `reg_hss` wired through, the capture window opens on the dot `ps` where the first character is loaded (`vstart`); `vdc_video.sv`: the scalar-port variant under
   `ifdef VERILATOR` is now under `VDC_SCALAR_BUFS` (never defined; it did not match `vdc_top.sv`'s array connection under Verilator 5).
+  `vdc_top.sv` (T257 D12, 2026-12-06): the dot enable is no longer `clkdiv` (every second clock, 15.764 MHz at PAL) but an exact rational accumulator of the machine clock for 16.000 MHz, constants per System Mode (`facc`, `fn`, `fd`, `ffire`; double width takes every second pulse, `ftog`), and the new input `vmode`; no other VDC file changed.
+  `vdc_top.sv` (T257 fault 10): the interlace field flag `ilace[0]` is `vmid` (this field's vsync began half a line after an hsync, three flip-flops), no longer `~vfield`; (T257 fault 9) the outputs `sync_h`, `sync_v` (the syncs before the polarity bits) for the frame writer's window in `c128_x.v`.
+  `vdc_signals_h.sv` / `vdc_signals.sv` / `vdc_top.sv` (T257 fault 5 review, 2026-12-06): the outputs `hmode` (= R25[7:4], `vdc_top.sv` only) and `hps` = `ps` (the wire of `vdc_signals_h.sv` that places the visible column's first dot: R25[3:0] of the line, double-width rule), led out through the three modules, read by `c128_x.v`; no logic changed.
   `vdc_top.sv` (T257 fault 5): R25[3:0] is taken once per line into `hss_l` (at the end of the last column), and the picture logic reads `hss_l`; the R25 read-back stays `reg_hss`.
   `vdc_signals_v.sv`: the `field` output and the interlaced-bitmap rule at the frame wrap (T113 D11; T257 fault 2: no line is fetched before row 1, so the
   second field carries on right after the first).
+  `vdc_signals.sv` (T257, 2026-12-06): `vSyncStartF1`'s column `(hp + (reg_ht>>1) - 1) % reg_ht` is reduced by repeated subtraction into the register `f1_col` (the combinational divider failed timing once the vsync was used).
 - `c128_mmu8722.vhd`: `rtl/mmu8722.vhd` (same author/terms). Edits: `crBank` expression parenthesised (width mismatch), port `do` renamed `dout`
   (`do` is a Verilog keyword), the `case page(15 downto 14)` ends in `when others` (GHDL), the negative-control define `C128_MUT_ONEBANK` in `c128_map.v`.
 - `z80/cpu_z80.vhd`: `rtl/cpu_z80.vhd` (Erik Scheffers). Edits: `work.T80pa` instantiated as an entity, port `do` renamed `dout`, the reset inverted in a
@@ -55,12 +59,17 @@ Not taken: `vdc_peek.vhd` (the MEGA65's HyperRAM/REST window), their `vdcram.v` 
 - `mono/c128_avout.v` (T140, T259 P5): ours. The words come from `cores/common/av_port.v` and `av_guard.v` (T259 P5, ours, written from the standards);
   the T140 encoder `mono/c128_yc.v` (derived from `vendor/mister/yc_out.sv`, GPL-2.0-or-later) and `mono/c128_avpins.v` are gone with it.
 - `mono/top.v` (T140 D1, T164 WP18): copy of the host copy's `top.v` (`mono/host/top.v`, the A500's set) with the A/V port added and `c64_type` 1 (`mono/top.v.diff`). The Ethernet cut of T140 Q2b is the host's `NO_NET` / `g_net`; the C128 fork of `ultimate_sys.vhd` is gone.
-- `iec_bus_c128.v` (T170): copy of `cores/c64u/iec_bus_c64u.v` (ours) with the SRQ line and the trace taps. `c128_iecfs.v` (above), `c128_iectrace.v` (T170 D2, the bus trace): ours.
+- `iec_bus_c128.v` (T170): copy of `cores/c64u/iec_bus_c64u.v` (ours) with the SRQ line and the trace taps; T170 D8: drive A pulls and hears SRQ too (the burst clock of a 1571). `c128_iecfs.v` (above), `c128_iectrace.v` (T170 D2, the bus trace): ours.
+- `drive/mm_drive_cpu.vhd`, `drive/drive_registers.vhd`, `drive/mm_drive.vhd` (T170 D8, 2026-12-05): copies of the files of the same names in `cores/c64u/gideon/` (Gideon's 1541ultimate, `fpga/1541/vhdl_source/`,
+  headers kept) with the 1571 put back: the three files are byte for byte the state before commit `18e44da6e` (T103 Q3), made by applying that commit's diff in reverse (the 1571 bundle `m(1)` of
+  `mm_drive_cpu` - decode, VIA 1 port A, fast serial, side, 2 MHz - the drive type register's bit 0, the GCR floppy's side input in `mm_drive`). The c64u core and every other core keep
+  `cores/c64u/gideon/` and their build keys. `drive/c128_drive_l2.vhd`: ours, a copy of the entity `c64u_drive_l2` of `cores/c64u/gideon/c64u_l2.vhd` with the ports `iec_srq_i` / `iec_srq_o`
+  (`fast_clk_i` / `fast_clk_o` of `mm_drive`); `layer2_c128.v` instantiates it, `core_sources.tcl` and `mono/build_mono.tcl` read these four files in place of the c64u ones.
 - `mono/` (the flat build `build_mono.tcl`, `iec_srq_pins.xdc` (T170, the SRQ input's ball), `stubs/`, `reports/`), `sim/` (benches), `core.toml`, `core_sources.tcl`, `c64_core_ooc.xdc`.
 - Unmodified files are read in place from `vendor/icepi`, `cores/c64u`; nothing there is edited.
 - Variant switches: `TAPE`, `SOCK_AUDIO`, `Z80`, `SID2`, `VDC64`, `ROM_P2`, `RAM_P2`, `ROM_CACHE`, `MONO`, `VDC_WHOLE`; negative-control defines `C128_MUT_ONEBANK`,
   `C128_MUT_FASTC64`, `KEYS_MUT_NOCBM`, `ROMC_MUT_*`.
 - VDC benches (S8, S9, T257 S4-S6): `sim/run_vkpeek.sh` (the read-back), `sim/run_vdc.sh` + `sim/vdc_model.py` (independent model from the 8563 programmer's reference), `sim/run_pixw.sh`,
-  `sim/run_vdcsw.sh` (T257 fault 5; needs the demo's data, never in the repository) and `sim/run_ruler.sh` (T257 fault 4; needs the real ROMs, local only).
+  `sim/run_techtech.sh` (T257 fault 5 reopened, the dot oracle of R25[3:0] per line), `sim/run_vdcsw.sh` (T257 fault 5; needs the demo's data, never in the repository) and `sim/run_ruler.sh` (T257 fault 4; needs the real ROMs, local only).
 
 No ROM byte is in this tree.

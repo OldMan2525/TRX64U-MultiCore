@@ -158,6 +158,44 @@ int main()
         }
     }
 
+    // ---- a .d71 (T170 D8): the directory is 18/1, a file of side 1 lies on the tracks 36 .. 70
+    {
+        Disk d(false, 3, true);
+        Bytes s0 = pat(300, 11), s1 = pat(600, 12);
+        d.add("SIDE ZERO", 0x82, s0);
+        d.next_t = 36;
+        d.next_s = 0;
+        d.add("SIDE ONE", 0x82, s1);
+        FakeFs fs;
+        fs.put("/usb0/g/t.d71", d.img);
+        CoreFile *f = fs.open("/usb0/g/t.d71", false);
+        DiskReader r(f, false, true);
+        DiskEntry e[8];
+        CHECK_EQ(r.list(e, 8), 2);
+        CHECK_STR(e[0].name, "SIDE ZERO.prg");
+        CHECK_STR(e[1].name, "SIDE ONE.prg");
+        CHECK(e[1].track >= 36 && e[1].track <= 70);                         // the file starts on side 1
+        CHECK_EQ(r.file_size(e[1].track, e[1].sector), 600);
+        Bytes got(700);
+        CHECK_EQ(r.read_file(e[1].track, e[1].sector, got.data(), 700), 600);
+        CHECK(!memcmp(got.data(), s1.data(), 600));
+        CHECK_EQ(r.read_file(e[0].track, e[0].sector, got.data(), 700), 300);
+        CHECK(!memcmp(got.data(), s0.data(), 300));
+        uint8_t sec[256];
+        CHECK(r.read_sector(70, 16, sec) && !r.read_sector(70, 17, sec) && !r.read_sector(71, 0, sec));    // track 70 has 17 sectors
+        fs.close(f);
+        // and as a folder of the browser
+        DiskFs dfs(&fs);
+        FsEntry fe[8];
+        CHECK_EQ(dfs.list("/usb0/g/t.d71", fe, 8), 2);
+        CHECK_STR(fe[1].name, "SIDE ONE.prg");
+        CHECK_EQ(dfs.load("/usb0/g/t.d71/SIDE ONE.prg", got.data(), 700), 600);
+        CHECK(!memcmp(got.data(), s1.data(), 600));
+        char image[100];
+        const char *entry = 0;
+        CHECK(disk_split("/usb0/a/b.D71/X.prg", image, sizeof(image), &entry) && !strcmp(image, "/usb0/a/b.D71") && !strcmp(entry, "X.prg"));
+    }
+
     // ---- paths
     {
         char image[100];

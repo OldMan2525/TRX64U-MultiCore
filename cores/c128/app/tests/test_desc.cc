@@ -187,7 +187,7 @@ int main(int, char **argv)
         static const char *const ref_g64[] = { "Mount Disk", "Mount Disk Read Only", "Mount Disk Unlinked", "Run Disk" };
         static const char *const ref_d81[] = { "Mount Disk", "Mount Disk Read Only", "Run Disk", "Browse Disk" };
         struct Ref { const char *ext; const char *const *names; int n; };
-        static const Ref refs[] = { { ".d64", ref_d64, 5 }, { ".g64", ref_g64, 4 }, { ".d81", ref_d81, 4 } };
+        static const Ref refs[] = { { ".d64", ref_d64, 5 }, { ".g64", ref_g64, 4 }, { ".d81", ref_d81, 4 }, { ".d71", ref_d64, 5 }, { ".g71", ref_g64, 4 } };   // T170 D8: the 1571's two sided images take the actions of their one sided kin
         int seen_cbm = 0, seen_other = 0;
         for (const CoreDesc *const *p = core_table; *p; p++) {
             const CoreDesc *d = *p;
@@ -221,7 +221,7 @@ int main(int, char **argv)
             }
         }
         printf("T206: walked %d CBM image types, %d others\n", seen_cbm, seen_other);
-        CHECK(seen_cbm == 3 && seen_other == 0);                     // the walk saw the C128's three drive image types (.d64, .g64, .d81), measured 2026-11-25
+        CHECK(seen_cbm == 5 && seen_other == 0);                     // the walk saw the C128's five drive image types (.d64, .g64, .d81, .d71, .g71), measured 2026-12-05 (three before the 1571, 2026-11-25)
     }
 
     // T184 D3: the WiFi is set in the host. A core keeps no WiFi key of its own (no "WiFi ...", no "Wi-Fi SSID" / "Wi-Fi Password": the host's settings are the store's)

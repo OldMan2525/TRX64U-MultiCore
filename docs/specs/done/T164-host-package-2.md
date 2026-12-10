@@ -378,6 +378,7 @@ Asked one at a time when Alex answers; each has my recommendation. Nothing below
    but not zero (a screen that lies). *Recommendation:* build it (15 s, any key keeps, else back to the previous mode) in the host app and the
    core app, application work only (WP16, WP17).
    **Decided (Alex, 2026-10-31): "Yes."** (translated)
+   **Repaired (2026-12-06, T170 F3, board: the C128 asked at every start and reset):** the question belongs to a mode the person changes, never to a start or a reset. `picture_set_system` (the System Mode of a core) did not move the Picture list's family `g_msys` when the mode in force was already that family, so the hand-over's family stayed and the stored Picture value asked for a 60 Hz row against a 50 Hz machine at every settings apply; it now sets `g_msys` before its early return.
    **Amended (Alex, 2026-10-31), on WP17's question whether a web change asks too:** "15 seconds is too long. And yes, someone must always
    confirm for now. Confirming later over the web too is only app work, so it does not matter for the gateware." (translated); 8 s ("Passt"):
    every mode change (menu, V key, web page, REST) asks on the screen and reverts after 8 s without a key; the WP16/WP17 timers change from 15 s.

@@ -1,7 +1,7 @@
 # T241 — SuperCPU releases show on the C64SCPU core the picture their CPU wrote (GitHub #108)
 
 **Status:** LATER (2026-11-21): for 0.2.1 Boom plays on the board, the CMD start has its colours and the picture does not drop
-out (the dropouts were T242's, fixed by T253); open for 0.3.0: scpu5 d, bigr (§5). PROPOSED 2026-11-19 (Alex).
+out (the dropouts were T242's, fixed by T253); open for 0.4.0: scpu5 d, bigr (§5; moved from 0.3.0 on 2026-12-07). PROPOSED 2026-11-19 (Alex).
 **Repo:** TRX64U-MultiCore — the core `cores/c64scpu/` (`scpu_mem.v`: register file, memory map, mirror queue; `scpu_cache.v`), its
 benches `cores/c64scpu/sim/`; the debugging tools `tools/dis65816` and `tools/emu816`.
 **Number:** T241.
@@ -13,7 +13,7 @@ for debugging."
 **Depends on:** T182 (the core), T208 (mirror queue, BA write hold), T217 (the PRG start bench `cores/c64scpu/sim/run_prgrun.sh`).
 **Milestone:** M2.
 
-Open (one line, as in the TODO table): 11-21 board: Boom plays, CMD colours OK, no dropouts (T253); open for 0.3.0: #135 (scpu5 d, bigr)
+Open (one line, as in the TODO table): 11-21 board: Boom plays, CMD colours OK, no dropouts (T253); open for 0.4.0: #135 (scpu5 d, bigr)
 
 ---
 
@@ -634,6 +634,9 @@ Open.
 - **2026-11-22, merged:** Alex merged #129 into `integration` (`d68f4b3a`): the fixes of `t241-scpu-fix` and
   `t241-s2-irq` ship in 0.2.1. Both branches are deleted.
 - **2026-11-22, issue #135:** the two items open for 0.3.0 (scpu5 d, scpu6 bigr) are GitHub issue #135, asked by Alex: "we do that some other time" (translated).
+- **2026-12-07, #135 moves to 0.4.0:** asked whether the two items are much work, the coordinator answered: bigr needs a full mirror of the
+  C64 RAM in block RAM (the cache is at the most the continuous lookup allows, IW = 11), scpu5 d has no cause found yet; days each, and no
+  known program notices them. Alex (translated): "Ok. Tag it with 0.4.0". Issue #135 carries the label 0.4.0; not in the 0.3.0 release notes.
 - **2026-11-22, the S4 measurement program in the repository:** `tests/scpu_meas/` (`meas.asm`, its `meas.prg`: 64tass output, byte-identical; two
   end screens of earlier versions). It lay only in a session's scratch folder. Alex (translated): "241 was for the SuperCPU, that may go
   into the repository too". Outside `cores/c64scpu`, so the core's bitstream key does not move.

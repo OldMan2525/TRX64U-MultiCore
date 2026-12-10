@@ -13,6 +13,8 @@
 // picture_service move it.
 static uint16_t g_mask = EDID_ROW_MASK;              // the rows the screen takes
 static uint16_t g_native = 0;                        // the rows it flags as native
+static uint32_t g_edid_id = 0;                       // T288 D5: the fingerprint of the screen's EDID bytes (picture_edid_id), 0: no EDID read
+static bool g_auto = false;                          // T288 D5: the settings of a start are being applied (picture_auto), not a person's change
 static bool g_no_edid = false;                       // T235 §5: the screen named none of the listed rows (no EDID, a corrupt one, or none of the machine's family)
 static int g_msys = VID_SYS_PAL50;                   // the machine's 50 / 60 Hz family (Q6)
 static int g_sysmode = VID_SYS_PAL50;                // the System Mode as it is (PAL 50, NTSC 60, PAL-60, NTSC-50), for the page's text; g_msys is only its family
@@ -127,6 +129,7 @@ const char *picture_extend(const CoreDesc *d, CoreDesc *out, Setting *store, con
     g_mask = env ? (env->mask & EDID_ROW_MASK) : EDID_ROW_MASK;
     g_native = env ? env->native : 0;
     g_no_edid = env ? env->no_edid : false;
+    g_edid_id = env ? env->edid_id : 0;
     g_gw = env ? env->gateware : false;
     g_msys = (env && env->sys >= 0) ? env->sys : current_sys();
     bool scaled = g_gw && d->video.w != 0 && d->nsettings + 3 <= SETTINGS_MAX;             // the frame buffer goes through the scaler (G14); a core with its own picture has no layer to scale
@@ -200,6 +203,7 @@ void picture_env_read(PictureEnv *env, int sys)
     bool ok = len > 0 && edid_parse(edid, len, &info);
     env->no_edid = !ok;                            // T235 §5: apart from the mask, which a valid EDID naming the six television rows also makes EDID_LIST_NONE
     env->native = ok ? (uint16_t)(info.native & env->mask) : 0;
+    env->edid_id = len > 0 ? picture_edid_id(edid, len) : 0;
     env->gateware = video_gateware_present();
     env->vic_scale = video_gateware_vic_scale();
     env->vic_smooth = video_gateware_vic_smooth();
@@ -350,6 +354,7 @@ void picture_modes(CoreCtx *c, PictureModes *out)
     int pi = picture_index(c->desc);
     out->cur = pi >= 0 && c->settings ? c->settings->value(pi) : g_last_value;
     out->no_edid = g_no_edid;
+    out->vic = g_vic_scale;                                     // T288: on the VIC path every row shows the rate the gateware runs (the System Mode's family), not the row the screen's names would fall back to
     out->n = PIC_DEFAULT_ROWS + g_nlist;
     out->ndefault = PIC_DEFAULT_ROWS;
     out->msys_name = video_sys_name(g_sysmode);
@@ -398,12 +403,82 @@ static struct {
     uint32_t t0;
     int prev_sys, prev_hdmi, prev_value;
     int new_sys, new_hdmi;
+    Settings *st;                                  // T288 D5: the core's settings, where a kept hint question stores the screen
+    int hint_hz;                                   // T288 D2: 50 or 60 when the screen's EDID names no row of the family the new mode runs, else 0; fixed when the question opens
 } g_cf;
 static char g_result[80];                          // T187 D4/D5: what the chip says once the question ended ("Picture 1280 x 720", "Picture: back to ...")
 
 static void mode_text(int sys, int hdmi, char *out, int n)
 {
     picmodes_mode_text(g_gw ? EDID_ROW_MASK : g_mask, g_gw ? ((sys == VID_SYS_NTSC60 || sys == VID_SYS_PAL60) ? VID_SYS_NTSC60 : VID_SYS_PAL50) : sys, hdmi, out, n);       // on the gateware a row the screen does not name has its own rate too
+}
+
+// T288 D2: the family (50 or 60 Hz) the mode asked about runs, when the EDID names no row of it. A screen that named nothing (no EDID, a corrupt one) gets the old text.
+static int hint_hz_for(int sys)
+{
+    if (g_no_edid) {
+        return 0;
+    }
+    bool f60 = sys == VID_SYS_NTSC60 || sys == VID_SYS_PAL60;
+    uint16_t fam = f60 ? 0x0FC0u : 0x0007u;                // the rows of the family: 6 .. 11 at 60 Hz, 0 .. 2 at 50 Hz
+    return (g_mask & fam) ? 0 : (f60 ? 60 : 50);
+}
+
+// T288 D5: "this screen showed this family once": the core's settings hold the fingerprints of the EDID with the family, "xxxxxxxx/50 xxxxxxxx/60 ...", the oldest dropped when full.
+// A fingerprint only names a screen (the EDID bytes), nothing reads it back as a mode.
+#define SEEN_KEY "Seen EDID"
+uint32_t picture_edid_id(const uint8_t *edid, int len)
+{
+    uint32_t h = 2166136261u;                      // FNV-1a over the EDID bytes
+    for (int i = 0; i < len; i++) {
+        h = (h ^ edid[i]) * 16777619u;
+    }
+    return h ? h : 1;
+}
+
+static void seen_token(uint32_t id, int hz, char *out, int n)
+{
+    snprintf(out, n, "%08x/%d", (unsigned)id, hz);
+}
+
+bool picture_screen_confirmed(Settings *st, int hz)
+{
+    char v[80], t[16];
+    if (!st || !g_edid_id || !st->extra_get(SEEN_KEY, v, sizeof(v))) {
+        return false;
+    }
+    seen_token(g_edid_id, hz, t, sizeof(t));
+    return strstr(v, t) != 0;
+}
+
+static void seen_store(Settings *st, int hz)
+{
+    char v[80], t[16], nv[80];
+    if (!st || !st->has_path() || !g_edid_id || picture_screen_confirmed(st, hz)) {     // no settings file: nothing to keep, and extra_set would raise a notice
+        return;
+    }
+    if (!st->extra_get(SEEN_KEY, v, sizeof(v))) {
+        v[0] = 0;
+    }
+    seen_token(g_edid_id, hz, t, sizeof(t));
+    while (strlen(v) + strlen(t) + 2 > sizeof(nv)) {          // full: the oldest token goes
+        const char *sp = strchr(v, ' ');
+        memmove(v, sp ? sp + 1 : v + strlen(v), strlen(sp ? sp + 1 : "") + 1);
+    }
+    snprintf(nv, sizeof(nv), "%s%s%s", v, v[0] ? " " : "", t);
+    st->extra_set(SEEN_KEY, nv);
+}
+
+void picture_auto(bool on) { g_auto = on; }
+
+bool picture_confirm_keeps_family()   // T288 D6: the VIC path runs the System Mode's family whatever the timeout asks for
+{
+    return g_vic_scale;
+}
+
+int picture_confirm_hint_hz(void)
+{
+    return g_cf.active ? g_cf.hint_hz : 0;
 }
 
 void picture_confirm_names(char *now, int nn, char *prev, int pn)
@@ -441,6 +516,9 @@ void picture_confirm_key()
         char t[48];
         mode_text(g_cf.new_sys, g_cf.new_hdmi, t, sizeof(t));
         picmodes_kept_text(t, g_result, sizeof(g_result));
+        if (g_cf.hint_hz) {
+            seen_store(g_cf.st, g_cf.hint_hz);       // T288 D5: the person saw the picture at this rate on this screen: later starts do not ask
+        }
     }
 }
 
@@ -555,6 +633,14 @@ void picture_apply(CoreCtx *c, int value)
     }
     c->video->set_machine_sys(g_msys);
     c->video->set_mode(p.hdmi, p.sys);
+    if (changed && g_auto) {                       // T288 D5: the settings of a start are no person's change: a screen with no EDID asks as before; a screen with an EDID asks only when it names no row of the family now running and did not keep it before
+        if (!g_no_edid && g_edid_id) {             // no EDID from the screen: it asks as before (no hint, nothing stored)
+            int hz = hint_hz_for(p.sys);
+            if (!hz || picture_screen_confirmed(c->settings, hz)) {
+                changed = false;
+            }
+        }
+    }
     if (changed) {                                 // Q7 (every change - menu, REST, web - asks; run.cc shows the question with the menu closed too): any key keeps it, else the previous mode and the previous item come back
         g_cf.active = true;
         g_cf.fresh = true;
@@ -564,6 +650,8 @@ void picture_apply(CoreCtx *c, int value)
         g_cf.prev_value = g_last_value;
         g_cf.new_sys = p.sys;
         g_cf.new_hdmi = p.hdmi;
+        g_cf.hint_hz = hint_hz_for(p.sys);
+        g_cf.st = c->settings;
     }
     g_last_value = value;
 }
@@ -576,6 +664,10 @@ void picture_set_system(CoreCtx *c, int sys)
     g_sysmode = sys;
     sys = vic_family(sys);
     c->video->set_machine_sys(sys);                // the capture's family is the machine's, before the early return below
+    if (sys != g_msys) {
+        g_list_dirty = true;                       // the list is built again for the family: the menu says so at its next service
+    }
+    set_machine_sys(c, sys);                       // T170 F3: so is the Picture list's, ALSO when the mode in force is this family already (the hand-over's family stood in g_msys, and the stored Picture then asked to change it at every start and reset)
     int hdmi = current_hdmi(c);
     if (hdmi < 0) {
         hdmi = VID_HDMI_1080P;
@@ -591,7 +683,6 @@ void picture_set_system(CoreCtx *c, int sys)
         return;
     }
     video_current = video_pack(sys, hdmi);
-    set_machine_sys(c, sys);
     g_list_dirty = true;
     c->video->set_mode(hdmi, sys);
 }
@@ -867,6 +958,7 @@ int picture_service(CoreCtx *c)
     EdidInfo ei;
     bool ok = edid_parse(edid, len, &ei);
     g_native = ok ? (uint16_t)(ei.native & mask) : 0;      // the new screen's native flags, not the last one's
+    g_edid_id = len > 0 ? picture_edid_id(edid, len) : 0;
     g_no_edid = !ok;                                       // T235 §5: a corrupt EDID names nothing; a valid one may name exactly the television rows
     OldValues old;
     snapshot_values(&old);

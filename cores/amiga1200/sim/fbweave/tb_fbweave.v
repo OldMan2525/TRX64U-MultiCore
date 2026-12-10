@@ -16,9 +16,9 @@ module tb;
     wire [26:0] a_addr; wire [127:0] a_data;
     amiga_fb #(.FB_BASE_W(27'h2000000), .BUF_STRIDE_W(27'h100000)) dut (
         .skip_x(9'd2), .skip_y(8'd2), .cols_w(7'd2), .lines(9'd6),
-        .sys_clk(sys_clk), .sys_rst(1'b0), .ce28(1'b1), .r(r), .g(g), .b(b), .hblank(hblank), .vblank(vblank), .lace(lace), .field1(field1),
+        .sys_clk(sys_clk), .sys_rst(1'b0), .ce28(1'b1), .r(r), .g(g), .b(b), .spr(1'b1), .hblank(hblank), .vblank(vblank), .lace(lace), .field1(field1),
         .enable(1'b1), .quiet(quiet), .wb_idx(wb_idx), .frame_start_tgl(fs), .frame_done_tgl(fd), .field_tgl(fld), .frames(frames), .overruns(overruns),
-        .ui_clk(ui_clk), .ui_rst(1'b0), .a_valid(a_valid), .a_addr(a_addr), .a_data(a_data), .a_ready(1'b1));
+        /*T270 D12, D13*/ .weave(1'b1), .mfix(1'b1), .a_mask(), .ui_clk(ui_clk), .ui_rst(1'b0), .a_valid(a_valid), .a_addr(a_addr), .a_data(a_data), .a_ready(1'b1));
     reg [127:0] mem [0:3*16*16-1];
     integer i, errors = 0, nfs = 0, nfd = 0, nfld = 0, bad_addr = 0;
     initial for (i = 0; i < 3*16*16; i = i + 1) mem[i] = 128'd0;
@@ -63,6 +63,20 @@ module tb;
             end
         end
     endtask
+    // T270 D8: a second field B (parity pb, frame id fb) corrects the rows of the first field A above its lines inside the moving blocks. Here spr is held high (every pixel is a sprite pixel, T270 D11), so every
+    // block moves: the A row of B line k (k >= 1; k = 0 only when pb = 1) is the mean of B lines k - 1 and k (the mean of 2 + k - 1 and 2 + k is k + 1), B line 0 alone; the A row
+    // below B's last line (pb = 0, row 11) is left as A wrote it (frame fa, g = 1)
+    task chkc(input integer bf, input integer pb, input [7:0] fa, input [7:0] fb);
+        integer k;
+        begin
+            for (k = 0; k < 6; k = k + 1) begin
+                chk(bf, 2*k + pb, 2 + k, pb, fb);
+                if (k > 0) chk(bf, 2*k + pb - 1, k + 1, pb, fb);
+                else if (pb == 1) chk(bf, 0, 2, pb, fb);
+            end
+            if (pb == 0) chk(bf, 11, 7, 1, fa);
+        end
+    endtask
     task frame(input [7:0] fid, input lc, input f1, input [1:0] wi);
         integer k, t, ly;
         begin
@@ -88,13 +102,13 @@ module tb;
         repeat (20) @(posedge sys_clk);
         frame(1, 0, 0, 1);  counts(1, 1, 1); chkf(1, 1, 0, 1);                                   // doubled, buffer 1
         frame(2, 1, 0, 2);  counts(2, 1, 2); chkf(2, 0, 0, 2); for (i = 0; i < 6; i = i + 1) chk0(2, 2*i + 1);      // first field 0: even rows only
-        frame(3, 1, 1, 0);  counts(2, 2, 3); chkf(2, 0, 1, 3); chkf(2, 0, 0, 2); chk0(0, 0);      // second field: the SAME buffer 2 (wb_idx said 0)
+        frame(3, 1, 1, 0);  counts(2, 2, 3); chkc(2, 1, 2, 3); chk0(0, 0);      // second field: the SAME buffer 2 (wb_idx said 0)
         frame(4, 1, 1, 1);  counts(3, 2, 4);                                                       // first field 1 into buffer 1: odd rows overwritten, even rows still frame 1
         for (i = 0; i < 6; i = i + 1) begin chk(1, 2*i + 1, 2 + i, 1, 4); chk(1, 2*i, 2 + i, 0, 1); end
-        frame(5, 1, 0, 2);  counts(3, 3, 5); chkf(1, 0, 0, 5); chkf(1, 0, 1, 4); chkf(2, 0, 1, 3);   // second field 0 into buffer 1 (wb_idx said 2); buffer 2 untouched
+        frame(5, 1, 0, 2);  counts(3, 3, 5); chkc(1, 0, 4, 5); chkc(2, 1, 2, 3);   // second field 0 into buffer 1 (wb_idx said 2); buffer 2 untouched
         frame(6, 1, 1, 0);  counts(4, 3, 6); chkf(0, 0, 1, 6); chk0(0, 0);                         // a new pair starts with whichever field comes first (1)
         frame(7, 1, 1, 2);  counts(5, 3, 7);                                                       // field 1 again: the pair was not completed, a new first field, buffer 2
-        for (i = 0; i < 6; i = i + 1) begin chk(2, 2*i + 1, 2 + i, 1, 7); chk(2, 2*i, 2 + i, 0, 2); end
+        for (i = 0; i < 6; i = i + 1) begin chk(2, 2*i + 1, 2 + i, 1, 7); if (i == 0) chk(2, 0, 2, 1, 3); else chk(2, 2*i, i + 1, 1, 3); end
         frame(8, 0, 0, 1);  counts(6, 4, 8); chkf(1, 1, 0, 8);                                     // lace off: a doubled frame again
         frame(9, 1, 0, 0);  counts(7, 4, 9);                                                       // an open pair ...
         frame(10, 0, 0, 2); counts(8, 5, 10); chkf(2, 1, 0, 10);                                   // ... lace turns off: the next frame is a doubled one in its own buffer

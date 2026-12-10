@@ -28,7 +28,7 @@ int main()
         const CoreDesc *d = *p;
         for (int i = 0; i < d->nroms; i++) {
             const RomSpec &r = d->roms[i];
-            char names[200] = "";
+            char names[320] = "";
             for (int k = 0; k < ROM_NAMES_MAX && r.names[k]; k++) {
                 if (k) {
                     strcat(names, "|");

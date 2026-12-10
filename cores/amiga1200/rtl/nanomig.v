@@ -34,6 +34,7 @@ module nanomig ( input wire ce28,
    output	 vblank_o,
    output	 lace_o,
    output	 field1_o,
+   output	 spr_o,        // TRX T270 D11: Denise shows a sprite pixel here (aligned with r/g/b)
    output [1:0]	 hires_o,
 
    input [7:0]	 memory_config,
@@ -1530,6 +1531,7 @@ minimig minimig
 	.red          (red              ), // red
 	.green        (green            ), // green
 	.blue         (blue             ), // blue
+	.spr_o        (spr_o            ),
 	.hblank       (hbl              ),
 	.diw_o        (diw_o            ),
 	.vblank       (vbl              ),

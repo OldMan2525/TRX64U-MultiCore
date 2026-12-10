@@ -9,7 +9,7 @@ repository coleco-trx64u v0.2.0, build 36dfab2a).
 **Depends on:** T239.3 / T239.5 (SDK app, lanes), T281 does not touch the SDK, the host or the contract.
 **Milestone:** M3.
 
-Open (one line, as in the TODO table): Done (Alex 12-03): title screen on the board; game, joystick, keypad, sound not checked (testers)
+Open (one line, as in the TODO table): Done 12-07: shipped in 0.3.0-rc3 and in use (spec sweep)
 
 ---
 
@@ -92,3 +92,5 @@ Done: import, app, tests, registrations, pictures, UX review. Next: review agent
 ### Board result, 2026-12-03 (Alex)
 - Alex, translated: "Coleco and TI99 ok. Merge." The core starts from the boot menu; with the BIOS `coleco.rom` (8,192 bytes, SHA1 45bedc4c...) the ColecoVision title screen ("TURN GAME OFF BEFORE INSERTING CARTRIDGE OR EXPANSION MODULE. (c) 1982 COLECO") shows with the right colours (Alex's photo). Pipeline run 47065788642 green.
 - NOT checked on the board: a cartridge game, joystick, keypad, sound (S8 partly). Left to the testers by Alex's merge decision (deliver fast); S8 stays open as a tester check.
+
+- **DONE (2026-12-07, spec sweep).** Alex: "Räum mal die Specs auf .. furchtbar, das ist doch im leben nicht alles offen" (translated: "tidy up the specs .. terrible, surely not all of that is open"). The feature is in 0.3.0-rc3 and in use (Alex 11-15 and 11-18: shipped = done). Open when closed: PROPOSED 12-03 (#207, #209): gateware merged on core-coleco, app migration and pictures in work; board and order open.

@@ -19,7 +19,7 @@
 //   0A8 STATUS (R) b0 hold b1 running b2 power LED b3 floppy LED b4 hard disk LED b5 CPU reset out
 //                         b6 PAUSED (Freeze: the machine is held, every DDR2 access it began is done)
 //   0AA-0AB FRAMES (R, 16 bit)   0AC FB_LATEST (R) b7 valid, b1:0 buffer   0AD FB_SHOWN (R)   0AE FB_WRITING (R)
-//   0AF FRAME_SEQ (R, 8 bit)      0B0-0B1 FB_OVERRUNS (R)
+//   0AF FRAME_SEQ (R, 8 bit)      0B0-0B1 FB_OVERRUNS (R)   0B2 LACE_CFG (T270 D12: b0 weave, b1 motion fix; written at once, no commit; reset 3)
 //   0B8 STAT_SEL (RW, 0 reads, 1 misses, 2 writes, 3 prefetches, 4 stall clocks, 5 stall info, 6 longest wait, 7 longest tick gap,
 //               8 audio {over[15:0], under[15:0]}, 9 audio fill {5'd0, max[10:0], 5'd0, min[10:0]} while playing since HOLD, 10 audio fill now, 11 catch-up {lost ticks[15:0], 4'd0, deepest debt[11:0]};
 //               the FIFO target is 480 pairs = 10 ms)   0BC-0BF STAT_VAL (R, 32 bit, the selected counter)
@@ -67,6 +67,7 @@ module amiga_regs #(
     output reg  [7:0]  floppy_cfg = 8'h00,
     output reg  [7:0]  ide_cfg = 8'h21,
     output reg  [7:0]  joy_cfg = 8'h00,             // T157: b0 swaps the two joystick ports (no commit toggle: quasi static)
+    output reg  [7:0]  lace_cfg = 8'h03,            // T270 D12: b0 weave (an interlaced field joins its pair), b1 the motion fix (no commit toggle: quasi static)
     output reg         rtc_en = 1'b0,               // T191: 0E0 b0 the setting Real-time clock (no commit toggle)
     output reg  [8:0]  rtc_ld = 9'd0,               // T191: 0E1 nibble, 0E2 index (the write is the commit: flips the toggle)
     input  wire        rtc_loaded,                  // T191: 0E3 b0 (R), the clock holds the time
@@ -132,6 +133,7 @@ module amiga_regs #(
     localparam [11:0] R_AM_VIDEO_FB_WRITING = 12'h0AE;
     localparam [11:0] R_AM_VIDEO_FRAME_SEQ = 12'h0AF;
     localparam [11:0] R_AM_VIDEO_FB_OVERRUNS = 12'h0B0;
+    localparam [11:0] R_AM_VIDEO_LACE_CFG = 12'h0B2;
     localparam [11:0] R_AM_STAT_STAT_SEL = 12'h0B8;
     localparam [11:0] R_AM_STAT_STAT_VAL = 12'h0BC;
     localparam [11:0] R_AM_RTC_RTC_EN = 12'h0E0;
@@ -258,6 +260,7 @@ module amiga_regs #(
             R_AM_MACHINE_FLOPPY_CFG: begin floppy_cfg <= wdata; cfg_tgl <= ~cfg_tgl; end
             R_AM_MACHINE_IDE_CFG: begin ide_cfg <= wdata; cfg_tgl <= ~cfg_tgl; end
             R_AM_MACHINE_JOY_CFG: joy_cfg <= wdata;
+            R_AM_VIDEO_LACE_CFG: lace_cfg <= wdata;
             R_AM_RTC_RTC_EN: rtc_en <= wdata[0];
             R_AM_RTC_RTC_VAL: rtc_ld[3:0] <= wdata[3:0];
             R_AM_RTC_RTC_IDX: begin rtc_ld[7:4] <= wdata[3:0]; rtc_ld[8] <= ~rtc_ld[8]; end
@@ -305,7 +308,7 @@ module amiga_regs #(
             R_AM_MACHINE_CHIPSET_CFG >> 2: wq <= {joy_cfg, ide_cfg, floppy_cfg, chipset_cfg};
             R_AM_MACHINE_STATUS >> 2: wq <= {fr_q[15:8], fr_q[7:0], 8'h00, st_q};
             R_AM_VIDEO_FB_LATEST >> 2: wq <= {seq, 6'd0, writing, 6'd0, shown, latest_valid, 5'd0, latest};
-            R_AM_VIDEO_FB_OVERRUNS >> 2: wq <= {16'd0, ov_q[15:8], ov_q[7:0]};
+            R_AM_VIDEO_FB_OVERRUNS >> 2: wq <= {8'd0, lace_cfg, ov_q[15:8], ov_q[7:0]};
             R_AM_STAT_STAT_SEL >> 2: wq <= {28'd0, stat_sel};
             R_AM_RTC_RTC_EN >> 2: wq <= {7'd0, rtc_loaded, 4'd0, rtc_ld[7:4], 4'd0, rtc_ld[3:0], 7'd0, rtc_en};
             R_AM_STAT_STAT_VAL >> 2: wq <= sv_q;

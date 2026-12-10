@@ -49,7 +49,7 @@ HELLO_PRG = bytes([0x01, 0x08, 0x0B, 0x08, 0x0A, 0x00, 0x99, 0x22, 0x48, 0x49, 0
 
 SCPU_ROM = bytes([0xEA]) * 0xFFFC + bytes([0x00, 0x80, 0x00, 0x00])        # T217 pictures: 64 KiB, reset vector $8000, not empty (what scpu_rom_fault asks); no real SuperCPU ROM is in the repository
 
-ROMFILES = {"c64scpu": (("scpu64.rom", SCPU_ROM), ("basic.bin", 8192), ("kernal.bin", 8192), ("chars.bin", 4096)), "vc20": (("basic.bin", 8192), ("kernal.bin", 8192), ("char.bin", 4096)), "c128": (("c128.rom", 73728),),
+ROMFILES = {"c64scpu": (("scpu64.rom", SCPU_ROM), ("basic.bin", 8192), ("kernal.bin", 8192), ("chars.bin", 4096)), "vc20": (("basic.bin", 8192), ("kernal.bin", 8192), ("char.bin", 4096)), "c128": (("c128.rom", 73728), ("1541.rom", 16384)),
             "atari800": (("ATARIXL.ROM", 16384), ("BASIC.ROM", 8192)),
             "cpc": tuple((n, 16384) for n in ("os464.rom", "basic464.rom", "os664.rom", "basic664.rom", "os6128.rom", "basic6128.rom", "amsdos.rom")),
             "pet": (("basic.bin", 12288), ("edit.bin", 2048), ("kernal.bin", 4096), ("chargen.bin", 4096), ("dos4040.bin", 12288), ("ctl4040.bin", 2048))}
@@ -71,7 +71,7 @@ def make_stick(stick, roms_dir, core="amiga1200", ovtest=False):
     """The USB stick of the test machine of a core (the cores of emu.CORES): games/ with the media the core's features use, its core folder."""
     shutil.rmtree(stick, ignore_errors=True)
     os.makedirs(os.path.join(stick, "games"))
-    if core in ("amiga1200", "vc20", "c128", "atari800", "pet", "c64scpu", "cpc"):
+    if core in ("amiga1200", "amiga", "vc20", "c128", "atari800", "pet", "c64scpu", "cpc"):
         # the core folder (a blank Kickstart image stands in: no ROM is in the repository), two floppies and a program
         os.makedirs(os.path.join(stick, "cores", core, "roms"))
         with open(os.path.join(stick, "cores", core, "roms", "kick31.rom"), "wb") as f:
@@ -102,6 +102,9 @@ def make_stick(stick, roms_dir, core="amiga1200", ovtest=False):
         if core in ("pet", "vc20", "c128", "c64scpu"):  # T206: a disk to run (the PET core mounts .d64); T212: the CBM cores mount one from their drive list; T217: a program inside a disk
             with open(os.path.join(stick, "games", "alpha.d64"), "wb") as f:
                 f.write(make_d64("ALPHA", "hello", HELLO_PRG))
+            if core == "c128":                       # T170 D9: the longest real name (the badge must stay whole behind it), 61 characters
+                with open(os.path.join(stick, "games", "Turrican_II_The_Final_Fight_Director_Cut_Disk_1_of_3_Fixed.d64"), "wb") as f:
+                    f.write(make_d64("TURRICAN", "hello", HELLO_PRG))
         if core == "cpc":                            # T92 #17: two disks for the F1 drive list (a blank CPCEMU image, nothing third-party)
             for n in ("alpha.dsk", "beta.dsk"):
                 with open(os.path.join(stick, "games", n), "wb") as f:

@@ -9,7 +9,7 @@ INC_COLE=(-DTEST_APP_COLECO=1 -I"$TESTS_COLE" -DGOLDEN_DIR=\"$TESTS_COLE/golden\
 for i in "${INC[@]}"; do case "$i" in "-I$T/drv"|-DGOLDEN_DIR=*) ;; *) INC_COLE+=("$i") ;; esac; done
 coleapp() { local INC=("${INC_COLE[@]}") CORE_TESTS="$TESTS_COLE" CA_APP=coleco APPLIB="$COLELIB"; "$@"; }
 # T281: the ColecoVision's units built as its app (coleapp: its library and its own table, the group coleco) - the units its TOML B (cores/coleco/app/sdk.toml) names for the steps 2 and 8 to 10 of its lane.
-COLES="coleco.cc $BASEL"
+COLES="coleco.cc coleco_zip.cc coleco_tinfl.c $BASEL"
 coleapp run coleco test_coleco.cc $COLES
 COLED="desc_check.cc overlay.cc descrec.cc $COLES"
 coleapp run coleco_memops test_memops.cc $SVC $COLED

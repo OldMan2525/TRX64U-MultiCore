@@ -9,6 +9,9 @@
 #include "zxnext_regs.h"
 #include "ops_glue.h"
 #include "engines.h"
+#include "video.h"
+#include "videomode.h"
+#include "picture.h"
 
 extern const CoreDesc zxnext_desc;              // cores.h lists the shared app's cores; the ZX Spectrum Next is its own app (cores/zxnext/app/lib)
 
@@ -352,8 +355,43 @@ int main()
         }
         CHECK(down >= 0 && up > down);
         CHECK(r.io.log[up].t - r.io.log[down].t >= 60);
+        // T259 D36: the M1 button presses the F9 line too (the Next's NMI comes from hotkey_m1), for 60 ms, and lets go of both
+        size_t m1 = r.io.log.size();
         call(r, "zxnext.nmi_m1");
+        int f9_down = -1, f9_up = -1;
+        for (size_t i = m1; i < r.io.log.size(); i++) {
+            if (r.io.log[i].reg == ZXN_FKEYS + (ZXN_FKEY_F9 >> 3) && r.io.log[i].v == (1 << (ZXN_FKEY_F9 & 7))) f9_down = (int)i;
+            if (r.io.log[i].reg == ZXN_FKEYS + (ZXN_FKEY_F9 >> 3) && r.io.log[i].v == 0) f9_up = (int)i;
+        }
+        CHECK(f9_down >= 0 && f9_up > f9_down);
+        CHECK(r.io.log[f9_up].t - r.io.log[f9_down].t >= 60);
         CHECK_EQ(r.io.regs[ZXN_BUTTONS], 0);
+    }
+    // --- T259 D37 (S20): the System Mode is the rate the machine runs: the first look of the service sets it, a change of the machine's 50 / 60 Hz bit (NextReg 0x05 by
+    // software, F3) sets it again, a look with no change sets nothing
+    {
+        FakeFs fs;
+        ZxnRig r(&fs);
+        Video vid(zxnext_desc.video, &r.px, &r.io);
+        r.c.video = &vid;
+        auto sysnow = [&]() { int s = -1, h = -1; CHECK(video_unpack(video_current, &s, &h)); return s; };
+        r.io.regs[ZXN_MACHINE] = 0x02;                       // 128K timing, 50 Hz
+        call(r, "zxnext.service");
+        CHECK_EQ(sysnow(), (int)VID_SYS_PAL50);
+        r.io.regs[ZXN_MACHINE] = 0x02 | ZXN_M_60HZ;          // REG 5,95: the machine runs 60 Hz
+        call(r, "zxnext.service");
+        CHECK_EQ(sysnow(), (int)VID_SYS_NTSC60);
+        PictureModes pm;
+        picture_modes(&r.c, &pm);
+        char foot[240];
+        picmodes_info(&pm, foot, sizeof(foot));
+        CHECK(strstr(foot, "NTSC 60 Hz") != 0);              // the Picture page names it
+        r.io.regs[ZXN_MACHINE] = 0x02;                       // F3 or REG 5,91: back to 50 Hz
+        call(r, "zxnext.service");
+        CHECK_EQ(sysnow(), (int)VID_SYS_PAL50);
+        picture_set_system(&r.c, VID_SYS_NTSC60);            // the user's own choice in Settings > Video stays until the machine changes its rate
+        call(r, "zxnext.service");
+        CHECK_EQ(sysnow(), (int)VID_SYS_NTSC60);
     }
     // --- T116 D10, D11: the board issue the machine reports (NextReg 0x0F) is the BOARD_ID register, written with the settings while the core is held:
     // Auto (the default) takes it from the firmware on the image, "Issue 5" is id 3, "Issue 4" is id 2, "Issue 2" is id 0; a live setting write does not touch it

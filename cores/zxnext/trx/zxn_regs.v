@@ -23,7 +23,7 @@
 //   0D0-0D3 RAM_BASE   RW DDR2 byte address of the machine's 2 MB (default 0x01000000, bits 20:0 ignored)
 //   0D4-0D7 STAGE_BASE RW DDR2 byte address of the SD staging sector (default 0x01200000, 512 aligned)
 //   0E0-0E6 RTC       RW  the app's clock as the DS1307 holds it, BCD: seconds, minutes, hours (24 h), weekday 1-7, day, month, year 00-99
-//   0F0-0F1 FKEYS     RW  the Next's special keys F1-F10 (bit n = F(n+1)); 0F2 BUTTONS RW b0 the Multiface NMI button (the DivMMC "drive" button is the C64 RESTORE key)
+//   0F0-0F1 FKEYS     RW  the Next's special keys F1-F10 (bit n = F(n+1)); 0F2 BUTTONS RW b0 the M1 button bit (bit 1 is the C64 RESTORE key); the Next only shows them in NextReg 0x10, its NMIs come from F9 / F10 (T259 D36)
 //   180 SD_MOUNT      RW  b0 a card (an image) is present      184-187 SD_SIZE RW  its size in sectors
 //   1A0 MBOX_STATUS   R   b0 pending, b1 write, b2 unit (0), b7:4 request tag    1A4-1A7 MBOX_LBA R    1A8 MBOX_DONE W   answers the request whose tag (b7:4 of the status) the write carries in b7:4
 //   1B0-1B3 SD_READS, 1B4-1B7 SD_WRITES R, 1B8 SD_LASTCMD R

@@ -102,7 +102,7 @@ const char *uic_r_name(int r);
 
 // ---- the app's side: a domain ---------------------------------------------------------------------------------------------------------
 struct UicQuestion {
-    char text[120];
+    char text[200];                       // T288: the longest picture question with the EDID hint is 190 characters (two names of 20, the 60 Hz hint, 8 s)
     bool destructive;
     char def[8];                          // "yes" / "no" taken at the timeout, "" none
     char yes_key[8], no_key[8];           // the keys the screen answers with, as `key` intents name them; "" : "ret" and "esc"

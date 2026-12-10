@@ -22,7 +22,7 @@ struct DiskEntry {
 
 class DiskReader {
 public:
-    DiskReader(CoreFile *f, bool d81) : f_(f), d81_(d81) { }
+    DiskReader(CoreFile *f, bool d81, bool d71 = false) : f_(f), d81_(d81), d71_(d71) { }
     // The closed, not scratched files of the directory in disk order. Returns the count, -1 when the directory cannot be read.
     int list(DiskEntry *out, int max);
     // The bytes of the file whose chain starts at track/sector: the length, -1 when the chain is broken. size_only: only counts.
@@ -33,9 +33,10 @@ public:
 private:
     CoreFile *f_;
     bool d81_;
+    bool d71_;                    // T170 D8: 70 tracks, side 1 is 36 .. 70; the directory is still 18/1
 };
 
-// "x.d64" / "x.d81" (any case) at the end of a path component that is followed by '/' or the end: the image's path and what follows.
+// "x.d64" / "x.d71" / "x.d81" (any case) at the end of a path component that is followed by '/' or the end: the image's path and what follows.
 // false when the path names no image. entry points into path ("" for the image itself).
 bool disk_split(const char *path, char *image, int imagelen, const char **entry);
 

@@ -4,6 +4,7 @@
 #define D64_GEOM_H
 
 #define D64_MAX_TRACKS        42
+#define D71_TRACKS            70          // T170 D8: a .d71 is two sides of 35 tracks; side 1 is numbered 36 .. 70 and has the zones of 1 .. 35
 
 static inline int d64_region(int track)
 {
@@ -32,5 +33,10 @@ static inline int d64_sectors_before(int track)
     }
     return count;
 }
+
+// .d71 (zero based track 0 .. 69): side 1 starts at 35 and runs the zones of the tracks 1 .. 35 again
+static inline int d71_sectors(int track) { return d64_sectors(track >= 35 ? track - 35 : track); }
+static inline int d71_region(int track) { return d64_region(track >= 35 ? track - 35 : track); }
+static inline int d71_sectors_before(int track) { return track <= 35 ? d64_sectors_before(track) : d64_sectors_before(35) + d64_sectors_before(track - 35); }
 
 #endif

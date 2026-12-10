@@ -14,6 +14,7 @@ area F3 Library
       filetype .rom: Run cartridge
       filetype .bin: Run cartridge
       filetype .sg: Run SG-1000 cartridge
+      filetype .zip: Run cartridge
 area F5 COLECO
   tab 1 COLECO
     setting RAM = 1 KB (ColecoVision) | 8 KB | 32 KB (Super Game Module) (default 1 KB (ColecoVision), at next reset)

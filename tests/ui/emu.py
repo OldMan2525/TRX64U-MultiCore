@@ -42,7 +42,7 @@ WORK = os.path.join(HERE, "work")
 OUT = os.path.join(HERE, "out")
 
 
-CORES = ("amiga1200", "nes", "snes", "neogeo", "vc20", "c128", "atari800", "pet", "c64scpu", "diag", "cpc", "coleco", "ti99")      # the cores with a test stick (fixtures.make_stick) and a profile cores/<core>/app/ue2emu.toml (no C64 in the machine)
+CORES = ("amiga1200", "amiga", "nes", "snes", "neogeo", "vc20", "c128", "atari800", "pet", "c64scpu", "diag", "cpc", "coleco", "ti99")      # the cores with a test stick (fixtures.make_stick) and a profile cores/<core>/app/ue2emu.toml (no C64 in the machine)
 
 
 class EmuError(Exception):

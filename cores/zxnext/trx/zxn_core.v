@@ -44,7 +44,7 @@ module zxn_core #(
     input  wire [4:0]  c64_joy1,
     input  wire [4:0]  c64_joy2,
     input  wire [63:0] c64_keys,
-    input  wire        c64_restore,                 // the DivMMC "drive" button: NextZXOS' NMI menu
+    input  wire        c64_restore,                 // the drive button bit of NextReg 0x10 (the DivMMC NMI comes from F10, which RESTORE does not reach: T259 §5)
 
     output wire [3:0]  pix_color,
     output wire [9:0]  pix_x,
@@ -146,6 +146,10 @@ module zxn_core #(
         .r28(r28), .f28(f28), .r14(r14), .f14(f14), .r7(r7), .f7(f7), .cpu_r(cpu_r), .cpu_f(cpu_f), .psg_en(psg_en), .idle(clk_idle)
     );
 
+    // T259 D36: the machine takes the special keys on r28 only, which stops with the hold: zxn_keyhold makes each press one pulse of two enables
+    wire [9:0]  fkeys_m;
+    zxn_keyhold #(.N(10)) fkh (.clk(cpu_clk), .r28(r28), .req(fkeys), .line(fkeys_m));
+
     // ---------------------------------------------------------------- the machine
     wire        rst_soft, rst_hard;
     reg [10:0]  rcount = 11'd0;
@@ -189,7 +193,7 @@ module zxn_core #(
         .i_CLK_PSG_EN(psg_en),
         .i_BOARD_ID(board_id),
         .i_RESET(zx_reset),
-        .i_SPKEY_FUNCTION(fkeys), .i_SPKEY_BUTTONS({c64_restore, mf_btn}),
+        .i_SPKEY_FUNCTION(fkeys_m), .i_SPKEY_BUTTONS({c64_restore, mf_btn}),
         .i_KBD_COL(kbd_col), .i_KBD_EXTENDED_KEYS(kbd_ext),
         .i_JOY_LEFT(joy_l), .i_JOY_RIGHT(joy_r),
         .i_MOUSE_X(mouse_x), .i_MOUSE_Y(mouse_y), .i_MOUSE_BUTTON(mouse_btn), .i_MOUSE_WHEEL(4'd0),

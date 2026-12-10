@@ -35,7 +35,8 @@ module vdc_signals_h (
 	output           hVisible,       // visible column
 	output reg       hdispen,        // horizontal display enable
 
-	output           hsync           // horizontal sync
+	output           hsync,          // horizontal sync
+	output     [4:0] hps           // T257 fault 5: ps, the dot the visible column starts on (R25[3:0] of this line, double-width rule); a line starts at (geometry) + ps
 );
 
 reg [3:0] hsCount; 
@@ -47,6 +48,7 @@ assign hVisible = hviscol & hdispen;
 // T113 D1: the capture window opens on the dot where the first character is loaded (pixel ps of column 8, vdc_video.sv), not at the next
 // column: the first character is whole for every R25 value (hss = 7 gives ps = cth, the old start; hss = 0 opens 7 dots earlier)
 wire [4:0] ps = reg_dbl ? ((reg_cdh != reg_cth || (reg_cth > 8 || reg_hss==0)) ? 5'(reg_hss) + 5'd1 : 5'(reg_hss)) : 5'(reg_hss);
+assign hps = ps;
 wire       vstart = (ps < 5'(reg_cth)) ? (5'(pixel) == ps) : endCol;
 
 wire [7:0] deb = (reg_deb>=7 && reg_deb<reg_hd+7) ? reg_deb+8'd2 : reg_deb+8'd1;

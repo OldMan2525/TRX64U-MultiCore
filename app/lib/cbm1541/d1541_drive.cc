@@ -30,11 +30,12 @@ static const char *base_of(const char *path)
 }
 
 CbmDrive::CbmDrive(CoreIo *io, CoreFs *fs)
-    : io_(io), fs_(fs), attached_(false), multi_(false), type_(DT_UNSET), powered_(false), want_power_(true), bus_id_(8), extra_ram_(false),
+    : io_(io), fs_(fs), attached_(false), multi_(false), has1571_(false), prefer1541_(false), type_(DT_UNSET), powered_(false), want_power_(true), bus_id_(8), extra_ram_(false),
       swap_ms_(100), mem_(0), phys_(0), dummy_off_(0), wd_off_(0), gcr_(0), bin_(0), wd_(0), file_(0), state_(DS_NONE), mode_(MM_RW),
-      protect_(false), unsaved_(false), failed_tr_(0), discard_armed_(false), wrote_(false), write_skip_(0), notice_pending_(false), wd_err_told_(false),
+      protect_(false), unsaved_(false), discard_armed_(false), wrote_(false), two_file_(false), side1_mem_(false), write_skip_(0), notice_pending_(false), wd_err_told_(false),
       wb_err_told_(false)
 {
+    failed_tr_[0] = failed_tr_[1] = 0;
     job_buf_ = 0;
     job_n_ = 0;
     job_key_[0] = 0;
@@ -91,9 +92,11 @@ bool CbmDrive::attach(char *msg, int msglen)
     w(DR_DRIVETYPE, 2);
     multi_ = (r(DR_DRIVETYPE) & 3) == 2;
     if (multi_) {
+        w(DR_DRIVETYPE, 1);                                   // T170 D8: a 1 that reads back as a 1 is a gateware with the 1571 (the C128's); the c64u's keeps bit 0 at 0
+        has1571_ = (r(DR_DRIVETYPE) & 3) == 1;
         w(DR_DRIVETYPE, 0);
     }
-    uint32_t dummy_off = (GCR_MAXSIZE + 3u) & ~3u;
+    uint32_t dummy_off = ((has1571_ ? GCR_MAXSIZE2 : GCR_MAXSIZE) + 3u) & ~3u;     // the C128's 1571 has the track memory of both sides
     uint32_t wd_off = (dummy_off + GCR_DUMMYTRACKLEN + 3u) & ~3u;
     uint32_t total = wd_off + (multi_ ? WD_BUFFER_BYTES : 0);
     mem_ = io_->drv_buffer(total, &phys_);
@@ -104,7 +107,7 @@ bool CbmDrive::attach(char *msg, int msglen)
     dummy_off_ = dummy_off;
     wd_off_ = wd_off;
     memset(mem_, 0, total);
-    gcr_ = new GcrImage(mem_, phys_);
+    gcr_ = new GcrImage(mem_, phys_, has1571_);
 #ifdef DRV_HAS_drive_wd
     if (multi_) {
         wd_ = new WdController(io_, mem_ + wd_off_, phys_ + wd_off_);
@@ -198,14 +201,15 @@ void CbmDrive::clear_params()
 void CbmDrive::set_params()
 {
     uint32_t rotation = (uint32_t)CLOCK_FREQ / 20;
-    for (int i = 0; i < GCR_TRACKS; i++) {
+    for (int i = 0; i < gcr_->count(); i++) {
         GcrTrack *tr = &gcr_->tracks[i];
         if (!tr->track_address || tr->track_length <= 0) {
             continue;                                         // stays on the empty track
         }
         uint32_t bit_time = rotation / (uint32_t)tr->track_length;
-        io_->drv_wr32(param_off(DRV_drive_a_param_addr_ADDR, DRV_drive_a_param_addr_STRIDE, (uint32_t)i), gcr_->phys_of(tr->track_address));
-        io_->drv_wr32(param_off(DRV_drive_a_param_len_ADDR, DRV_drive_a_param_len_STRIDE, (uint32_t)i), (uint32_t)(tr->track_length - 1) | (bit_time << 16));
+        uint32_t e = gcr_elem(i);                             // side 1 from element 128
+        io_->drv_wr32(param_off(DRV_drive_a_param_addr_ADDR, DRV_drive_a_param_addr_STRIDE, e), gcr_->phys_of(tr->track_address));
+        io_->drv_wr32(param_off(DRV_drive_a_param_len_ADDR, DRV_drive_a_param_len_STRIDE, e), (uint32_t)(tr->track_length - 1) | (bit_time << 16));
     }
 }
 
@@ -224,8 +228,10 @@ void CbmDrive::insert_disk_regs(bool protect)
     w(DR_SENSOR, SENSOR_DARK);
     io_->delay_ms(150);
     set_params();
-    for (int tr = 0; tr < 42; tr++) {
-        w(DR_DIRTY + (uint32_t)tr, 0);
+    for (int side = 0; side < gcr_->sides(); side++) {
+        for (int tr = 0; tr < 42; tr++) {
+            w(DR_DIRTY + (uint32_t)(side * DR_DIRTY_SIDE + tr), 0);
+        }
     }
     w(DR_DIRTY, 0x80);
     if (!protect) {
@@ -238,8 +244,12 @@ void CbmDrive::insert_disk_regs(bool protect)
 // ---- power, ROM, type -------------------------------------------------------------------------------------------------------------
 int CbmDrive::set_drive_type(int t, char *msg, int msglen)
 {
-    if (!multi_ && t != DT_1541) {
+    if ((!multi_ && t != DT_1541) || (t == DT_1571 && !has1571_)) {
         snprintf(msg, msglen, "The drive of this machine is a 1541 only.");
+        return 1;
+    }
+    if (t == DT_1571 && prefer1541_) {
+        snprintf(msg, msglen, "Drive A is the 1541 while the ROM set is JiffyDOS: a .d71 or .g71 needs the 1571 (ROM set Standard).");
         return 1;
     }
     if (type_ == t) {
@@ -258,6 +268,32 @@ int CbmDrive::set_drive_type(int t, char *msg, int msglen)
         drive_reset_regs(1);
     }
     return 0;
+}
+
+// T170 D8, decision 2 (JiffyDOS wins): `on` keeps drive A the 1541 even when 1571.rom is there (the JiffyDOS ROM set); off gives the 1571 back when its ROM is there.
+// A 1581 stays what it is. 1: the drive cannot change now (a two-sided disk is in the 1571), msg says why; the setting is not taken.
+int CbmDrive::set_prefer_1541(bool on, char *msg, int msglen)
+{
+    bool was = prefer1541_;
+    prefer1541_ = on;
+    if (!attached_ || type_ == DT_1581 || type_ == DT_UNSET) {
+        return 0;
+    }
+    int target = (!on && has1571_ && rom_have_[DT_1571]) ? DT_1571 : DT_1541;
+    if (target == type_ || !rom_have_[target]) {
+        return 0;
+    }
+    if (target == DT_1541 && state_ != DS_NONE && state_ != DS_D81 && (two_file_ || side1_mem_)) {   // the disk in holds side 1 (a .d71/.g71, or side-1 writes kept in the drive)
+        prefer1541_ = was;
+        snprintf(msg, msglen, "Eject the .d71 or .g71 first: the 1541 has one side.");
+        return 1;
+    }
+    return set_drive_type(target, msg, msglen);
+}
+
+const char *CbmDrive::type_name() const
+{
+    return type_ >= 0 && type_ < 3 ? type_names[type_] : "none";
 }
 
 int CbmDrive::set_power(bool on, char *msg, int msglen)
@@ -335,7 +371,7 @@ int CbmDrive::put_rom(int type, const uint8_t *data, uint32_t n, char *msg, int 
     if (!attach(msg, msglen)) {
         return 1;
     }
-    if (type < 0 || type > DT_1581 || type == DT_1571) {
+    if (type < 0 || type > DT_1581) {
         snprintf(msg, msglen, "No such drive type.");
         return 1;
     }
@@ -343,8 +379,8 @@ int CbmDrive::put_rom(int type, const uint8_t *data, uint32_t n, char *msg, int 
         snprintf(msg, msglen, "A drive ROM is 16 or 32 KB, this one is %u bytes.", (unsigned)n);
         return 1;
     }
-    if (type == DT_1581 && !multi_) {
-        rom_have_[type] = false;                              // kept nowhere: a 1541 only drive never runs it
+    if ((type == DT_1581 && !multi_) || (type == DT_1571 && !has1571_)) {
+        rom_have_[type] = false;                              // kept nowhere: a drive without that type never runs it
         return 0;
     }
     memcpy(rom_[type], data, n);
@@ -352,7 +388,11 @@ int CbmDrive::put_rom(int type, const uint8_t *data, uint32_t n, char *msg, int 
         memcpy(rom_[type] + 16384, data, 16384);
     }
     rom_have_[type] = true;
-    bool active = type_ == type || (type_ == DT_UNSET && type == DT_1541);
+    // T170 D8: the 1571 is the default when its ROM is there: it takes over from the 1541 (and from no type) but never from a 1581; with the 1541 preferred
+    // (set_prefer_1541: the JiffyDOS ROM set) the 1541 takes over from the 1571 instead, and the 1571 does not take over, unless a two-sided disk is in the drive
+    bool two_in = state_ != DS_NONE && state_ != DS_D81 && (two_file_ || side1_mem_);   // sides() is the drive's capacity (2 on every 1571 gateware), not the disk's
+    bool active = type_ == type || (type_ == DT_UNSET && type == DT_1541) || (type == DT_1571 && type_ != DT_1581 && !prefer1541_)
+               || (type == DT_1541 && prefer1541_ && type_ == DT_1571 && !two_in);
     if (!active) {
         return 0;
     }
@@ -401,8 +441,9 @@ void CbmDrive::forget()
     path_[0] = 0;
     unsaved_ = false;
     wrote_ = false;
+    side1_mem_ = false;
     write_skip_ = 0;
-    failed_tr_ = 0;
+    failed_tr_[0] = failed_tr_[1] = 0;
     protect_ = false;
     mode_ = MM_RW;
 }
@@ -457,7 +498,7 @@ int CbmDrive::eject(char *msg, int msglen)
     return 0;
 }
 
-int CbmDrive::mount_gcr(CoreFile *f, bool is_g64, bool protect, char *msg, int msglen)
+int CbmDrive::mount_gcr(CoreFile *f, bool is_g64, bool two, bool protect, char *msg, int msglen)
 {
     if (is_g64) {
         if (!gcr_->load(f, msg, msglen)) {
@@ -467,9 +508,11 @@ int CbmDrive::mount_gcr(CoreFile *f, bool is_g64, bool protect, char *msg, int m
         if (!bin_) {
             bin_ = new BinImage();
         }
-        int rc = bin_->load(f);
+        int rc = bin_->load(f, two);
         if (rc) {
-            const char *why = rc == -4 ? "a .d71 needs the 1571; the drive is a single sided 1541"
+            const char *why = rc == -4 ? (gcr_->sides() > 1 ? "a double sided image under the name of a .d64: give it the extension .d71"
+                                                           : "a .d71 needs the 1571; the drive is a single sided 1541")
+                            : rc == -6 ? "not a .d71 (349,696 bytes, or 351,062 with the error bytes)"
                             : rc == -3 ? "not a .d64 (smaller than 35 tracks)"
                             : rc == -5 ? "not a .d64 (larger than 42 tracks)" : "cannot read the image (the medium is gone?)";
             snprintf(msg, msglen, "%s", why);
@@ -506,12 +549,15 @@ int CbmDrive::mount(const char *path, int mode, char *msg, int msglen)
         return 1;
     }
     const char *ext = ext_of(path);
-    int fmt = !strcasecmp(ext, ".d64") ? DF_D64 : !strcasecmp(ext, ".g64") ? DF_G64 : !strcasecmp(ext, ".d81") ? DF_D81 : -1;
+    int fmt = !strcasecmp(ext, ".d64") ? DF_D64 : !strcasecmp(ext, ".g64") ? DF_G64 : !strcasecmp(ext, ".d81") ? DF_D81
+            : (has1571_ && !strcasecmp(ext, ".d71")) ? DF_D71 : (has1571_ && !strcasecmp(ext, ".g71")) ? DF_G71 : -1;
     if (fmt < 0) {
-        snprintf(msg, msglen, "%s is no disk image (.d64, .g64 or .d81).", base_of(path));
+        snprintf(msg, msglen, has1571_ ? "%s is no disk image (.d64, .g64, .d71, .g71 or .d81)." : "%s is no disk image (.d64, .g64 or .d81).", base_of(path));
         return 1;
     }
-    int need = fmt == DF_D81 ? DT_1581 : DT_1541;
+    bool two = fmt == DF_D71 || fmt == DF_G71;
+    // a .d64 or .g64 runs in the 1571 when the drive can be one and has its ROM (the burst: T170 D8), else in the 1541
+    int need = fmt == DF_D81 ? DT_1581 : (two || (has1571_ && rom_have_[DT_1571] && !prefer1541_)) ? DT_1571 : DT_1541;
     if (need == DT_1581 && !multi_) {
         snprintf(msg, msglen, "A .d81 needs a 1581: the drive gateware of this machine is a 1541 only.");
         return 1;
@@ -532,7 +578,7 @@ int CbmDrive::mount(const char *path, int mode, char *msg, int msglen)
         return 1;
     }
     bool protect = mode == MM_RO || (mode == MM_RW && !f->writable());
-    if (need == DT_1581 || type_ != DT_UNSET) {
+    if (need == DT_1581 || two || type_ != DT_UNSET) {
         if (set_drive_type(need, msg, msglen)) {
             fs_->close(f);
             return 1;
@@ -544,7 +590,7 @@ int CbmDrive::mount(const char *path, int mode, char *msg, int msglen)
     }
     close_file();
     forget();
-    int rc = fmt == DF_D81 ? mount_d81(f, protect, msg, msglen) : mount_gcr(f, fmt == DF_G64, protect, msg, msglen);
+    int rc = fmt == DF_D81 ? mount_d81(f, protect, msg, msglen) : mount_gcr(f, fmt == DF_G64 || fmt == DF_G71, two, protect, msg, msglen);
     if (rc) {
         fs_->close(f);
         drive_reset_regs(0);
@@ -557,13 +603,14 @@ int CbmDrive::mount(const char *path, int mode, char *msg, int msglen)
     nf_copy(last_dir_, sizeof(last_dir_), path, dl > 1 ? dl - 1 : dl);
     mode_ = mode;
     protect_ = protect;
+    two_file_ = two;
     discard_armed_ = false;
     if (mode == MM_UNLINKED) {
         fs_->close(f);
         state_ = DS_CLOSED;
     } else {
         file_ = f;
-        state_ = fmt == DF_D64 ? DS_D64 : fmt == DF_G64 ? DS_G64 : DS_D81;
+        state_ = (fmt == DF_D64 || fmt == DF_D71) ? DS_D64 : (fmt == DF_G64 || fmt == DF_G71) ? DS_G64 : DS_D81;
     }
     drive_reset_regs(0);                                      // no reset, but the freeze is back
     changed();                                                // T180 D2
@@ -573,23 +620,30 @@ int CbmDrive::mount(const char *path, int mode, char *msg, int msglen)
 // ---- the head wrote ------------------------------------------------------------------------------------------------------------
 // One track of the image back into its file (both half tracks of it). false: the file did not take it; the track is remembered in failed_tr_
 // (T180 D4) and the next flush writes it again from the drive's memory. A disk with no file behind it (unlinked) has nothing to write and nothing to remember.
-bool CbmDrive::store_track(int tr)
+bool CbmDrive::store_track(int side, int tr)
 {
+    if (side == 1 && !two_file_ && (state_ == DS_D64 || state_ == DS_G64)) {
+        side1_mem_ = true;                                // the file has no side 1: the track stays in the drive, the save as .d71 / .g71 keeps it
+        unsaved_ = true;
+        return true;
+    }
     bool ok = true;
     bool any = false;
-    for (int i = 2 * tr; i <= 2 * tr + 1; i++) {
+    for (int h = 0; h < 2; h++) {
+        int i = side * GCR_TRACKS + 2 * tr + h;
         if (!gcr_->tracks[i].track_address) {
             continue;
         }
         any = true;
         if (state_ == DS_G64) {
             ok = ok && file_ && !protect_ && file_->writable() && gcr_->write_track(i, file_, align_);
-        } else if (state_ == DS_D64 && !(i & 1)) {
+        } else if (state_ == DS_D64 && !h) {
             int errs = 0, secs = 0;
             int rc = bin_->write_track(i, gcr_, errs, secs);
-            uint8_t *data = bin_->track_data(tr);
+            int lt = bin_->logical_of(i);                     // a .d71 has the tracks 1 .. 35 of side 0 and 36 .. 70 of side 1
+            uint8_t *data = lt >= 0 ? bin_->track_data(lt) : 0;
             ok = ok && rc == 0 && data && file_ && !protect_ && file_->writable() &&
-                 file_->write(bin_->track_offset(tr), data, 256u * (uint32_t)bin_->track_sectors(tr)) && file_->sync();
+                 file_->write(bin_->track_offset(lt), data, 256u * (uint32_t)bin_->track_sectors(lt)) && file_->sync();
         } else if (state_ != DS_D64) {
             ok = false;                                   // no file behind the disk: the change lives in the drive only
         }
@@ -597,7 +651,7 @@ bool CbmDrive::store_track(int tr)
     if (any && !ok) {
         unsaved_ = true;
         if (state_ == DS_D64 || state_ == DS_G64) {
-            failed_tr_ |= 1ull << tr;
+            failed_tr_[side] |= 1ull << tr;
         }
         if (state_ != DS_CLOSED && !wb_err_told_) {
             tell("Writing the changed disk back to its image file failed. The change stays in the drive; save the disk to keep it.");
@@ -605,31 +659,35 @@ bool CbmDrive::store_track(int tr)
         }
         return false;
     }
-    failed_tr_ &= ~(1ull << tr);
+    failed_tr_[side] &= ~(1ull << tr);
     return true;
 }
 
 void CbmDrive::write_back_tracks()
 {
     int drive_track = r(DR_TRACK) >> 1;
+    int drive_side = sides() > 1 ? (r(DR_SIDE) & 1) : 0;
     if (!write_skip_) {
         w(DR_DIRTY, 0x80);                                    // the flag is cleared once nothing was skipped any more
     }
     write_skip_ = 0;
-    for (int tr = 0; tr < 42; tr++) {
-        if (!(r(DR_DIRTY + (uint32_t)tr) & 1)) {
-            continue;
+    for (int side = 0; side < sides(); side++) {
+        for (int tr = 0; tr < 42; tr++) {
+            uint32_t flag = DR_DIRTY + (uint32_t)(side * DR_DIRTY_SIDE + tr);
+            if (!(r(flag) & 1)) {
+                continue;
+            }
+            for (int i = side * GCR_TRACKS + 2 * tr; i <= side * GCR_TRACKS + 2 * tr + 1; i++) {
+                gcr_->track_got_written_with_gcr(i);
+            }
+            if ((r(DR_STATUS) & DR_STAT_WRITEBUSY) && drive_track == tr && drive_side == side) {
+                write_skip_++;                                // still writing this track: later
+                continue;
+            }
+            w(flag, 0);
+            wrote_ = true;
+            store_track(side, tr);
         }
-        for (int i = 2 * tr; i <= 2 * tr + 1; i++) {
-            gcr_->track_got_written_with_gcr(i);
-        }
-        if ((r(DR_STATUS) & DR_STAT_WRITEBUSY) && drive_track == tr) {
-            write_skip_++;                                    // still writing this track: later
-            continue;
-        }
-        w(DR_DIRTY + (uint32_t)tr, 0);
-        wrote_ = true;
-        store_track(tr);
     }
 }
 
@@ -639,12 +697,14 @@ bool CbmDrive::settle()
 {
     wait_for_writeback();
     if (state_ == DS_D64 || state_ == DS_G64) {
-        for (int tr = 0; tr < 42; tr++) {
-            if (failed_tr_ & (1ull << tr)) {
-                store_track(tr);
+        for (int side = 0; side < sides(); side++) {
+            for (int tr = 0; tr < 42; tr++) {
+                if (failed_tr_[side] & (1ull << tr)) {
+                    store_track(side, tr);
+                }
             }
         }
-        if (!failed_tr_) {
+        if (!failed_any() && !side1_mem_) {
             unsaved_ = false;                                 // the disk is in its file again; the next failure tells again
             wb_err_told_ = false;
         }
@@ -675,7 +735,7 @@ bool CbmDrive::pending()
     if (!attached_ || state_ == DS_NONE || state_ == DS_CLOSED) {
         return false;
     }
-    return unsaved_ || failed_tr_ || write_skip_ || (r(DR_DIRTY) & 0x80);
+    return unsaved_ || failed_any() || write_skip_ || (r(DR_DIRTY) & 0x80);
 }
 
 bool CbmDrive::poll()
@@ -740,20 +800,25 @@ int CbmDrive::save(const char *path, int format, char *msg, int msglen)
         snprintf(msg, msglen, "A .d81 is written to its file as the 1581 writes it; saving is for the GCR disks of a 1541.");
         return 1;
     }
+    if ((format == DF_D71 || format == DF_G71) && gcr_->sides() < 2) {
+        snprintf(msg, msglen, "A %s needs the 1571; the drive of this machine is a single sided 1541.", format == DF_D71 ? ".d71" : ".g71");
+        return 1;
+    }
     wait_for_writeback();
     char stem[80], base[60];
     snprintf(stem, sizeof(stem), "%s_saved", image_stem(base, sizeof(base)));
-    const char *ext = format == DF_G64 ? ".g64" : ".d64";
+    const char *ext = format == DF_G64 ? ".g64" : format == DF_G71 ? ".g71" : format == DF_D71 ? ".d71" : ".d64";
+    bool lost = (format == DF_D64 || format == DF_G64) && gcr_->has_side1();      // side 1 has no place in a .d64 / .g64
     uint8_t *buf = 0;
     uint32_t n = 0;
     int errors = 0;
-    if (format == DF_G64) {
-        uint32_t cap = GCR_MAXSIZE + 8192;
+    if (format == DF_G64 || format == DF_G71) {
+        uint32_t cap = gcr_->max_size() + 8192;
         buf = new uint8_t[cap];
-        n = gcr_->build_g64(buf, cap, align_);
+        n = gcr_->build_g64(buf, cap, align_, format == DF_G71);
     } else {
         BinImage *tmp = new BinImage();
-        errors = gcr_->to_bin(tmp);
+        errors = gcr_->to_bin(tmp, format == DF_D71);
         n = tmp->file_bytes();
         buf = new uint8_t[n];
         tmp->build(buf);
@@ -769,10 +834,13 @@ int CbmDrive::save(const char *path, int format, char *msg, int msglen)
         rc = 1;
     } else {
         unsaved_ = false;                                     // the change is in the new file; it is not owed to the old one any more (failed_tr_)
-        failed_tr_ = 0;
+        side1_mem_ = false;
+        failed_tr_[0] = failed_tr_[1] = 0;
         discard_armed_ = false;
         if (errors) {
             snprintf(msg, msglen, "Saved %s; %d sector(s) did not decode clean and carry error bytes.", base_of(full), errors);
+        } else if (lost) {
+            snprintf(msg, msglen, "Saved %s (%u bytes); side 1 is not in it, save as %s for both sides.", base_of(full), (unsigned)n, format == DF_G64 ? ".g71" : ".d71");
         } else {
             snprintf(msg, msglen, "Saved %s (%u bytes).", base_of(full), (unsigned)n);
         }
@@ -808,7 +876,7 @@ int CbmDrive::create(const char *path, int format, const char *name, char *msg, 
         if (!build_new(path, format, name, msg, msglen)) {
             return 1;
         }
-        const char *ext = format == DF_G64 ? ".g64" : format == DF_D81 ? ".d81" : ".d64";
+        const char *ext = format == DF_G64 ? ".g64" : format == DF_G71 ? ".g71" : format == DF_D71 ? ".d71" : format == DF_D81 ? ".d81" : ".d64";
         rc = job_.begin(fs_, new_pref(), path, "blank", ext, job_buf_, job_n_, msg, msglen);
         snprintf(job_key_, sizeof(job_key_), "%s", key);
     }
@@ -843,9 +911,15 @@ int CbmDrive::create(const char *path, int format, const char *name, char *msg, 
 // The image of a new disk into job_buf_ (job_n_ bytes); false and a sentence when it cannot be built.
 bool CbmDrive::build_new(const char *path, int format, const char *name, char *msg, int msglen)
 {
-    uint32_t cap = format == DF_D81 ? D81_BYTES : GCR_MAXSIZE + 8192;
+    if ((format == DF_D71 || format == DF_G71) && !has1571_) {
+        snprintf(msg, msglen, "A %s needs the 1571; the drive of this machine is a single sided 1541.", format == DF_D71 ? ".d71" : ".g71");
+        return false;
+    }
+    uint32_t cap = format == DF_D81 ? D81_BYTES : (format == DF_G71 ? GCR_MAXSIZE2 : GCR_MAXSIZE) + 8192;
     if (format == DF_D64) {
         cap = D64_BUF_SIZE;
+    } else if (format == DF_D71) {
+        cap = D71_BUF_SIZE;
     }
     uint8_t *buf = new uint8_t[cap];
     char vol[40];
@@ -860,15 +934,22 @@ bool CbmDrive::build_new(const char *path, int format, const char *name, char *m
     uint32_t n = 0;
     if (format == DF_D64) {
         n = d64_blank(buf, cap, vol);
+    } else if (format == DF_D71) {
+        n = d71_blank(buf, cap, vol);
     } else if (format == DF_D81) {
         n = d81_blank(buf, cap, vol);
     } else {
+        bool g71 = format == DF_G71;
         BinImage *b = new BinImage();
-        b->format(vol, 35);
-        uint8_t *gm = new uint8_t[GCR_MAXSIZE];
-        GcrImage *g = new GcrImage(gm, 0);
+        if (g71) {
+            b->format71(vol);
+        } else {
+            b->format(vol, 35);
+        }
+        uint8_t *gm = new uint8_t[g71 ? GCR_MAXSIZE2 : GCR_MAXSIZE];
+        GcrImage *g = new GcrImage(gm, 0, g71);
         g->from_bin(b, 0);
-        n = g->build_g64(buf, cap, false);
+        n = g->build_g64(buf, cap, false, g71);
         delete g;
         delete[] gm;
         delete b;

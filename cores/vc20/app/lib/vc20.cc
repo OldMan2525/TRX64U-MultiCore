@@ -159,7 +159,7 @@ static const RomSpec roms[6] = {
     { "KERNAL", { "kernal.bin", "kernal", "kernal.901486-07.bin", "kernal.901486-06.bin", 0 }, { VC20_KERNAL_BYTES, 0 }, true, 0, "vc20.put_kernal" },
     { "CHAR", { "char.bin", "chargen.bin", "chargen", "characters.bin", "chargen-901460-03.bin", "chargen-901460-02.bin", 0 },
       { VC20_CHAR_BYTES, 0 }, true, 0, "vc20.put_char" },
-    { "1541 drive", { "1541.rom", "1541.bin", "1541-ii.bin", "1541-ii.rom", "1541ii.rom", "1541c.rom", "dos1541.rom", "dos1541-325302-01+901229-05.bin", 0 },
+    { "1541 drive", { "1541.rom", "1541.bin", "1541-ii.bin", "1541-ii.rom", "1541ii.rom", "1541c.rom", "dos1541.rom", "dos1541-325302-01+901229-05.bin", "dos1541ii-251968-03.bin", 0 },
       { 16384, 32768, 0 }, false, 0, "vc20.put_drive_rom", 0, true },
     // T199: optional, used only by the setting JiffyDOS, and only as a pair
     { "JiffyDOS VC-20 KERNAL", { "jiffydos-vc20.bin", "jiffydos_vc20.bin", "jiffydos-vic20.bin", "jiffydos_vic20.bin", "jiffydos-kernal-vc20.bin", 0 },

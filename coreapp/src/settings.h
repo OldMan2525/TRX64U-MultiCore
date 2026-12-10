@@ -77,7 +77,7 @@ public:
     // (the core layer, else the host layer, else the default). set() on the same item ends the override: what the person chooses is stored as always. load() and rebind() drop all.
     void override_value(int i, int v);
     // T156: keys of the core's own that are not choices from a list (the recorded pad maps, "Pad 1 map=..."). Only keys that start with
-    // "Pad " are kept; they are written with the settings and removed with them.
+    // "Pad " and the key "Seen EDID" (T288 D5, the screens that kept a picture rate) are kept; they are written with the settings and removed with them.
     bool extra_get(const char *key, char *val, int n) const;
     bool extra_set(const char *key, const char *val);
     // T180 D2: the media that are mounted, one key per slot ("Mount DF0=/usb0/WB32/Install.adf"). They are not settings (no descriptor item): the file holds
@@ -127,13 +127,14 @@ private:
     bool safe_ = false;
     bool dirty_;
     bool held_[SETTINGS_MAX];         // per setting: changed, not written yet (Auto Save Config Off or Ask)
-    enum { EXTRA_MAX = 4 };
+    enum { EXTRA_MAX = 6 };
     struct Extra { char key[24]; char val[80]; bool used; } extra_[EXTRA_MAX];
     struct Mount { char key[MOUNT_KEY_LEN]; char val[MOUNT_VAL_LEN]; bool used; } mnt_[MOUNT_MAX];
     bool save_failed_;
     bool notice_pending_;
     char notice_[160];
 
+    static bool extra_key(const char *key);
     bool write_cfg();
     bool build(char *buf, int max, int *pos, bool all, const char *const *mk, const char *const *mv, int nm) const;
     bool extra_set_mem(const char *key, const char *val);

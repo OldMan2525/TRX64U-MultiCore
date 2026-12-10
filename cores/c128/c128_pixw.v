@@ -35,6 +35,10 @@
 // rows after its last line are written (a blank job per line, in the colour of the first blanked dot, padc: T257 fault 7, it was black) before the frame is reported, so no row of
 // the picture comes from an older frame. `latest` b2 ("480 rows are this picture") is now 1 for such a frame and for one of 240 lines (it was
 // only ever 1 for a woven pair); a frame of up to LINES_BASE = 200 lines keeps b2 = 0 and the application cuts the layer to 400 rows as before.
+// T257 fault 9: `hblank` / `vblank` are no longer the VDC's own blanking but the capture window that c128_x.v places by the VDC's syncs (a fixed dot after the hsync, a fixed
+// line after the vsync, never later than the picture itself): the window of a line is always COLS dots wide, so a narrow picture is the VDC's own stream (its background) on
+// both sides and the carry-on of fault 7 below is reached only by a line cut short by the next hsync; X0 / Y0 stay 0. The interlace field flag (`field`) follows the VDC's sync
+// (T257 fault 10), not its row counter.
 // T257 fault 7 (rfovdc2, board 2026-11-24): (1) a line with fewer than COLS active dots (R1 < 80 characters) is carried on through the blanking to COLS dots in
 // the colour of the first dot after the active part; before, its last word never came, no line of the frame was handed over and the picture of the older frame
 // stayed; (2) a frame of fewer than LINES_BASE lines is completed to LINES_BASE lines in the same colour (the rows below are no longer the older, taller picture).

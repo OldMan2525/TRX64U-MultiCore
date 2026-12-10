@@ -26,8 +26,8 @@ if [ -n "$TG68K" ]; then
   perl -pe 's/^module TG68KdotC_Kernel\b/module TG68KdotC_Kernel_core/' "$a12/sim/tg68k/TG68KdotC_Kernel.v" > "$out/tg68k_kernel.v"
   cpusrc="-DENABLE_TG68K $a12/rtl/tg68k_020.v tg68k_kernel.v"
   sh "$a12/tools/check_wrapper_fork.sh"
-  # T97 5.9: the A1200's own amiga_core.v (and its own copy of amiga_input.v, T141)
-  trxv="$a12/rtl/amiga_core.v $a12/rtl/amiga_fb.v $a12/rtl/amiga_regs.v $a12/rtl/amiga_mem.v $a12/rtl/amiga_input.v $(ls $t/*.v | grep -v -e /amiga_core.v -e /amiga_fb.v -e /amiga_regs.v -e /amiga_mem.v -e /amiga_input.v)"
+  # T97 5.9: the A1200's own amiga_core.v (and its own copies of amiga_input.v, T141, and amiga_eport.v, T259 D35)
+  trxv="$a12/rtl/amiga_core.v $a12/rtl/amiga_fb.v $a12/rtl/amiga_regs.v $a12/rtl/amiga_mem.v $a12/rtl/amiga_input.v $a12/rtl/amiga_eport.v $(ls $t/*.v | grep -v -e /amiga_core.v -e /amiga_fb.v -e /amiga_regs.v -e /amiga_mem.v -e /amiga_input.v -e /amiga_eport.v)"
   wrap="$a12/rtl/cpu_wrapper.v $a12/rtl/paula_floppy_fifo.v $(ls $m/minimig-aga/*.v | grep -v -e /cpu_wrapper.v -e /paula_floppy_fifo.v -e /minimig\.v)"
   nanov=$a12/rtl/nanomig.v; wrap="$wrap $a12/rtl/minimig.v"
   # T136: the A1200's amiga_fb writes 32-bit pixels (the bench reads them so)

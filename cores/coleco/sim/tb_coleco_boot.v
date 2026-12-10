@@ -4,7 +4,7 @@
 // and checks: the border is the backdrop (blue), the active area has the white/black stripes, the sound is not silent.
 `timescale 1ns / 1ps
 module tb;
-    parameter integer FRAMES = 2;
+    parameter integer FRAMES = 3;
     parameter integer MODE = 1;
     reg sys_clk = 0, cpu_clk = 0, mclk = 0, ui_clk = 0;
     real half_sys = (MODE == 0) ? 15.859 : (MODE == 1) ? 15.278 : (MODE == 2) ? 15.260 : 15.830;
@@ -32,6 +32,16 @@ module tb;
     reg         e_rdy = 1'b0;
     wire signed [23:0] audio_l, audio_r;
     reg         sys_rst = 1'b1;
+    wire [8:0]  pix_y;
+
+    // T259 D38: what the host's av_rgb.v takes from pix_y for the standard (std 0, Auto): py_max, the highest line number of a frame of pix_y,
+    // and s60 = py_max < 288 (the same statements as host/av_rgb.v py_d / py_run / py_max, initial value 311)
+    reg [8:0] py_d = 9'd0, py_max = 9'd311, py_run = 9'd0;
+    always @(posedge sys_clk) begin
+        py_d <= pix_y;
+        if (pix_y == 9'd0 && py_d != 9'd0) begin py_max <= py_run; py_run <= 9'd0; end
+        else if (pix_y > py_run) py_run <= pix_y;
+    end
 
     coleco_core dut (
         .sys_clk(sys_clk), .sys_rst(sys_rst), .cpu_clk(cpu_clk), .mclk(mclk), .ui_clk(ui_clk), .ui_rst(1'b0), .vmode(MODE[1:0]),
@@ -39,7 +49,7 @@ module tb;
         .keys(keys), .joy1(joy1), .joy2(joy2), .restore(1'b0),
         .dma_req_tgl(dma_req_tgl), .dma_addr(dma_addr), .dma_we(dma_we), .dma_wdata(dma_wdata), .dma_rom(dma_rom),
         .dma_done_tgl(dma_done_tgl), .dma_rdata(dma_rdata),
-        .pix_color(), .pix_x(), .pix_y(), .audio_l(audio_l), .audio_r(audio_r),
+        .pix_color(), .pix_x(), .pix_y(pix_y), .audio_l(audio_l), .audio_r(audio_r),
         .cw_we(cw_we), .cw_re(cw_re), .cw_addr(cw_addr), .cw_wdata(cw_wdata), .cw_rdata(cw_rdata), .cw_ack(cw_ack), .cw_irq(),
         .px_we(), .px_re(), .px_rdata(8'd0), .px_ev_vsync(1'b0), .px_ev_flip(1'b0), .build(32'h12345678), .ddr_cal(64'd0),
         .dbg_addr(12'd0), .j_rdata(), .j_rvalid(),
@@ -48,11 +58,15 @@ module tb;
 
     // DDR2 model: 16-bit units, random ready
     reg [15:0] ddr [0:4*1048576-1];
+    reg        rowhit [0:1023];                // T259: the rows of the four buffers the pixel writer wrote (buffer * 256 + row)
+    integer    rh;
+    initial for (rh = 0; rh < 1024; rh = rh + 1) rowhit[rh] = 0;
     integer seed = 7;
     always @(posedge ui_clk) begin
         e_rdy <= ($random(seed) & 3) != 0;
         if (e_en && e_rdy && e_cmd == 3'b000) begin : wr
             integer k;
+            rowhit[((e_addr - 27'h0E80000) / 27'h80000) * 256 + (((e_addr - 27'h0E80000) % 27'h80000) / 272)] = 1;
             for (k = 0; k < 8; k = k + 1) ddr[(e_addr - 27'h0E80000) + k] = e_wdf_data[k*16 +: 16];
         end
     end
@@ -133,6 +147,32 @@ module tb;
         if (px != 16'hFFFF && px[15:11] < 5'd28) begin errs = errs + 1; $display("FAIL active pixel 0 %h (expected white)", px); end
         px = ddr[latest[1:0] * 27'h80000 + 100 * 272 + 12];
         if (px[15:11] > 5'd2) begin errs = errs + 1; $display("FAIL active pixel 4 %h (expected black)", px); end
+        // T259 D38 S21: the host takes 60 Hz for std 0 (Auto) from a raster of pix_y under 288 lines (av_rgb.v py_max); the machine is a 60 Hz one
+        if (py_max < 9'd288) $display("ok   av_rgb takes 60 Hz from pix_y (py_max %0d < 288; S21)", py_max);
+        else begin errs = errs + 1; $display("FAIL av_rgb takes 60 Hz from pix_y: py_max %0d is not < 288 (S21)", py_max); end
+        $display("T259 av_rgb: py_max %0d -> std 0 takes %0s", py_max, py_max < 9'd288 ? "true" : "false");
+        // S22: the buffer is 236 rows; the host's 60 Hz window (av_rgb.v ACT 240, crop only above 240 rows) shows all 236 rows, f_top = (240 - 236) / 2 = 2
+        // black lines above; the VDP's picture (first / last row that differs from the border) is centred in the buffer
+        begin : s22
+            integer r, c, rows_w, ext_w, first, last, hit;
+            reg [15:0] bpx;
+            rows_w = 0; ext_w = 0;
+            for (r = 0; r < 256; r = r + 1) if (rowhit[latest[1:0] * 256 + r]) begin rows_w = rows_w + 1; if (r >= 236) ext_w = ext_w + 1; end
+            if (rows_w == 236 && ext_w == 0) $display("ok   every row 0 .. 235 of the announced buffer is written, none above: %0d rows (S22)", rows_w);
+            else begin errs = errs + 1; $display("FAIL rows written in the announced buffer: %0d, %0d of them past row 235", rows_w, ext_w); end
+            first = -1; last = -1;
+            for (r = 0; r < 236; r = r + 1) begin
+                hit = 0;
+                bpx = ddr[latest[1:0] * 27'h80000 + r * 272 + 2];
+                for (c = 8; c < 264; c = c + 1) if (ddr[latest[1:0] * 27'h80000 + r * 272 + c] != bpx) hit = 1;
+                if (hit) begin if (first < 0) first = r; last = r; end
+            end
+            $display("T259 picture: rows %0d .. %0d of 236 (buffer 236 rows; 60 Hz window ACT 240: f_rows 236, f_top 2)", first, last);
+            if (first >= 0 && 236 <= 240 && first == 235 - last) $display("ok   the picture is centred in the buffer: %0d rows above, %0d below, and the buffer fits the 60 Hz window (S22)", first, 235 - last);
+            else begin errs = errs + 1; $display("FAIL the picture rows %0d .. %0d are not centred in 236 rows", first, last); end
+        end
+        if (dut.fb_seq >= 8'd2 && dut.fb_latest[7]) $display("ok   a complete frame is announced: latest %0d seq %0d", dut.fb_latest, dut.fb_seq);
+        else begin errs = errs + 1; $display("FAIL no complete frame announced: latest %0d seq %0d", dut.fb_latest, dut.fb_seq); end
         $display("audio peak %0d", peak);
         if (peak < 100000) begin errs = errs + 1; $display("FAIL no sound"); end
         $display("%s: %0d errors", errs ? "FAIL" : "PASS", errs);

@@ -42,6 +42,7 @@ vc20: large:vc20
 vc20_pixw: large:vc20
 hdmigeom: large:vc20
 ti99: core:ti99
+ti99_core: core:ti99
 c264_glue: large:c264
 c264_pixw: large:c264
 c264_colors: large:c264
@@ -125,6 +126,7 @@ amiga_fbweave: large:amiga
 amiga1200_fbweave: large:amiga1200
 amiga_fbsel: large:amiga
 amiga_fbstall: large:amiga
+amiga_madi: large:amiga
 null_regs: core:null
 c64u_cw: none
 c64u_pktport: none
@@ -178,6 +180,7 @@ zxnext_freeze: large:zxnext
 zxnext_audio: large:zxnext
 zxnext_boardid: large:zxnext
 zxnext_pins: large:zxnext
+zxnext_keyhold: large:zxnext
 
 # T142 (the Super Nintendo, a large core): every snes_* bench proves its flat build
 snes_boot: large:snes
@@ -198,6 +201,10 @@ c128_scan: large:c128
 c128_vdc: large:c128
 c128_pixw: large:c128
 c128_vdcil: large:c128
+c128_iltext: large:c128
+c128_vdcpos: large:c128
+c128_vdc16: large:c128
+c128_techtech: large:c128
 c128_vkpeek: large:c128
 c128_romc: large:c128
 c128_ramd: large:c128
@@ -261,6 +268,7 @@ c128_vicshow: large:c128
 c128_act: large:c128
 c128_iec: large:c128
 c128_iec_cia: large:c128
+c128_drive1571: large:c128
 c128_vicpic_tear: large:c128
 c64scpu_hdmi_timing: large:c64scpu
 c64scpu_mode_req: large:c64scpu

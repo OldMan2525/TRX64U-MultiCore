@@ -1,4 +1,4 @@
-// T191: the Amiga's battery-backed clock, an MSM6242B-compatible register file at $DC0000 (spec docs/specs/T191-amiga-rtc.md D4-D6).
+// T191: the Amiga's battery-backed clock, an MSM6242B-compatible register file at $DC0000 (spec docs/specs/done/T191-amiga-rtc.md D4-D6).
 // Register n is at $DC0000 + 4n + 3 (the low byte of the word at 4n + 2), the nibble in D3:D0:
 //   0 S1  1 S10  2 MI1  3 MI10  4 H1  5 H10  6 D1  7 D10  8 MO1  9 MO10  A Y1  B Y10  C W (weekday 0-6)
 //   D  b3 30s ADJ (write 1: seconds to 0, minute + 1 from 30 s on; reads 0)  b2 IRQ flag (0)  b1 BUSY (0)  b0 HOLD

@@ -203,7 +203,7 @@ name = "am_video"
 module = "amiga_regs"
 owner = "core"
 address = 0x101A00AC
-size = 0x06
+size = 0x07
   [[block.property]]
   name = "fb_latest"
   offset = 0x00
@@ -229,6 +229,19 @@ size = 0x06
   offset = 0x04
   width = 16
   dir = "r"
+  [[block.property]]
+  name = "lace_cfg"
+  offset = 0x06
+  width = 8
+  dir = "rw"
+    [[block.property.field]]
+    name = "weave"
+    shift = 0
+    bits = 1
+    [[block.property.field]]
+    name = "mfix"
+    shift = 1
+    bits = 1
 
 # 0B8 STAT_SEL, 0BC STAT_VAL: the selectable counter (8 audio over/under, 9 fill min/max, 10 fill now, 11 catch-up)
 [[block]]

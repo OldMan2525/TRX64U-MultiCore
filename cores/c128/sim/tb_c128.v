@@ -55,15 +55,95 @@ module tb_c128;
     // asserted (+NODEV: no device on the bus, so the KERNAL's boot attempt ends; run_robots.sh uses it)
     reg nodev = 1'b0;
     reg dv_on = 1'b0, dv_clk = 1'b1, dv_data = 1'b1;       // +DEV8: the bus-level device below instead of the stub; its line drivers (1 = released)
-    wire drv_clk_o, drv_data_o;
+    wire drv_clk_o, drv_data_o, drv_srq_o;
     reg  drv_on = 1'b0;                                     // -DSIM_DRIVE: the real 1541 below is on the bus instead of the stub (+DRIVE)
     always @(*) begin
         iec_atn_i  = iec_atn_o;
-        iec_srq_i  = iec_srq_o;                         // T170: SRQ is the core's own line here (no device pulls it)
+        iec_srq_i  = iec_srq_o & drv_srq_o;             // T170: SRQ is the core's own line (and, with -DSIM_DRV71, the real drive's CNT)
         iec_clk_i  = iec_clk_o & dv_clk & drv_clk_o;
         iec_data_i = iec_data_o & dv_data & drv_data_o & (dv_on | nodev | drv_on | iec_atn_o);
     end
-`ifdef SIM_DRIVE
+`ifdef SIM_DRV71
+    // T170 F1/F2: the C128's real drive A (cores/c128/drive: Gideon's mm_drive with the 1571 bundle, c128_drive_sim = c128_drive_l2 turned into Verilog by build_drive_v.sh) on the
+    // bus, with the 1571 ROM and the disk image the application's own drive library leaves in the drive (mk_drvdisk.cc: mem/drv_mem.hex = the DDR2 bytes by address, mem/drv_regs.txt =
+    // the writes into the drive's register window, in order). The DDR2 behind it is a model of the toggle handshake (+DDRLAT=<clocks>, default 24 = 240 ns). The drive's clock is
+    // 100 MHz with the host's ticks (16 MHz = 4/25, 4 MHz = 1/25, 1 kHz = 1/100000). +DRV71_AT=<us> starts the register replay (default 100 us).
+    // +DRVTRACE prints the drive CPU's writes into the VIAs and the CIA ("drvw|"), a line per ms with the drive CPU cycles of that ms ("drvc|", 1000 = 1 MHz, 2000 = 2 MHz).
+`include "tb_drive71.vh"
+    // +MONMS=<n> (default 250): a line every n ms of simulated time: the KERNAL's load pointer ($C3/$C4, the end address $AE/$AF once it is done), the status ($90), and what the bus did since the last line: ATN falls, SRQ edges
+    // (the fast serial's clock), CLK edges (the slow serial's bits and handshakes). A load's speed is the pointer's difference over the time.
+    integer mon_ms = 250, mon_t = 0, n_atn = 0, n_srq = 0, n_clk = 0;
+    reg p_atn = 1'b1, p_srq = 1'b1, p_clk = 1'b1;
+    initial if ($value$plusargs("MONMS=%d", mon_ms)) ;
+    always @(posedge dclk) begin
+        p_atn <= iec_atn_i; p_srq <= iec_srq_i; p_clk <= iec_clk_i;
+        if (p_atn && !iec_atn_i) n_atn = n_atn + 1;
+        if (p_srq != iec_srq_i) n_srq = n_srq + 1;
+        if (p_clk != iec_clk_i) n_clk = n_clk + 1;
+    end
+    integer hi, hb1, hb2, hb3, hp1, hp2, hp3, cb1 = 0, cb2 = 0, cb3 = 0, cp1 = 0, cp2 = 0, cp3 = 0, dcy_w = 0;
+    reg [7:0] ctr_last [0:15];
+    integer ctr_i;
+    initial for (ctr_i = 0; ctr_i < 16; ctr_i = ctr_i + 1) ctr_last[ctr_i] = 8'hxx;
+    always @(posedge clk_r) if (trc_on && dut.c64.vic_phi2_n && !dut.c64.vic_stall && dut.c64.cpu_addr[15:4] == 12'hDC0) begin
+        if (dut.c64.cpu_we) $display("ctr|%0t|W|%04h|%02h", $time, dut.c64.cpu_addr, dut.c64.cpu_dout);
+        else if (ctr_last[dut.c64.cpu_addr[3:0]] !== dut.c64.cpu_din) begin ctr_last[dut.c64.cpu_addr[3:0]] = dut.c64.cpu_din; $display("ctr|%0t|R|%04h|%02h", $time, dut.c64.cpu_addr, dut.c64.cpu_din); end
+    end
+    // the C128's ten busiest bus addresses in the window ("ctop|", like the drive's "dtop|"): where the KERNAL waits
+    integer cah [0:65535];
+    integer cah_i, cah_k, cah_best, cah_a;
+    initial for (cah_i = 0; cah_i < 65536; cah_i = cah_i + 1) cah[cah_i] = 0;
+    always @(posedge clk_r) if (dut.c64.vic_phi2_n && !dut.c64.vic_stall) cah[dut.c64.cpu_addr] = cah[dut.c64.cpu_addr] + 1;
+    task cah_top(input integer ms);
+        begin
+            $write("ctop|%0d ms|", ms);
+            for (cah_k = 0; cah_k < 10; cah_k = cah_k + 1) begin
+                cah_best = 0; cah_a = 0;
+                for (cah_i = 0; cah_i < 65536; cah_i = cah_i + 1) if (cah[cah_i] > cah_best) begin cah_best = cah[cah_i]; cah_a = cah_i; end
+                if (cah_best > 0) begin $write("%04h:%0d ", cah_a, cah_best); cah[cah_a] = 0; end
+            end
+            $write("\n");
+            for (cah_i = 0; cah_i < 65536; cah_i = cah_i + 1) cah[cah_i] = 0;
+        end
+    endtask
+    // +CCYC_FROM=<us> +CCYC_TO=<us>: every bus cycle of the C128's 8502 in the window ("ccy|time|addr|R/W|data"), the counterpart of the drive's +CYC_FROM
+    integer ccy_from = -1, ccy_to = -1;
+    initial begin if ($value$plusargs("CCYC_FROM=%d", ccy_from)) ; if ($value$plusargs("CCYC_TO=%d", ccy_to)) ; end
+    always @(posedge clk_r) if (ccy_from >= 0 && $realtime >= ccy_from * 1000.0 && $realtime < ccy_to * 1000.0 && dut.c64.vic_phi2_n && !dut.c64.vic_stall)
+        $display("ccy|%0t|%04h|%s|%02h", $time, dut.c64.cpu_addr, dut.c64.cpu_we ? "W" : "R", dut.c64.cpu_we ? dut.c64.cpu_dout : dut.c64.cpu_din);
+    integer cpg [0:255];
+    initial for (hi = 0; hi < 256; hi = hi + 1) cpg[hi] = 0;
+    always @(posedge clk_r) if (dut.c64.vic_phi2_n && !dut.c64.vic_stall) cpg[dut.c64.cpu_addr[15:8]] = cpg[dut.c64.cpu_addr[15:8]] + 1;
+    function [7:0] mon_ram(input [15:0] a);
+        mon_ram = a[0] ? dut.mem.ram_hi[{1'b0, a[15:1]}] : dut.mem.ram_lo[{1'b0, a[15:1]}];
+    endfunction
+    initial begin
+        #1000.0;
+        forever begin
+            #(mon_ms * 1000000.0);
+            mon_t = mon_t + mon_ms;
+            $display("mon|%0d ms|C4/C3 %02h%02h|AF/AE %02h%02h|ST %02h|atn %0d|srq %0d|clk %0d", mon_t, mon_ram(16'h00C4), mon_ram(16'h00C3), mon_ram(16'h00AF), mon_ram(16'h00AE), mon_ram(16'h0090), n_atn, n_srq, n_clk);
+            n_atn = 0; n_srq = 0; n_clk = 0;
+            // the three busiest 256-byte pages of the drive CPU and of the C128's 8502 in this window, the bus levels now, the drive's cycle count
+            hb1 = 0; hb2 = 0; hb3 = 0; hp1 = 0; hp2 = 0; hp3 = 0; cb1 = 0; cb2 = 0; cb3 = 0; cp1 = 0; cp2 = 0; cp3 = 0;
+            dcy_w = 0;
+            for (hi = 0; hi < 256; hi = hi + 1) begin
+                dcy_w = dcy_w + dpg[hi];
+                if (cpg[hi] > cb1) begin cb3 = cb2; cp3 = cp2; cb2 = cb1; cp2 = cp1; cb1 = cpg[hi]; cp1 = hi; end
+                else if (cpg[hi] > cb2) begin cb3 = cb2; cp3 = cp2; cb2 = cpg[hi]; cp2 = hi; end
+                else if (cpg[hi] > cb3) begin cb3 = cpg[hi]; cp3 = hi; end
+                if (dpg[hi] > hb1) begin hb3 = hb2; hp3 = hp2; hb2 = hb1; hp2 = hp1; hb1 = dpg[hi]; hp1 = hi; end
+                else if (dpg[hi] > hb2) begin hb3 = hb2; hp3 = hp2; hb2 = dpg[hi]; hp2 = hi; end
+                else if (dpg[hi] > hb3) begin hb3 = dpg[hi]; hp3 = hi; end
+            end
+            $display("mon|%0d ms|drive pages %02h:%0d %02h:%0d %02h:%0d|dcy %0d|bus atn%0d clk%0d data%0d srq%0d|cpu pages %02h:%0d %02h:%0d %02h:%0d", mon_t, hp1, hb1, hp2, hb2, hp3, hb3, dcy_w, iec_atn_i, iec_clk_i, iec_data_i, iec_srq_i,
+                     cp1, cb1, cp2, cb2, cp3, cb3);
+            dah_top(mon_t);
+            cah_top(mon_t);
+            for (hi = 0; hi < 256; hi = hi + 1) begin dpg[hi] = 0; cpg[hi] = 0; end
+        end
+    end
+`elsif SIM_DRIVE
     // T140 5.19 (issue #67): a real 1541 (vendor/icepi c64_c1541: its 6502, VIAs and GCR head) with the 1541 ROM (mem/d1541.mem, 32 KiB, 16 KiB mirrored)
     // and the disk image as raw .d64 bytes (mem/disk.mem, tools/c128_mem_from_bin.py); the track "SD" side is this memory: block_lba is the first sector of
     // the track (start_sectors.mem), buff_addr = {sector, byte}. Read only. +DRIVE puts it on the bus.
@@ -94,6 +174,7 @@ module tb_c128;
     wire drv_clk_w, drv_data_w;
     assign drv_clk_o  = drv_on ? drv_clk_w  : 1'b1;
     assign drv_data_o = drv_on ? drv_data_w : 1'b1;
+    assign drv_srq_o  = 1'b1;
     c64_c1541 #(.NTSC(0), .DRIVE_NUM(0), .EXTERNAL_ROM(1)) drive (
         .clk(clk_r), .reset(rst || !drv_on), .stall(1'b0),
         .img_id(16'h0000), .img_readonly(1'b1), .img_present(1'b1), .img_mounted(drv_mnt),
@@ -104,7 +185,7 @@ module tb_c128;
         .buff_addr(drv_ba), .buff_dout(drv_bq), .buff_din(drv_bdin), .buff_we(drv_bwe), .buff_en(drv_ben),
         .ext_rom_en(drv_re), .ext_rom_addr(drv_ra), .ext_rom_dout(drv_rq));
 `else
-    assign drv_clk_o = 1'b1; assign drv_data_o = 1'b1;
+    assign drv_clk_o = 1'b1; assign drv_data_o = 1'b1; assign drv_srq_o = 1'b1;
 `endif
 
     // +DEV8 (T140 D31, bench only): device 8 on the serial bus, written from the C128 KERNAL's routines (ROM 318020-05: LISTEN/CIOUT $E343-$E412, TKSA $E4E0, ACPTR $E43E,

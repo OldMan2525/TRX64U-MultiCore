@@ -172,6 +172,10 @@ size = 0xA
   offset = 0x5
   width = 8
   dir = "r"
+    [[block.property.field]]
+    name = "hz60"
+    shift = 3
+    bits = 1
   [[block.property]]
   name = "frames"
   offset = 0x8

@@ -145,6 +145,9 @@ r.add_op("vc20.put_basic", rom_arg, 1, op_put_basic);    // typed arguments: ARG
 r.add_state("vc20.program", prg_name);                   // a value the menu and REST can read (what is in a slot)
 ```
 
+A state named `hw.<name>` is shown as a chip beside the machine on F1 Home (T170 D11, SDK `api.md` 6.3.2): the hardware the machine emulates beside the
+core, e.g. the drive library's `hw.drive_a` = "1571".
+
 A handler is `int fn(CoreCtx *c, const OpArgs &a, OpOut &o)`. It returns `OPE_OK` or `OPE_FAILED` with the reason in `o.msg`. It may set `o.more` to be
 called again at once (a poll). A name has one owner; a second registration of it is refused. The arguments are checked against their `ArgSpec` before the
 handler runs, so a handler never sees an enum out of range. A library registers the same way through its `LibRecord` (`LibOpDecl`, `LibStateDecl`; SDK:

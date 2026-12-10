@@ -159,6 +159,7 @@ module ti99_core (
         end
     end
 
+    reg [15:0] frames = 16'd0;                                  // declared before its first use (the frame counter below)
     // ---------------------------------------------------------------- the picture
     // hblank is "no colour enable"; vblank starts with the VDP's vertical sync and ends with the first line that has colour (either sync polarity works)
     wire [3:0] colour = vdp_color;
@@ -186,15 +187,15 @@ module ti99_core (
     (* ASYNC_REG = "TRUE" *) reg [2:0] ft_s = 3'b000;
     always @(posedge cpu_clk) ft_s <= {ft_s[1:0], frame_tgl};
     wire ev_frame = ft_s[2] ^ ft_s[1];
-    reg  ft_d = 1'b0; reg [15:0] frames = 16'd0;
+    reg  ft_d = 1'b0;
     always @(posedge sys_clk) begin ft_d <= frame_tgl; if (ft_d != frame_tgl) frames <= frames + 16'd1; end
 
-    // the idle raster the host's scaler locks to: 504 dots of 4 clocks, 312 lines, colour 0, free running (as vc20_video / c264_core)
+    // the idle raster the host's scaler locks to: 504 dots of 4 clocks, 262 lines (the NTSC VDP's 60 Hz: host/av_rgb.v takes 60 Hz for std 0 below 288 lines, T259 D38), colour 0, free running
     reg [1:0] dph = 2'd0; reg [8:0] dx = 9'd0, dy = 9'd0;
     always @(posedge sys_clk) begin
         dph <= dph + 2'd1;
         if (dph == 2'd3) begin
-            if (dx == 9'd503) begin dx <= 9'd0; dy <= (dy == 9'd311) ? 9'd0 : dy + 9'd1; end
+            if (dx == 9'd503) begin dx <= 9'd0; dy <= (dy >= 9'd261) ? 9'd0 : dy + 9'd1; end
             else dx <= dx + 9'd1;
         end
     end

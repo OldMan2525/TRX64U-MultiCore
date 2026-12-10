@@ -3,10 +3,22 @@
 #define COREAPP_ROM_PICK_UTIL_H
 
 #include "ctx.h"
+#include "romfind.h"
 #include "sha256.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+
+// T252: where the person puts a ROM this core is to read. A core that runs from its .cor reads ROMs only from the roms folder beside it (rom_own_dir, T148 D2), so that
+// is the folder named (true, written to `out`); a core without a .cor (developer start) looks in roms/<folder> of every root, which is what is told then (false).
+static inline bool rom_put_where(CoreCtx *c, char *out, int n)
+{
+    if (c->cor_path[0] && rom_own_dir(c->cor_path, out, n)) {
+        return true;
+    }
+    snprintf(out, n, "roms/%s", c->desc->folder);
+    return false;
+}
 
 // The hex SHA-256 of a ROM, for the console line of what a drive holds.
 static inline void rom_sha_hex(const uint8_t *d, uint32_t n, char *out)
@@ -41,6 +53,7 @@ static inline const char *rom_half_note(CoreCtx *c, const char *key, const char 
 {
     static char t[120], path[FS_PATH_MAX];
     static uint64_t size;
+    char where[96];
     int i = c->settings ? c->settings->find(key) : -1;
     const char *p = i >= 0 ? c->settings->text(i) : "";
     if (fresh || strcmp(p, path) != 0) {
@@ -53,7 +66,8 @@ static inline const char *rom_half_note(CoreCtx *c, const char *key, const char 
     }
     t[0] = 0;
     if (size == ROM_HALF && !n_stock) {
-        snprintf(t, sizeof(t), "The half needs the stock %s ROM too: put it in roms/%s (USB stick or SD card)", what, c->desc->folder);
+        bool own = rom_put_where(c, where, sizeof(where));
+        snprintf(t, sizeof(t), own ? "The half needs the stock %s ROM too: put it in %s" : "The half needs the stock %s ROM too: put it in %s (USB stick or SD card)", what, where);
     }
     return t;
 }

@@ -244,9 +244,11 @@ int main(int argc, char **argv)
         CHECK(slurp(argv[3], &rec));
         CmRows *rows = new CmRows;
         CHECK(cm_rows_from_record(rec.data(), (uint32_t)rec.size(), rows));
-        CHECK(rows->n == 9);
-        CHECK(rows->n == 9 && rows->req[0].flags == 1 && rows->req[0].sizes[0] == 73728 && !rows->req[0].sizes[1]);
-        for (int k = 3; k < rows->n && k < 9; k++) {
+        CHECK(rows->n == 11);                                                     // image, 1541, 1581, 1571 (T170 D8), JiffyDOS 1571 (D10), six VICE parts
+        CHECK(rows->n == 11 && rows->req[0].flags == 1 && rows->req[0].sizes[0] == 73728 && !rows->req[0].sizes[1]);
+        CHECK(rows->req[3].flags == 0 && rows->req[3].sizes[0] == 32768);         // the 1571 drive ROM: optional
+        CHECK(rows->req[4].flags == 0 && rows->req[4].sizes[0] == 32768);         // the JiffyDOS 1571 drive ROM: optional
+        for (int k = 5; k < rows->n && k < 11; k++) {
             CHECK(rows->req[k].flags == (8 | (1 << 4)));                          // a part of the image of row 1
         }
         static const struct { const char *name; uint32_t size; } vice[6] = {

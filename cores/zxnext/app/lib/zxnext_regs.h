@@ -18,6 +18,7 @@
 #define ZXN_STATUS       ZXN_OFS(DRV_zxn_machine_status_ADDR)             // b0 in reset, b1 held (Freeze), b2 an SD image is mounted, b3 the card model is busy
 #define ZXN_ST_HELD      DRV_zxn_machine_status_held_MASK
 #define ZXN_MACHINE      ZXN_OFS(DRV_zxn_machine_machine_ADDR)            // b2:0 machine timing (000 48K, 010 128K, 011 +3, 100 Pentagon), b3 60 Hz, b5:4 CPU speed
+#define ZXN_M_60HZ       DRV_zxn_machine_machine_hz60_MASK
 #define ZXN_FRAMES       ZXN_OFS(DRV_zxn_machine_frames_ADDR)             // 16 bit
 #define ZXN_FB_LATEST    ZXN_OFS(DRV_zxn_video_fb_latest_ADDR)
 #define ZXN_FRAME_SEQ    ZXN_OFS(DRV_zxn_video_frame_seq_ADDR)
@@ -27,7 +28,7 @@
 #define ZXN_STAGE_BASE   ZXN_OFS(DRV_zxn_mem_stage_base_ADDR)             // 32 bit DDR2 byte address of the SD staging sector (default 0x01200000)
 #define ZXN_RTC          ZXN_OFS(DRV_zxn_rtc_rtc_ADDR)                    // 7 bytes BCD: seconds, minutes, hours (24 h), weekday 1-7, day, month, year 00-99
 #define ZXN_FKEYS        ZXN_OFS(DRV_zxn_keys_fkeys_ADDR)                 // 16 bit: the Next's special keys F1-F10 (bit n = F(n+1))
-#define ZXN_BUTTONS      ZXN_OFS(DRV_zxn_keys_buttons_ADDR)               // b0 the Multiface NMI button
+#define ZXN_BUTTONS      ZXN_OFS(DRV_zxn_keys_buttons_ADDR)               // b0 the M1 button bit: NextReg 0x10 only; the Multiface NMI is the F9 line (ZXN_FKEY_F9)
 #define ZXN_SD_MOUNT     ZXN_OFS(DRV_zxn_sd_sd_mount_ADDR)                // b0 a card is present; the size in sectors at +4
 #define ZXN_MBOX_STATUS  ZXN_OFS(DRV_zxn_mbox_mbox_status_ADDR)           // b0 pending, b1 write, b7:4 request tag (DONE carries it back in b7:4)
 #define ZXN_MBOX_LBA     ZXN_OFS(DRV_zxn_mbox_mbox_lba_ADDR)
@@ -39,6 +40,7 @@
 
 #define ZXN_FKEY_F3      2              // 50 / 60 Hz
 #define ZXN_FKEY_F8      7              // CPU speed
+#define ZXN_FKEY_F9      8              // the M1 (Multiface) button: the Next raises its NMI from this line (hotkey_m1), not from the button bits
 
 // the DDR2 window (offsets from 0x01000000): the machine's 2 MB at +0 (the core's RAM_BASE reset value), the SD staging sector, the frame buffers
 // (four buffers 1 MiB apart, 640 x 512 RGB565)

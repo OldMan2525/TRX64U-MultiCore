@@ -199,8 +199,22 @@ struct Rig {
     }
 };
 
+// T289: VICE's file name of a ROM is in the row of its role
+static bool vice_name(const CoreDesc &d, const char *role, const char *name)
+{
+    for (int i = 0; i < d.nroms; i++)
+        if (!strcmp(d.roms[i].role, role))
+            for (int k = 0; k < ROM_NAMES_MAX && d.roms[i].names[k]; k++)
+                if (!strcmp(d.roms[i].names[k], name)) return true;
+    return false;
+}
+
 int main()
 {
+    CHECK(vice_name(c64scpu_desc, "SuperCPU ROM", "scpu64"));
+    CHECK(vice_name(c64scpu_desc, "1541 drive", "dos1541ii-251968-03.bin"));
+    CHECK(vice_name(c64scpu_desc, "1581 drive", "dos1581-318045-02.bin"));
+
     OpResult res;
 
     // ---- the descriptor: identity, the files Alex put on the card (S2 names), the sizes, the required flags, the settings

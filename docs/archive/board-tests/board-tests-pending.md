@@ -9,7 +9,7 @@ JTAG und REST sind exklusiv: Lorenz, t16_session, t20_apply, freeze_raster, Regr
 ## Board session 2026-11-01 13:00: T164 host package (regression first, then the list)
 
 Alex: "test regressively and by the list". Bundle: CI run 1128, branch `t164`, commit 774497b1, package `trx64u-multicore` version `t164-774497b1`
-(coordinator checks the content). Spec: [T164](specs/T164-host-package-2.md) §2 (S1-S19) and §5. Order: part 0, then R, then N. Samsung = monitor,
+(coordinator checks the content). Spec: [T164](../../specs/done/T164-host-package-2.md) §2 (S1-S19) and §5. Order: part 0, then R, then N. Samsung = monitor,
 Sony = television; a row says which. Anything that fails: write down the core, the mode and what the screen shows.
 
 ### Part 0. Install
@@ -124,7 +124,7 @@ of main-76817bbe to 0x220000 (flash writes are released) and puts the `.cor` fil
 
 ## T152 board session (2026-11-01, Alex: "we measure tomorrow"): MultiCore update, flash protection, ESP32 inspect
 
-Spec: [T152](specs/T152-update-and-flash-protection.md). Everything below is built and benched without the board (`tests/hostapp/run_txu.sh`, `run_flashlock.sh`,
+Spec: [T152](../../specs/done/T152-update-and-flash-protection.md). Everything below is built and benched without the board (`tests/hostapp/run_txu.sh`, `run_flashlock.sh`,
 `run_espinspect.sh`, the render bench); the steps are what only the board can prove. One session, in this order (S6 and S1 first: they need no lock). Nothing
 here is run before the board has the host app of the run that carries T152; "the card" is the SD card with `/cores` and the `.txu` files.
 

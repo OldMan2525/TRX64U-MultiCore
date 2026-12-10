@@ -315,7 +315,7 @@ static const ArgSpec rom_arg[] = { ARG_BLOB("data") };
 static const RomSpec roms[14] = {
     { "BASIC", { "basic-4.901465-23-20-21.bin", "basic-2.901465-01-02.bin", "basic-1.901439-09-05-02-06.bin", "basic4.bin", "basic2.bin", "basic.bin", "basic", 0 },
       { 8192, 12288, 0 }, true, 0, "pet.put_basic" },
-    { "Editor", { "edit-4-40-n-60Hz.901499-01.bin", "edit-4-40-n-50Hz.901498-01.bin", "edit-4-40-b-60Hz.ts.bin", "edit-4-80-b-60Hz.901474-03.bin",
+    { "Editor", { "edit-4-40-n-60Hz.901499-01.bin", "edit-4-40-n-50Hz.901498-01.bin", "edit-4-40-b-60Hz.ts.bin", "edit-4-80-b-60Hz.901474-03.bin", "edit-4-80-b-50Hz.901474-04.bin",
                   "edit-2-n.901447-24.bin", "edit-2-b.901474-01.bin", "edit-1-n.901439-03.bin", "edit.bin", 0 },
       { 2048, 0 }, true, 0, "pet.put_editor" },
     { "KERNAL", { "kernal-4.901465-22.bin", "kernal-2.901465-03.bin", "kernal-1.901439-04-07.bin", "kernal.bin", "kernal", 0 },

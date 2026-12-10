@@ -484,14 +484,14 @@ module layer2_c128 #(
 
     // ---- the serial bus: the C64, the drive, the board port ----------------------------------------------------------------
     wire c64_atn_i, c64_clk_i, c64_data_i, c64_srq_o, c64_srq_i, fs_dir_w;
-    wire drv_atn_i, drv_clk_i, drv_data_i;
-    wire drva_clk_o, drva_data_o;
+    wire drv_atn_i, drv_clk_i, drv_data_i, drv_srq_i;
+    wire drva_clk_o, drva_data_o, drva_srq_o;
     wire [3:0] iec_tap_bus, iec_tap_port;
     iec_bus_c128 iec (
         .clk(sys_clk), .c64_atn_o(c64_atn_o), .c64_clk_o(c64_clk_o), .c64_data_o(c64_data_o), .c64_srq_o(c64_srq_o),
         .c64_atn_i(c64_atn_i), .c64_clk_i(c64_clk_i), .c64_data_i(c64_data_i), .c64_srq_i(c64_srq_i),
-        .cpu_clk(cpu_clk), .drv_clk_o(drva_clk_o), .drv_data_o(drva_data_o),
-        .drv_atn_i(drv_atn_i), .drv_clk_i(drv_clk_i), .drv_data_i(drv_data_i),
+        .cpu_clk(cpu_clk), .drv_clk_o(drva_clk_o), .drv_data_o(drva_data_o), .drv_srq_o(drva_srq_o),
+        .drv_atn_i(drv_atn_i), .drv_clk_i(drv_clk_i), .drv_data_i(drv_data_i), .drv_srq_i(drv_srq_i),
         .port_off(iec_port_off),
         .port_atn_i(IEC_ATN_I), .port_clk_i(IEC_CLOCK_I), .port_data_i(IEC_DATA_I), .port_srq_i(IEC_SRQ_I),
         .port_atn_o(IEC_ATN_O), .port_clk_o(IEC_CLOCK_O), .port_data_o(IEC_DATA_O), .port_srq_o(IEC_SRQ_O),
@@ -504,12 +504,12 @@ module layer2_c128 #(
         .clk(cpu_clk), .we(cw_we && pg_f), .re(cw_re && pg_f), .addr(cw_addr), .wdata(cw_wdata), .rdata(it_rdata), .ack(it_ack)
     );
 
-    // ---- the drive (Gideon's mm_drive: a 1541 or a 1581 as the app selects) at 0x10020000 -----------------------------------
+    // ---- the drive (Gideon's mm_drive: a 1541, a 1571 or a 1581 as the app selects, T170 D8) at 0x10020000 -----------------------------------
     // One drive (Alex, 2026-10-17, translated: "Let drive B go .. 1541 and 1581 work, just as one drive each"): no drive B,
     // no CAPAB_DRIVE_1541_2, so the app creates no second drive; the drive talks to the drv_* port directly, as in trx64.
     wire  [2:0] drva_leds_n;
     wire        drv_halt = drv_halt_s[1];
-    c64u_drive_l2 #(
+    c128_drive_l2 #(
         .g_cpu_tag(8'h01), .g_floppy_tag(8'h02), .g_disk_tag(8'h03), .g_audio_tag(8'h04),
         .g_audio_base(28'h0EC0000), .g_ram_base(28'h0EE0000)
     ) drva (
@@ -522,8 +522,8 @@ module layer2_c128 #(
         .snoop_be(snp_be), .snoop_wdata(snp_wdata), .snoop_rdata(snp_rdata), .snoop_rack(snp_rack),
         .snoop_rack_tag(snp_rack_tag), .snoop_dack_tag(snp_dack_tag),
         .drive_stop(drv_c64_stop), .halt(drv_halt), .c64_reset_n(drv_c64_rst_n), .iec_reset_n(iec_rst_n_cpu),
-        .iec_atn_i(drv_atn_i), .iec_clk_i(drv_clk_i), .iec_data_i(drv_data_i),
-        .iec_clk_o(drva_clk_o), .iec_data_o(drva_data_o), .leds_n(drva_leds_n)
+        .iec_atn_i(drv_atn_i), .iec_clk_i(drv_clk_i), .iec_data_i(drv_data_i), .iec_srq_i(drv_srq_i),
+        .iec_clk_o(drva_clk_o), .iec_data_o(drva_data_o), .iec_srq_o(drva_srq_o), .leds_n(drva_leds_n)
     );
     drive_leds_map drv_led_map (.drv_leds_n(drva_leds_n), .drive_leds_n(drive_leds_n));
     // the GCR codec the app's disk image code uses (0x10060500)

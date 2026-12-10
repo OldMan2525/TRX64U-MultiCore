@@ -15,6 +15,7 @@ module vdc_top #(
 	input          debug,     // 1=enable debug video output
 
 	input          clk,
+	input    [1:0] vmode,     // T257 D12: System Mode (0 PAL, 1 NTSC, 2 PAL-60, 3 NTSC-50), selects the 16 MHz divider of the dot enable
 	input          enableBus,
 	input          reset,
 	input          ctl_reset,
@@ -34,7 +35,11 @@ module vdc_top #(
 	output reg     active_h,
 	output reg     active_v,
 	output   [3:0] rgbi,
-	output   [1:0] ilace,       // T113 D11: {R8[1:0] == 3, field being drawn}
+	output   [1:0] ilace,       // T113 D11: {R8[1:0] == 3, field being drawn}; T257 fault 10: the field as the sync sees it (1 = vsync half a line after hsync)
+	output         sync_h,      // T257 fault 9: hsync / vsync as they are in the chip (high = sync), whatever R24 says about the polarity of the outputs
+	output         sync_v,
+	output   [3:0] hmode,       // T257 fault 5: R25[7:4] (text/bitmap, attributes, semigraphics, double width) as written, read by c128_x.v to tell a mode change from a scroll value
+	output   [4:0] hps,         // T257 fault 5: the start offset ps of the line being drawn (R25[3:0] of the line, double-width rule); a line's first dot is (geometry) + ps
 
 	// T257: read-back without side effects (the MEGA65 core's vdc_top.sv dbg_addr / dbg_ram / dbg_reg, Stefan Eilers and Jeff Flitton, GPL v3)
 	input          dbg_clk,     // the read-back's clock: ungated, of the same MMCM output as clk, so the read-back works while clk is stopped (§5 fault 3)
@@ -43,7 +48,7 @@ module vdc_top #(
 	output reg [7:0] dbg_reg    // the register selected by dbg_addr[5:0], one dbg_clk after dbg_addr is stable
 );
 
-reg enable;
+reg enable = 1'b0;
 // These enables describe the registered RGBI pixel, including double width
 // modes. Export display bounds instead of guessing them from sync timings.
 always @(posedge clk) begin
@@ -56,11 +61,35 @@ always @(posedge clk) begin
 		active_v <= vVisible;
 	end
 end
+// T257 D12: the dot enable is 16.000 MHz, the chip's dot clock, by an exact rational accumulator on the machine clock: a dot every f_sys / 16 MHz clocks, i.e.
+// every 1 or 2 clocks at PAL (31.5278 MHz: 1.9705), 2 or 3 at NTSC (2.0454). Per System Mode, N / D = 16 MHz / f_sys with f_sys = 50 MHz x M / (3 x O0) from
+// host/mode_ctl.v (PAL M 56.75 D 3 O 30, NTSC 47.125 / 3 / 24, PAL-60 43.25 / 3 / 22, NTSC-50 35.375 / 2 / 28), reduced:
+//   0 PAL 576 / 1135   1 NTSC 4608 / 9425   2 PAL-60 2112 / 4325   3 NTSC-50 3584 / 7075
+// (before: every second clock, 15.764 MHz at PAL). Double width keeps half the dot rate (every second dot of the accumulator). A change of System Mode restarts the
+// accumulator; vmode is the machine's registered System Mode, which changes on the first ce clock after the clock gate reopens on the new clock, in step
+// with the VIC's restart (c64_core_c128.v `vm`).
+reg [1:0]  vm_q = 2'd0;
+reg [13:0] facc = 14'd0;
+reg        ftog = 1'b0;
+reg [13:0] fn, fd;
+always @* case (vmode)
+	2'd1:    begin fn = 14'd4608; fd = 14'd9425; end
+	2'd2:    begin fn = 14'd2112; fd = 14'd4325; end
+	2'd3:    begin fn = 14'd3584; fd = 14'd7075; end
+	default: begin fn = 14'd576;  fd = 14'd1135; end
+endcase
+wire [14:0] fsum  = {1'b0, facc} + {1'b0, fn};
+wire        ffire = fsum >= {1'b0, fd};
 always @(posedge clk) begin
-	reg [1:0] clkdiv = 0;
-
-	clkdiv <= clkdiv + 1'd1;
-	enable <= ~(reg_dbl & clkdiv[1]) & clkdiv[0];
+	vm_q <= vmode;
+	if (vm_q != vmode) begin
+		facc <= 14'd0; ftog <= 1'b0; enable <= 1'b0;
+	end
+	else begin
+		facc   <= ffire ? 14'(fsum - {1'b0, fd}) : 14'(fsum);
+		if (ffire) ftog <= ~ftog;
+		enable <= ffire & (~reg_dbl | ftog);
+	end
 end
 
 // Register file
@@ -139,9 +168,19 @@ wire	      hsync_pos;
 wire        busy;
 wire  		hVisible, vVisible, hdispen;
 wire        vfield;
-// the row parity of the field in a woven picture: 0 = the field whose character lines are 0, 2, 4 ... (the first field of the picture), 1 = lines 1, 3, 5 ...
-// (measured with the bench of c128_pixw: while `cfield` is 1 the VDC draws the even lines)
-assign ilace = {&reg_im, ~vfield};
+// the row parity of the field in a woven picture, as a monitor sees it (T257 fault 10): 0 = this field's vsync began on an hsync edge, 1 = it began half a
+// line after one (the lower field of the interlace). The VDC puts the even character lines in the field whose vsync is on an hsync edge or in the other one,
+// depending on the half-line parity of the frame (vdc_signals_v.sv `cfield`: R4 $33 / R5 7 draws them in cfield 1, Rogue's R4 $20 / R5 0 in cfield 0), so the
+// counter field `vfield` says nothing about the rows of the woven picture; the sync does, as it does on the monitor and in VICE.
+reg   vs_d = 1'b0, hs_d = 1'b0, vmid = 1'b0;
+always @(posedge clk) begin
+	vs_d <= vsync_pos; hs_d <= hsync_pos;
+	if (vsync_pos && !vs_d) vmid <= !(hsync_pos && !hs_d);
+end
+assign ilace = {&reg_im, vmid};
+// T257 fault 9: the syncs without the polarity bits, for the frame writer's window (c128_x.v)
+assign sync_h = hsync_pos;
+assign sync_v = vsync_pos;
 
 assign      vsync = vsync_pos ^ (~version & reg_vspol);
 assign      hsync = hsync_pos ^ (~version & reg_hspol);
@@ -208,8 +247,11 @@ vdc_signals signals (
 	.blink(blink),
 
 	.vsync(vsync_pos),
-	.hsync(hsync_pos)
+	.hsync(hsync_pos),
+	.hps(hps)
 );
+
+assign hmode = {reg_text, reg_atr, reg_semi, reg_dbl};
 
 vdc_ramiface #(
 	.RAM_ADDR_BITS(RAM_ADDR_BITS),

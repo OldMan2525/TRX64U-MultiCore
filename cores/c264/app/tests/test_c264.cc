@@ -109,8 +109,20 @@ struct Rig {
 
 static uint32_t reg32(C264Io &io, uint32_t r) { return io.regs[r] | (io.regs[r + 1] << 8) | (io.regs[r + 2] << 16) | ((uint32_t)io.regs[r + 3] << 24); }
 
+// T289: VICE's file name of a ROM is in the row of its role
+static bool vice_name(const CoreDesc &d, const char *role, const char *name)
+{
+    for (int i = 0; i < d.nroms; i++)
+        if (!strcmp(d.roms[i].role, role))
+            for (int k = 0; k < ROM_NAMES_MAX && d.roms[i].names[k]; k++)
+                if (!strcmp(d.roms[i].names[k], name)) return true;
+    return false;
+}
+
 int main()
 {
+    CHECK(vice_name(c264_desc, "1541 drive", "dos1541ii-251968-03.bin"));
+
     OpResult res;
     char msg[300];
 

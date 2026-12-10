@@ -10,6 +10,7 @@
 ../cores/zxnext/trx/zxn_clk.v
 ../cores/zxnext/trx/zxn_core.v
 ../cores/zxnext/trx/zxn_i2c.v
+../cores/zxnext/trx/zxn_keyhold.v
 ../cores/zxnext/trx/zxn_keys.v
 ../cores/zxnext/trx/zxn_mem.v
 ../cores/zxnext/trx/zxn_pixw.v

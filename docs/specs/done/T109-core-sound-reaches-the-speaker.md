@@ -142,7 +142,7 @@ the next piece of work, not a precaution.
 Two things measured on the way that belong elsewhere:
 
 - `ok   F5 pulls CONSOL OPTION low` - the console keys are already reachable from the keyboard the
-  application drives, so switching BASIC off ([T108](../T108-atari800-media.md) P4) needs no gateware
+  application drives, so switching BASIC off ([T108](T108-atari800-media.md) P4) needs no gateware
   change: the application holds the key across the cold start.
 - The bench costs 21 min 41 s of CPU and more than 1,800 s of wall clock, so it is a tier 2 entry with
   an hour, not a tier 1 one with half of it. Run 63's sims stage went red on exactly that.

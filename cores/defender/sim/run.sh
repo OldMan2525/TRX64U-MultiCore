@@ -19,7 +19,7 @@ $G -i $opts --work=work \
 $G -m $opts tb_def_core > ghdl_make.log 2>&1 || { tail -30 ghdl_make.log; exit 1; }
 $G -m $opts tb_def_inputs >> ghdl_make.log 2>&1 || { tail -30 ghdl_make.log; exit 1; }
 $G -r $opts tb_def_core --stop-time=${STOP:-80ms} --ieee-asserts=disable > run.log 2>&1 || true
-grep -E "PASS|FAIL|error|Error|frames in" run.log | sed 's/^.*(report [a-z]*)://'
+grep -E "PASS|FAIL|error|Error|frames in|^ok|T259|ok   " run.log | sed 's/^.*(report [a-z]*)://'
 $G -r $opts tb_def_inputs --stop-time=20ms --ieee-asserts=disable > run_inputs.log 2>&1 || true
 grep -E "PASS|FAIL|error|Error" run_inputs.log | sed 's/^.*(report [a-z]*)://'
 grep -q "PASS sysmode" run.log && grep -q "PASS" run_inputs.log && ! grep -q "FAIL" run.log run_inputs.log

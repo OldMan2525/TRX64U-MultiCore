@@ -29,6 +29,7 @@ struct PictureEnv {
     bool no_edid;             // T235 §5: no EDID or a corrupt one (mask is then EDID_LIST_NONE, which a valid EDID naming exactly the six television rows gives too). Last, as follow
     bool av;                  // T259 P5: the gateware has the A/V port register (video_gateware_av(), 0x4F0A): every core gets the item Analog. Last, as follow
     bool av_col;              // T259 D32: the gateware also has the A/V colour system setting (video_gateware_av_colour(), 0x4F0A b6:5): the item A/V colour follows Analog. Last, as follow
+    uint32_t edid_id;         // T288 D5: picture_edid_id of the EDID bytes read, 0: none. Last, as follow: the initialisers of the tests leave it 0
 };
 
 // out = *d with the Picture item after d's own settings; for every frame-buffer core on a host whose gateware scales (env->gateware), Scale and
@@ -95,6 +96,13 @@ int picture_service(CoreCtx *c);
 bool picture_confirm_pending();
 int picture_confirm_left_s();   // whole seconds left
 void picture_confirm_key();     // any key keeps the mode
+// T288 D5: the fingerprint of an EDID's bytes. picture_auto(true) brackets the application of the stored settings at a start (boot_apply_settings): a Picture change in there asks only when the
+// EDID names no row of the family that runs and this screen did not keep it before (picture_screen_confirmed: the core's settings hold it). A person's change always asks.
+uint32_t picture_edid_id(const uint8_t *edid, int len);
+void picture_auto(bool on);
+bool picture_screen_confirmed(Settings *st, int hz);
+int picture_confirm_hint_hz(void);                                  // T288 D2: 50 or 60 when the question up asks about a family the screen's EDID does not report, else 0
+bool picture_confirm_keeps_family(void);                            // T288 D6: true on the VIC path: the timeout brings back the resolution, not the rate
 void picture_confirm_names(char *now, int nn, char *prev, int pn);   // T187 D5: "1280 x 720, 50.0 Hz" (the mode that came up) and the mode that comes back
 const char *picture_take_result(void);   // T187 D4: the chip text once the question ended (kept / back to ...), null when there is none; read once
 void picture_confirm_revert();  // the previous mode comes back now (the answer "no" of the service)

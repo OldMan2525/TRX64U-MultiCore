@@ -1,6 +1,6 @@
 // T175 / T260: the generic timed probe engine (v2) of the diag core. It runs a step list the application loads (what the steps mean is a TOML test, never this file) and drives /
 // observes any pin of the bank (pins.toml, 121 pins) on the host's cpu_clk. Written for this project (TREX). Nothing is evaluated here: the application reads raw words and judges them.
-// The register map and the step encoding are in docs/specs/T260-diag-all-pins-tests-loaded.md section 5 ("Register map v2"); this file is what that table says.
+// The register map and the step encoding are in docs/specs/done/T260-diag-all-pins-tests-loaded.md section 5 ("Register map v2"); this file is what that table says.
 //
 // Step word: [31:28] op. One clock per fetch, one per execution: an op costs 2 clocks plus its own time, a second word 1 clock more.
 //   0 END          stop, release every output, done

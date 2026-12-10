@@ -13,12 +13,13 @@ Commodore 128 F5/settings 6 set:ROM set
 Commodore 128 F5/settings 7 set:JiffyDOS C128 ROM
 Commodore 128 F5/settings 8 set:JiffyDOS C64 ROM
 Commodore 128 F5/settings 9 set:JiffyDOS 1541 ROM
-Commodore 128 F5/settings 10 set:JiffyDOS 1581 ROM
-Commodore 128 F5/settings 11 set:Drive
-Commodore 128 F5/settings 12 set:Drive Bus ID
-Commodore 128 F5/settings 13 set:Extra RAM
-Commodore 128 F5/settings 14 set:Disk swap delay
-Commodore 128 F5/settings 15 set:LED Load Indicator
+Commodore 128 F5/settings 10 set:JiffyDOS 1571 ROM
+Commodore 128 F5/settings 11 set:JiffyDOS 1581 ROM
+Commodore 128 F5/settings 12 set:Drive
+Commodore 128 F5/settings 13 set:Drive Bus ID
+Commodore 128 F5/settings 14 set:Extra RAM
+Commodore 128 F5/settings 15 set:Disk swap delay
+Commodore 128 F5/settings 16 set:LED Load Indicator
 Commodore 128 F5/input 0 set:Joystick ports
 Commodore 128 F5/input 1 set:USB Mouse
 Commodore 128 F5/input 2 set:Mouse Sensitivity

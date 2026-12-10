@@ -31,5 +31,5 @@ Alex, 2026-11-18 (translated): "And then we change ADR-015, please: it becomes a
 
 ## Links
 
-- [T221](../specs/T221-semver-everywhere.md)
+- [T221](../specs/done/T221-semver-everywhere.md)
 - [ADR-0015](0015-no-100t-no-public-release.md)

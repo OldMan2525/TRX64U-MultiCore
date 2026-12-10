@@ -27,6 +27,7 @@ struct PictureModes {
     bool fallback;            // a listed row is of the other 50/60 Hz family than the machine's (the screen names none in the machine's)
     bool sys60;               // the machine's family is 60 Hz (for the wording of the fallback line)
     bool no_edid;             // the screen named nothing: the television rows are listed
+    bool vic;                 // T288: the VIC path - the gateware runs the machine's family on every row (mode_req.v), so each row shows that family's rate and `native`, and no row is a fallback
     PictureModeRow row[PIC_DEFAULT_ROWS + PIC_ROWS_MAX];
 };
 
@@ -45,6 +46,11 @@ void picmodes_tag_text(const PictureModes *pm, int i, char *out, int n);
 void picmodes_info(const PictureModes *pm, char *out, int n);
 // The confirm question's body: the mode that came up, the seconds, the mode that comes back, the keys.
 void picmodes_confirm(int left_s, const char *now, const char *prev, char *out, int n);
+// T288 D2: the same with the hint line under the mode that came up; `hint_hz` 50 or 60 names the family the screen's EDID does not report, 0: no hint (the text of picmodes_confirm).
+// `keeps_family` (T288 D6): the VIC path, where the timeout brings back the previous resolution but not its rate: the text says so.
+void picmodes_confirm_hint(int left_s, const char *now, const char *prev, int hint_hz, char *out, int n, bool keeps_family = false);
+// The hint line alone ("Your screen does not list 50 Hz - it may still work. Do you see the picture?", T288 D6), empty for hint_hz 0.
+void picmodes_hint_text(int hint_hz, char *out, int n);
 // The keys line of the question (the key bar under the question shows the same, not the page's keys).
 const char *picmodes_confirm_keys(void);
 // The chip text after the question ended: kept, or the mode that came back.

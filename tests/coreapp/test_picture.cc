@@ -16,6 +16,7 @@
 #include "picture.h"
 #include "picmodes.h"
 #include "videomode.h"
+#include "edid.h"
 
 // videomode.cc is built without the board (VIDEOMODE_NO_BOARD); this bench brings the one function it needs.
 static std::vector<std::pair<int, int>> g_applied;
@@ -445,8 +446,288 @@ static void av_colour()
     CHECK(why && strstr(why, "avcolour.apply"));
 }
 
+// T288: discussion #248's screen (Dynex DX-L40-10A): its EDID names 60 Hz rows only (1080p60, 1080i60, 720p60, 480p60), no 50 Hz one
+static const uint8_t k_dynex[256] = {
+    0x00,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x00,0x20,0xA3,0x29,0x00,0x01,0x00,0x00,0x00, 0x23,0x12,0x01,0x03,0x80,0x73,0x41,0x78,0x0A,0xF3,0x30,0xA7,0x54,0x42,0xAA,0x26,
+    0x0F,0x50,0x54,0x25,0xC8,0x00,0x31,0x59,0x45,0x59,0x61,0x4F,0x01,0x01,0x01,0x01, 0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x1D,0x00,0x72,0x51,0xD0,0x1E,0x20,0x6E,0x28,
+    0x55,0x00,0xC4,0x8E,0x21,0x00,0x00,0x1E,0x01,0x1D,0x80,0x18,0x71,0x1C,0x16,0x20, 0x58,0x2C,0x25,0x00,0xC4,0x8E,0x21,0x00,0x00,0x9E,0x00,0x00,0x00,0xFC,0x00,0x48,
+    0x44,0x4D,0x49,0x0A,0x20,0x20,0x20,0x20,0x20,0x20,0x20,0x20,0x00,0x00,0x00,0xFD, 0x00,0x32,0x55,0x1F,0x45,0x0F,0x00,0x0A,0x20,0x20,0x20,0x20,0x20,0x20,0x01,0xF0,
+    0x02,0x03,0x1E,0x72,0x26,0x09,0x07,0x07,0x11,0x07,0x07,0x48,0x90,0x05,0x04,0x03, 0x06,0x07,0x01,0x02,0x83,0x01,0x00,0x00,0x65,0x03,0x0C,0x00,0x10,0x00,0x8C,0x0A,
+    0xD0,0x8A,0x20,0xE0,0x2D,0x10,0x10,0x3E,0x96,0x00,0x20,0xC2,0x31,0x00,0x00,0x18, 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0xD7,
+};
+
+// the environment the board builds from an EDID on the VIC path (picture_env_read): the same fields, from the bytes
+static PictureEnv vic_env_from(const uint8_t *edid, int len, int sys)
+{
+    PictureEnv env;
+    memset(&env, 0, sizeof(env));
+    env.mask = video_modes_offered(edid, len);
+    EdidInfo info;
+    bool ok = len > 0 && edid_parse(edid, len, &info);
+    env.no_edid = !ok;
+    env.edid_id = len > 0 ? picture_edid_id(edid, len) : 0;
+    env.native = ok ? (uint16_t)(info.native & env.mask) : 0;
+    env.gateware = true;
+    env.vic_scale = true;
+    env.sys = sys;
+    return env;
+}
+
+static CoreDesc vic_core()
+{
+    CoreDesc d = testcore::desc;
+    d.video.w = 0;                                             // a core with no frame buffer: its picture is the VIC through the gateware (T222)
+    return d;
+}
+
+// a 50 Hz-only screen: 576p50, 720p50, 1080p50 (rows 0, 1, 2), native 720p50
+static PictureEnv vic_env_50only(int sys)
+{
+    PictureEnv env;
+    memset(&env, 0, sizeof(env));
+    env.edid_id = 0x5050u;                                      // a valid EDID was read (its fingerprint is not 0)
+    env.mask = (uint16_t)((1u << 0) | (1u << 1) | (1u << 2));
+    env.native = (uint16_t)(1u << 1);
+    env.gateware = true; env.vic_scale = true; env.sys = sys;
+    return env;
+}
+
+// T288 S1, S2: System Mode PAL on the VIC path, a 60 Hz-only EDID: every row shows its 50 Hz rate (the defaults too), none shows 59.8; native follows the row that runs
+static void vic_page_50_on_60only()
+{
+    PictureEnv env = vic_env_from(k_dynex, sizeof(k_dynex), VID_SYS_PAL50);
+    CHECK(env.mask & (1u << 8));                                // the screen names 1080p60 ...
+    CHECK(!(env.mask & 0x0007u));                               // ... and no 50 Hz row
+    CHECK(!env.no_edid);
+    CHECK(env.native & (1u << 8));                              // 1080p60 is its native mode
+    CoreDesc d = vic_core();
+    Rig r(&d, 0, "/usb0/cores/x.cfg", &env);
+    CHECK(!r.why);
+    video_current = video_pack(VID_SYS_PAL50, VID_HDMI_1080P);
+    PictureModes pm;
+    picture_modes(&r.c, &pm);
+    CHECK(pm.vic);
+    CHECK(pm.n > PIC_DEFAULT_ROWS);
+    for (int i = 0; i < pm.n; i++) {
+        char t[24];
+        picmodes_refresh_text(&pm, i, t, sizeof(t));
+        printf("  row %d %-34s %s %s\n", i, pm.row[i].name, t, pm.row[i].native ? "native" : "");
+        if (i == 0) continue;                                   // Default from Host names no mode of its own
+        CHECK(pm.row[i].refresh_dhz >= 490 && pm.row[i].refresh_dhz <= 510);    // S1: ~50 Hz, never 59.8
+        CHECK(!pm.row[i].native);                               // S2: the 1080p60 row is the native one; the row that runs (1080p50) is not
+    }
+    CHECK(!pm.fallback);                                        // no 60 Hz fallback happens on the VIC path
+    char b[200];
+    picmodes_info(&pm, b, sizeof(b));
+    CHECK(!strstr(b, "names no 50 Hz"));
+    // S2 positive: a screen that flags a 50 Hz row native has that row native, and only that row
+    PictureEnv e2 = vic_env_50only(VID_SYS_PAL50);
+    Rig r2(&d, 0, "/usb0/cores/y.cfg", &e2);
+    video_current = video_pack(VID_SYS_PAL50, VID_HDMI_1080P);
+    PictureModes p2;
+    picture_modes(&r2.c, &p2);
+    for (int i = PIC_DEFAULT_ROWS; i < p2.n; i++) {
+        CHECK_EQ(p2.row[i].native, !strcmp(p2.row[i].name, "1280 x 720"));
+        CHECK(p2.row[i].refresh_dhz >= 490 && p2.row[i].refresh_dhz <= 510);
+    }
+    // the NTSC side of the System Mode: 60 Hz rows, 1080p60 flagged native
+    PictureEnv e3 = vic_env_from(k_dynex, sizeof(k_dynex), VID_SYS_NTSC60);
+    Rig r3(&d, 0, "/usb0/cores/z.cfg", &e3);
+    video_current = video_pack(VID_SYS_NTSC60, VID_HDMI_1080P);
+    PictureModes p3;
+    picture_modes(&r3.c, &p3);
+    for (int i = PIC_DEFAULT_ROWS; i < p3.n; i++) {
+        CHECK(p3.row[i].refresh_dhz >= 590 && p3.row[i].refresh_dhz <= 600);
+        CHECK_EQ(p3.row[i].native, !strcmp(p3.row[i].name, "1920 x 1080"));
+    }
+}
+
+// T288 S3: a core off the VIC path takes the 60 Hz row on a 60 Hz-only screen: the page is as before (59.8, native, the fallback line)
+static void off_vic_page_unchanged()
+{
+    PictureEnv env = vic_env_from(k_dynex, sizeof(k_dynex), VID_SYS_PAL50);
+    env.vic_scale = false;
+    Rig r(&testcore::desc, 0, "/usb0/cores/x.cfg", &env);
+    CHECK(!r.why);
+    video_current = video_pack(VID_SYS_PAL50, VID_HDMI_1080P);
+    PictureModes pm;
+    picture_modes(&r.c, &pm);
+    CHECK(!pm.vic);
+    CHECK(pm.fallback);
+    int n60 = 0;
+    for (int i = PIC_DEFAULT_ROWS; i < pm.n; i++) {
+        CHECK(pm.row[i].refresh_dhz >= 590 && pm.row[i].refresh_dhz <= 600);
+        n60++;
+        CHECK_EQ(pm.row[i].native, !strcmp(pm.row[i].name, "1920 x 1080"));
+    }
+    CHECK(n60 > 0);
+    char b[200];
+    picmodes_info(&pm, b, sizeof(b));
+    CHECK(strstr(b, "This screen names no 50 Hz modes; 60 Hz modes are listed."));
+}
+
+// T288 S4, S5: the question asked about a mode of a family the EDID does not name carries the hint; with a row of the family, or no EDID, it is the old text
+static void question_hint()
+{
+    char b[300];
+    picmodes_confirm_hint(8, "1280 x 720, 50.0 Hz", "1920 x 1080, 50.0 Hz", 50, b, sizeof(b));
+    CHECK_STR(b, "1280 x 720, 50.0 Hz\nYour screen does not list 50 Hz - it may still work. Do you see the picture?\nIn 8 s 1920 x 1080, 50.0 Hz comes back.\n\nRETURN keeps it      LEFT or ESC goes back now");
+    picmodes_confirm_hint(8, "1280 x 720, 50.1 Hz", "1920 x 1080, 59.8 Hz", 50, b, sizeof(b), true);       // T288 D6: the VIC path keeps the family
+    CHECK_STR(b, "1280 x 720, 50.1 Hz\nYour screen does not list 50 Hz - it may still work. Do you see the picture?\nIn 8 s the previous resolution comes back.\n\nRETURN keeps it      LEFT or ESC goes back now");
+    picmodes_confirm_hint(8, "1280 x 720, 50.1 Hz", "1920 x 1080, 59.8 Hz", 0, b, sizeof(b), true);        // T288 D6: the VIC path without a hint
+    CHECK_STR(b, "1280 x 720, 50.1 Hz\nIn 8 s the previous resolution comes back.\n\nRETURN keeps it      LEFT or ESC goes back now");
+    picmodes_hint_text(60, b, sizeof(b));
+    CHECK_STR(b, "Your screen does not list 60 Hz - it may still work. Do you see the picture?");
+    picmodes_hint_text(0, b, sizeof(b));
+    CHECK_STR(b, "");
+
+    CoreDesc d = vic_core();
+    {   // S4: PAL on the VIC path, the Dynex EDID (no 50 Hz row): the change to 720p asks with the hint
+        PictureEnv env = vic_env_from(k_dynex, sizeof(k_dynex), VID_SYS_PAL50);
+        Rig r(&d, 0, "/usb0/cores/x.cfg", &env);
+        video_current = video_pack(VID_SYS_PAL50, VID_HDMI_1080P);
+        picture_apply(&r.c, 3);                                // 1280 x 720
+        CHECK(picture_confirm_pending());
+        CHECK_EQ(picture_confirm_hint_hz(), 50);
+        char nw[48], pv[48];
+        picture_confirm_names(nw, sizeof(nw), pv, sizeof(pv));
+        picmodes_confirm_hint(8, nw, pv, picture_confirm_hint_hz(), b, sizeof(b));
+        CHECK(strstr(b, "Your screen does not list 50 Hz - it may still work. Do you see the picture?"));
+        CHECK(strstr(b, "1280 x 720, 50."));
+        picture_confirm_key();
+        CHECK(!picture_confirm_pending() && picture_confirm_hint_hz() == 0);
+    }
+    {   // S4: an EDID with a 50 Hz row: the old text
+        PictureEnv env = vic_env_50only(VID_SYS_PAL50);
+        Rig r(&d, 0, "/usb0/cores/y.cfg", &env);
+        video_current = video_pack(VID_SYS_PAL50, VID_HDMI_1080P);
+        picture_apply(&r.c, 3);
+        CHECK(picture_confirm_pending());
+        CHECK_EQ(picture_confirm_hint_hz(), 0);
+        picture_confirm_key();
+    }
+    {   // no EDID at all: the old text
+        PictureEnv env;
+        memset(&env, 0, sizeof(env));
+        env.mask = EDID_LIST_NONE; env.no_edid = true; env.gateware = true; env.vic_scale = true; env.sys = VID_SYS_PAL50;
+        Rig r(&d, 0, "/usb0/cores/n.cfg", &env);
+        video_current = video_pack(VID_SYS_PAL50, VID_HDMI_1080P);
+        picture_apply(&r.c, 3);
+        CHECK(picture_confirm_pending());
+        CHECK_EQ(picture_confirm_hint_hz(), 0);
+        picture_confirm_key();
+    }
+    {   // S5: NTSC on the VIC path, an EDID with 50 Hz rows only: the hint names 60 Hz
+        PictureEnv env = vic_env_50only(VID_SYS_NTSC60);
+        Rig r(&d, 0, "/usb0/cores/m.cfg", &env);
+        video_current = video_pack(VID_SYS_NTSC60, VID_HDMI_1080P);
+        picture_apply(&r.c, 3);
+        CHECK(picture_confirm_pending());
+        CHECK_EQ(picture_confirm_hint_hz(), 60);
+        picture_confirm_key();
+    }
+    {   // S5 control: NTSC, the Dynex EDID names 60 Hz rows: the old text
+        PictureEnv env = vic_env_from(k_dynex, sizeof(k_dynex), VID_SYS_NTSC60);
+        Rig r(&d, 0, "/usb0/cores/q.cfg", &env);
+        video_current = video_pack(VID_SYS_NTSC60, VID_HDMI_1080P);
+        picture_apply(&r.c, 3);
+        CHECK(picture_confirm_pending());
+        CHECK_EQ(picture_confirm_hint_hz(), 0);
+        picture_confirm_key();
+    }
+}
+
+// T288 D5 S8, S9: at a start the stored Picture is applied by boot_apply_settings (the host's 59.8 Hz hand-over, the PAL family now); that asks only when the EDID names no row of the family
+// and the screen did not keep it before. A person's change (picture_apply from the menu, REST, web) asks as Q7 says.
+static void start_and_person()
+{
+    CoreDesc d = vic_core();
+    PictureEnv env = vic_env_from(k_dynex, sizeof(k_dynex), VID_SYS_PAL50);
+    Rig r(&d, 0, "/usb0/cores/s.cfg", &env);
+    int pi = picture_index(&r.ext);
+    r.st->set(pi, 3);                                          // the stored Picture: 1280 x 720
+    video_current = video_pack(VID_SYS_NTSC60, VID_HDMI_1080P); // the host's 59.8 Hz mode handed over
+    boot_apply_settings(&r.c, true);
+    CHECK(picture_confirm_pending());                          // S8: first start on this screen, no 50 Hz row in its EDID, never kept: asks, with the hint
+    CHECK_EQ(picture_confirm_hint_hz(), 50);
+    picture_confirm_key();                                     // a key keeps the picture: the screen is stored
+    CHECK(!picture_confirm_pending());
+    char v[80];
+    CHECK(r.st->extra_get("Seen EDID", v, sizeof(v)));
+    CHECK(picture_screen_confirmed(r.st, 50));
+    CHECK(!picture_screen_confirmed(r.st, 60));
+    // the same core on the same screen, started again: no question
+    video_current = video_pack(VID_SYS_NTSC60, VID_HDMI_1080P);
+    r.st->set(pi, 3);
+    boot_apply_settings(&r.c, true);
+    CHECK(!picture_confirm_pending());
+    int sys = -1, hdmi = -1;
+    CHECK(video_unpack(video_current, &sys, &hdmi) && sys == VID_SYS_PAL50 && hdmi == VID_HDMI_720P);   // the mode was applied all the same
+    // S9: a person's change still asks, with the hint, although this screen kept the family
+    r.st->set(pi, 4);
+    picture_apply(&r.c, 4);                                    // 1920 x 1080
+    CHECK(picture_confirm_pending());
+    CHECK_EQ(picture_confirm_hint_hz(), 50);
+    picture_confirm_key();
+    // the stored screen is the settings' own: another core's settings ask again
+    Rig r2(&d, 0, "/usb0/cores/other.cfg", &env);
+    r2.st->set(picture_index(&r2.ext), 3);
+    video_current = video_pack(VID_SYS_NTSC60, VID_HDMI_1080P);
+    boot_apply_settings(&r2.c, true);
+    CHECK(picture_confirm_pending());
+    picture_confirm_key();
+    {   // a valid EDID that names the family: no question at start
+        PictureEnv e2 = vic_env_50only(VID_SYS_PAL50);
+        Rig r3(&d, 0, "/usb0/cores/n.cfg", &e2);
+        r3.st->set(picture_index(&r3.ext), 3);
+        video_current = video_pack(VID_SYS_NTSC60, VID_HDMI_1080P);
+        boot_apply_settings(&r3.c, true);
+        CHECK(!picture_confirm_pending());
+    }
+    {   // D5: no EDID from the screen: the start asks as before, without the hint, and a key stores nothing
+        PictureEnv e3;
+        memset(&e3, 0, sizeof(e3));
+        e3.mask = EDID_LIST_NONE; e3.no_edid = true; e3.gateware = true; e3.vic_scale = true; e3.sys = VID_SYS_PAL50;
+        Rig r4(&d, 0, "/usb0/cores/z.cfg", &e3);
+        r4.st->set(picture_index(&r4.ext), 3);
+        video_current = video_pack(VID_SYS_NTSC60, VID_HDMI_1080P);
+        boot_apply_settings(&r4.c, true);
+        CHECK(picture_confirm_pending());
+        CHECK_EQ(picture_confirm_hint_hz(), 0);
+        picture_confirm_key();
+        char v4[80];
+        CHECK(!r4.st->extra_get("Seen EDID", v4, sizeof(v4)));
+    }
+}
+
+// T170 F3: picture_set_system with the family the mode in force has already (the hand-over's family stood in the Picture list): the list follows the System Mode, nothing is asked,
+// the stored Picture keeps its value
+static void set_system_same_family()
+{
+    PictureEnv env = { EDID_ROW_MASK, 0, false, VID_SYS_NTSC60, false, false, false, false, false, false };
+    Rig r(&testcore::desc, 0, "/usb0/cores/x.cfg", &env);
+    CHECK(!r.why);
+    int pi = picture_index(&r.ext);
+    CHECK(pi >= 0);
+    r.st->set(pi, 4);
+    video_current = video_pack(VID_SYS_PAL50, VID_HDMI_1080P);
+    PictureModes pm;
+    memset(&pm, 0, sizeof(pm));
+    picture_modes(&r.c, &pm);
+    CHECK(pm.sys60);                                           // the hand-over's family
+    picture_set_system(&r.c, VID_SYS_PAL50);
+    memset(&pm, 0, sizeof(pm));
+    picture_modes(&r.c, &pm);
+    CHECK(!pm.sys60);                                          // the list follows the System Mode although the mode in force was PAL 50 already
+    CHECK(!picture_confirm_pending());
+    CHECK_EQ(r.st->value(pi), 4);
+}
+
 int main()
 {
+    set_system_same_family();
     layout_table();
     fixed_frame();
     extension();
@@ -454,5 +735,9 @@ int main()
     av_colour();
     picmodes_shared();
     edid_six_rows();
+    vic_page_50_on_60only();
+    off_vic_page_unchanged();
+    question_hint();
+    start_and_person();
     DONE("test_picture");
 }

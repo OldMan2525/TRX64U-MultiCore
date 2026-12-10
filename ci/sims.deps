@@ -88,6 +88,7 @@ vc20_pixw: cores/vc20/sim cores/vc20/rtl
 hdmigeom: cores/vc20/sim cores/vc20/rtl cores/vc20/mono/host/vic_scaler.v cores/vc20/mono/host/pal_ram.v
 # T280: the TI-99/4A core: clock enables per System Mode, keys, ROM/GROM load, picture writer, registers, DMA window (iverilog)
 ti99: cores/ti99/sim cores/ti99/rtl
+ti99_core: cores/ti99/sim cores/ti99/rtl
 c264_glue: cores/c264/sim cores/c264/rtl
 c264_pixw: cores/c264/sim cores/c264/rtl
 c264_colors: cores/c264/sim cores/c264/rtl
@@ -120,7 +121,7 @@ amiga_fuzz: cores/amiga/sim cores/amiga/rtl/trx host/sim/mig_ui_model.v
 amiga_wide: cores/amiga/sim cores/amiga/rtl/trx host/sim/mig_ui_model.v
 amiga1200_wide: cores/amiga1200/sim/wide cores/amiga1200/rtl/amiga_mem.v cores/amiga/rtl/trx/trx_afifo.v host/sim/mig_ui_model.v
 amiga_sdc: cores/amiga/sim cores/amiga/rtl/trx cores/amiga/rtl/a500/trx_afifo_rr.v host/sim/mig_ui_model.v cores/amiga/mono/host/ddr2_port.v
-amiga1200_sdc: cores/amiga/sim cores/amiga/rtl/trx cores/amiga1200/rtl/amiga_sdc.v cores/amiga1200/rtl/trx_afifo_rr.v host/sim/mig_ui_model.v cores/amiga1200/mono/host/ddr2_port.v
+amiga1200_sdc: cores/amiga/sim cores/amiga/rtl/trx cores/amiga1200/rtl/amiga_sdc.v cores/amiga1200/rtl/amiga_eport.v cores/amiga1200/rtl/trx_afifo_rr.v host/sim/mig_ui_model.v cores/amiga1200/mono/host/ddr2_port.v
 amiga_input: cores/amiga/sim cores/amiga/rtl/trx
 amiga_dskchg: cores/amiga/sim cores/amiga/rtl/src/minimig-aga cores/amiga/rtl/a500 cores/amiga1200/tools
 amiga1200_dskchg: cores/amiga/sim cores/amiga/rtl/src/minimig-aga cores/amiga1200/rtl cores/amiga1200/tools
@@ -173,6 +174,7 @@ amiga_fbweave: cores/amiga/sim cores/amiga/rtl/trx/amiga_fb.v
 amiga_fbsel: cores/amiga/sim cores/amiga/rtl/trx/amiga_regs.v cores/amiga1200/rtl/amiga_regs.v
 amiga_fbstall: cores/amiga/sim cores/amiga/rtl/trx/amiga_fb.v cores/amiga1200/rtl/amiga_fb.v
 amiga1200_fbweave: cores/amiga1200/sim/fbweave cores/amiga1200/rtl/amiga_fb.v
+amiga_madi: cores/amiga/sim cores/amiga/rtl/trx/amiga_fb.v cores/amiga1200/rtl/amiga_fb.v
 null_regs: cores/null
 c64u_cw: cores/c64u/sim cores/c64u/c64u_io.v cores/c64u/c64u_sys.v cores/c64u/c64u_cw.vh
 c64u_sock: cores/c64u host/i2s_out.v
@@ -250,6 +252,7 @@ zxnext_freeze: @zxnrtl :(glob)cores/zxnext/sim/prog/freeze.*
 zxnext_audio: @zxnrtl :(glob)cores/zxnext/sim/prog/audio.*
 zxnext_boardid: @zxnrtl :(glob)cores/zxnext/sim/prog/boardid.*
 zxnext_pins: cores/zxnext/layer2_zxnext.v cores/zxnext/sim/run_pins.sh tools/check_layer2_pins.py cores/zxnext/mono/host/top.v
+zxnext_keyhold: cores/zxnext/trx/zxn_keyhold.v cores/zxnext/sim/tb_keyhold.v cores/zxnext/sim/run_keyhold.sh
 
 # T142: the SNES benches build snes_core under Verilator from cores/snes/gen (SNES_MiSTer's VHDL as Verilog, made by tools/snes_gen.py from rtl/), trx/ (our parts), with
 # tb_snes.v, the DDR2 model and the reference memory of cores/snes/sim; every bench assembles the programs its modes name with tools/snes_asm.py.
@@ -273,6 +276,10 @@ c128_scan: cores/c128 :(exclude)cores/c128/mono/reports tools/check_c128_tree.py
 c128_vdc: cores/c128 :(exclude)cores/c128/mono
 c128_pixw: cores/c128 :(exclude)cores/c128/mono
 c128_vdcil: cores/c128 :(exclude)cores/c128/mono
+c128_iltext: cores/c128 :(exclude)cores/c128/mono
+c128_vdcpos: cores/c128 :(exclude)cores/c128/mono
+c128_vdc16: cores/c128 :(exclude)cores/c128/mono
+c128_techtech: cores/c128 :(exclude)cores/c128/mono
 c128_vkpeek: cores/c128 :(exclude)cores/c128/mono
 c128_romc: cores/c128 :(exclude)cores/c128/mono cores/nes/sim/ddr2c_model.v
 c128_ramd: cores/c128 :(exclude)cores/c128/mono cores/nes/sim/ddr2c_model.v
@@ -346,6 +353,7 @@ c128_vicshow: cores/c128/mono/host/pix_layer.v cores/c128/mono/host/pal_ram.v co
 c128_act: cores/c128/c128_act.v cores/c128/sim/run_act.sh cores/c128/sim/tb_act.v
 c128_iec: cores/c128/c128_iecfs.v cores/c128/iec_bus_c128.v cores/c128/c128_iectrace.v cores/c128/sim/run_iec.sh cores/c128/sim/tb_iec.v
 c128_iec_cia: cores/c128/c128_iecfs.v cores/c128/sim/run_iec_cia.sh cores/c128/sim/tb_iec_cia.sv vendor/icepi/c64_redip_cia vendor/icepi/c64_redip_cia.v
+c128_drive1571: cores/c128/drive cores/c128/sim/run_drive1571.sh cores/c128/sim/tb_drive1571.vhd cores/c128/sim/mk_rom1571.py cores/c64u/gideon
 c128_vicpic_tear: cores/c128/mono/host/pix_layer.v cores/c128/mono/host/pal_ram.v cores/c128/mono/host/ddr2_port.v host/sim/pixlayer/tgl_client.v host/sim/mig_ui_model.v cores/common/trx_io.v cores/c128/sim/run_vicpic_tear.sh cores/c128/sim/job_tear.sh cores/c128/sim/tb_vicpic_tear.v
 # T222
 c64scpu_hdmi_timing: cores/c64scpu/sim/hdmi/run_one.sh cores/c64scpu/sim/hdmi/tb_hdmi_timing.v cores/c64scpu/mono/host/hdmi_timing.v cores/c64scpu/mono/host/scpu_hdmi_modes.vh

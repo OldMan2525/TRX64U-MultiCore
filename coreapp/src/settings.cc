@@ -117,6 +117,12 @@ void Settings::find_stats_reset()
     s_find_calls = s_find_compares = s_find_linear = 0;
 }
 
+// The keys of the core's own that are not choices: the pad maps ("Pad ...") and, T288 D5, the screens that kept a picture rate ("Seen EDID").
+bool Settings::extra_key(const char *key)
+{
+    return !strncasecmp(key, "Pad ", 4) || !strcasecmp(key, "Seen EDID");
+}
+
 void Settings::on_item(void *user, const char *store, const char *key, const char *value)
 {
     Settings *s = (Settings *)user;
@@ -125,7 +131,7 @@ void Settings::on_item(void *user, const char *store, const char *key, const cha
     }
     int i = s->find(key);
     if (i < 0) {
-        if (!strncasecmp(key, "Pad ", 4)) {
+        if (extra_key(key)) {
             s->extra_set_mem(key, value);
         } else if (!strncasecmp(key, "Mount ", 6)) {
             s->mount_set_mem(key, value);
@@ -433,7 +439,7 @@ bool Settings::extra_set_mem(const char *key, const char *val)
 
 bool Settings::extra_set(const char *key, const char *val)
 {
-    if (strncasecmp(key, "Pad ", 4) || !extra_set_mem(key, val)) {
+    if (!extra_key(key) || !extra_set_mem(key, val)) {
         return false;
     }
     if (!cfg_path_[0]) {

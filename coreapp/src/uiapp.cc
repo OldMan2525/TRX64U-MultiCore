@@ -4,6 +4,7 @@
 #include "settings.h"
 #include "settings_ops.h"
 #include "picture.h"
+#include "picmodes.h"
 #include "contrib.h"
 #include "corefolder.h"
 #include "keyboard.h"
@@ -990,7 +991,9 @@ public:
     bool question(UicQuestion *q) override
     {
         if (picture_up()) {                                  // Q7: the mode was changed and waits to be kept or to go back; any key on the screen keeps it
-            snprintf(q->text, sizeof(q->text), "Keep this picture? The previous mode comes back when the time runs out.");   // constant: the poll reopens a question whose text changes
+            char h[96];                                      // T288 D2: the hint is fixed when the question opens (g_cf.hint_hz), so the text stays constant while it is up
+            picmodes_hint_text(picture_confirm_hint_hz(), h, sizeof(h));
+            snprintf(q->text, sizeof(q->text), "Keep this picture? %s%s%s", h, h[0] ? " " : "", picture_confirm_keeps_family() ? "The previous resolution comes back when the time runs out." : "The previous mode comes back when the time runs out.");   // T288 D6   // constant: the poll reopens a question whose text changes
             q->destructive = false;
             snprintf(q->def, sizeof(q->def), "no");
             snprintf(q->yes_key, sizeof(q->yes_key), "any");

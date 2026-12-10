@@ -204,6 +204,49 @@ static Bytes gcr_track_of(const Bytes &d64, int track_1b)
     return Bytes(t.track_address, t.track_address + t.track_length);
 }
 
+// T170 D8: a .d71 with a pattern on every sector outside the directory; the track of it (1 .. 70) as the two sided drive finds it in memory
+static Bytes make_d71(const char *name)
+{
+    BinImage b;
+    b.format71(name);
+    for (int t = 1; t <= b.num_tracks; t++) {
+        if (t == 18 || t == 53) continue;
+        for (int s = 0; s < d71_sectors(t - 1); s++) {
+            uint8_t *p = b.sector(t, s);
+            for (int i = 0; i < 256; i++) p[i] = (uint8_t)(t * 29 + s * 5 + i * 3);
+        }
+    }
+    return Bytes(b.bin_data, b.bin_data + b.file_bytes());
+}
+
+static int idx71(int track_1b) { return track_1b <= 35 ? 2 * (track_1b - 1) : GCR_TRACKS + 2 * (track_1b - 36); }   // GcrImage::tracks
+static uint32_t elem71(int track_1b) { return gcr_elem(idx71(track_1b)); }                                         // the parameter RAM element
+
+static Bytes gcr_track71(const Bytes &d71, int track_1b)
+{
+    FakeFs fs;
+    fs.put("/x.d71", d71);
+    CoreFile *f = fs.open("/x.d71", false);
+    BinImage b;
+    b.load(f, true);
+    fs.close(f);
+    Bytes mem(GCR_MAXSIZE2);
+    GcrImage g(mem.data(), 0, true);
+    g.from_bin(&b, 2700);
+    const GcrTrack &t = g.tracks[idx71(track_1b)];
+    return Bytes(t.track_address, t.track_address + t.track_length);
+}
+
+static bool track71_decodes_to(const Bytes &gcr, int track_1b, const Bytes &d71)
+{
+    Bytes out(21 * 256);
+    uint8_t st[64];
+    int want = d71_sectors(track_1b - 1);
+    Bytes g = gcr;
+    int secs = GcrImage::decode_track(g.data(), track_1b, (int)g.size(), want, out.data(), st, 64);
+    return secs == want && !memcmp(out.data(), d71.data() + d71_sectors_before(track_1b - 1) * 256, (size_t)want * 256);
+}
+
 static bool track_decodes_to(const Bytes &gcr, int track_1b, const Bytes &d64)
 {
     Bytes out(21 * 256);
@@ -224,8 +267,20 @@ static uint16_t crc_ccitt_bits(const uint8_t *p, int n)
     return crc;
 }
 
+// T289: VICE's file name of a ROM is in the row of its role
+static bool vice_name(const CoreDesc &d, const char *role, const char *name)
+{
+    for (int i = 0; i < d.nroms; i++)
+        if (!strcmp(d.roms[i].role, role))
+            for (int k = 0; k < ROM_NAMES_MAX && d.roms[i].names[k]; k++)
+                if (!strcmp(d.roms[i].names[k], name)) return true;
+    return false;
+}
+
 int main()
 {
+    CHECK(vice_name(vc20_desc, "1541 drive", "dos1541ii-251968-03.bin"));
+
     OpResult res;
     const Bytes d64 = make_d64("PLAIN,01");
     const Bytes g64 = make_g64(d64);
@@ -1207,6 +1262,293 @@ int main()
         m->key(KEY_RETURN);
         finish();
         CHECK(r.fs.has("/usb0/games/aaaaaaaaaaaaaaaaaaaaaaaa.d64"));        // 24 characters
+    }
+
+    // ---- T170 D8: the 1571, on a gateware that has it (the C128's: the drive type register keeps bit 0) and on one that does not ----
+    {
+        Rig r(true);
+        r.io.dm.has1571 = true;
+        r.roms();
+        CHECK(r.boot());
+        CbmDrive *d = (CbmDrive *)r.c.drive;
+        CHECK(d->multi_mode());
+        CHECK(d->can_1571());
+        CHECK_EQ(d->type(), (int)DT_1541);
+        Bytes rom71 = pattern(9, 32768);
+        CHECK_EQ(r.op("drive.put_rom1571", { in_blob("data", rom71.data(), (uint32_t)rom71.size()) }), OPE_OK);
+        CHECK(d->has_rom(DT_1571));
+        CHECK_EQ(d->type(), (int)DT_1571);                                 // the default once its ROM is there
+        CHECK_EQ(r.io.dm.type_latched & 3, 1);
+        CHECK(r.io.dm.rom() == rom71);
+        // a .d64 runs in the 1571
+        r.fs.put("/usb0/a.d64", make_d64("PLAIN,01"));
+        CHECK_EQ(r.mount("/usb0/a.d64"), OPE_OK);
+        CHECK_EQ(d->type(), (int)DT_1571);
+        CHECK_EQ(r.io.dm.type_latched & 3, 1);
+        // the 1541 ROM arriving later does not take the drive back
+        Bytes rom41 = pattern(5, 16384);
+        CHECK_EQ(r.op("drive.put_rom", { in_blob("data", rom41.data(), (uint32_t)rom41.size()) }), OPE_OK);
+        CHECK_EQ(d->type(), (int)DT_1571);
+        CHECK(r.io.dm.rom() == rom71);
+    }
+    {
+        Rig r(true);                                                       // the c64u's gateware: bit 0 of the type register stays 0
+        r.roms();
+        CHECK(r.boot());
+        CbmDrive *d = (CbmDrive *)r.c.drive;
+        CHECK(d->multi_mode());
+        CHECK(!d->can_1571());
+        Bytes rom71 = pattern(9, 32768);
+        CHECK_EQ(r.op("drive.put_rom1571", { in_blob("data", rom71.data(), (uint32_t)rom71.size()) }), OPE_OK);
+        CHECK(!d->has_rom(DT_1571));                                       // kept nowhere
+        CHECK_EQ(d->type(), (int)DT_1541);
+    }
+    {
+        Rig r(false);                                                      // a 1541 only gateware
+        r.roms();
+        CHECK(r.boot());
+        CbmDrive *d = (CbmDrive *)r.c.drive;
+        CHECK(!d->multi_mode() && !d->can_1571());
+    }
+
+    // ---- T170 D8: both sides: .d71 and .g71 on the gateware with the 1571 ----
+    {
+        const Bytes d71 = make_d71("TWO,71");
+        CHECK_EQ(d71.size(), (size_t)D71_NO_ERRORS);
+        CHECK_EQ(d71_sectors_before(70), 1366);
+        // the blank disk of the library: both BAMs, the second side's free counts
+        {
+            BinImage b;
+            b.format71("BLANK,01");
+            CHECK_EQ(b.sector(18, 0)[3], 0x80);
+            CHECK_EQ(b.sector(18, 0)[0xDD], 21);                          // track 36
+            CHECK_EQ(b.sector(18, 0)[0xDD + 17], 0);                      // track 53 holds the second BAM and is used
+            CHECK_EQ(b.sector(18, 0)[0xDD + 34], 17);                     // track 70
+            CHECK_EQ(b.sector(53, 0)[0], 0xFF);
+            CHECK_EQ(b.sector(53, 0)[2], 0x1F);                           // track 36 has 21 sectors: 8 + 8 + 5 bits
+            CHECK_EQ(b.sector(18, 0)[4 * 18], 17);                        // track 18: 19 sectors, 2 in use
+        }
+        Rig r(true);
+        r.io.dm.has1571 = true;
+        r.roms();
+        CHECK(r.boot());
+        CbmDrive *d = (CbmDrive *)r.c.drive;
+        // no 1571 ROM yet: a .d71 is refused with the reason
+        r.fs.put("/usb0/a.d71", d71);
+        CHECK_EQ(r.mount("/usb0/a.d71", "rw", &res), OPE_FAILED);
+        CHECK(strstr(res.msg, "No ROM for the 1571") != 0);
+        Bytes rom71 = pattern(9, 32768);
+        CHECK_EQ(r.op("drive.put_rom1571", { in_blob("data", rom71.data(), (uint32_t)rom71.size()) }), OPE_OK);
+        CHECK_EQ(r.mount("/usb0/a.d71"), OPE_OK);
+        CHECK_STR(r.image(), "a.d71");
+        CHECK_EQ(d->type(), (int)DT_1571);
+        // both sides' tracks reach the parameter table: side 0 tracks 1 .. 35, side 1 (36 .. 70) from element 128
+        for (int t : { 1, 5, 18, 35, 36, 40, 53, 70 }) {
+            Bytes want = gcr_track71(d71, t);
+            CHECK(r.io.dm.read_track((int)elem71(t)) == want);
+            CHECK(track71_decodes_to(r.io.dm.read_track((int)elem71(t)), t, d71));
+            CHECK_EQ(r.io.dm.track_len((int)elem71(t)), (uint32_t)want.size());
+        }
+        CHECK_EQ(elem71(36), 128u);
+        CHECK_EQ(elem71(70), 128u + 68);
+        CHECK(r.io.dm.track_phys(128 + 1) == r.io.dm.track_phys(1));       // a half track nobody wrote: the empty track, on both sides
+        CHECK(!r.io.dm.dirty[64] && !r.io.dm.dirty[0]);                      // the flags of both sides are clear after the mount
+
+        // the head writes track 40 (side 1, index 4 of the side) and track 5 (side 0)
+        Bytes d2 = d71;
+        size_t at = (size_t)(d71_sectors_before(39) + 3) * 256;
+        for (int i = 0; i < 256; i++) d2[at + (size_t)i] = (uint8_t)(0xB0 ^ i);
+        Bytes t40 = gcr_track71(d2, 40);
+        r.io.dm.head_write((int)elem71(40), 0, t40.data(), (uint32_t)t40.size());
+        CHECK(r.io.dm.dirty[64 + 4]);
+        CHECK(!r.io.dm.dirty[4]);                                            // side 0 track 5 is another flag
+        r.poll();
+        CHECK(r.fs.files["/usb0/a.d71"] == d2);                              // the right track of the file, nothing else
+        CHECK(!r.io.dm.dirty[64 + 4] && !r.io.dm.any_dirty);
+        CHECK(!d->unsaved());
+        Bytes d3 = d2;
+        size_t at5 = (size_t)(d71_sectors_before(4) + 9) * 256;
+        for (int i = 0; i < 256; i++) d3[at5 + (size_t)i] = (uint8_t)(0x41 + 3 * i);
+        Bytes t5 = gcr_track71(d3, 5);
+        r.io.dm.head_write((int)elem71(5), 0, t5.data(), (uint32_t)t5.size());
+        r.poll();
+        CHECK(r.fs.files["/usb0/a.d71"] == d3);
+
+        // the head is still writing on side 0 track 36's flag partner: busy on the OTHER side does not hold this one
+        Bytes d4 = d3;
+        size_t at41 = (size_t)(d71_sectors_before(40) + 0) * 256;
+        for (int i = 0; i < 256; i++) d4[at41 + (size_t)i] = (uint8_t)(0x6D + i);
+        Bytes t41 = gcr_track71(d4, 41);
+        r.io.dm.head_write((int)elem71(41), 0, t41.data(), (uint32_t)t41.size());     // side 1 index 5
+        r.io.dm.reg[8] = 10;                                                 // half track 10 = track index 5 ...
+        r.io.dm.reg[6] = 0;                                                  // ... on side 0
+        r.io.dm.reg[9] = 0x04;
+        r.poll();
+        CHECK(r.fs.files["/usb0/a.d71"] == d4);
+        // busy on side 1 of the same track index: later
+        Bytes d5 = d4;
+        size_t at42 = (size_t)(d71_sectors_before(41) + 1) * 256;
+        for (int i = 0; i < 256; i++) d5[at42 + (size_t)i] = (uint8_t)(0x15 ^ (i * 7));
+        Bytes t42 = gcr_track71(d5, 42);
+        r.io.dm.head_write((int)elem71(42), 0, t42.data(), (uint32_t)t42.size());     // side 1 index 6
+        r.io.dm.reg[8] = 12;
+        r.io.dm.reg[6] = 1;
+        r.poll();
+        CHECK(r.fs.files["/usb0/a.d71"] == d4);
+        CHECK(r.io.dm.dirty[64 + 6]);
+        r.io.dm.reg[9] = 0;
+        r.poll();
+        CHECK(r.fs.files["/usb0/a.d71"] == d5);
+        CHECK(!r.io.dm.dirty[64 + 6]);
+
+        // a write on side 0 beyond track 35 has no place in a .d71: told, the change stays in the drive
+        {
+            Bytes junk(7000, 0x55);
+            r.io.dm.head_write(72, 0, junk.data(), (uint32_t)junk.size());
+            r.poll();
+            CHECK(d->unsaved());
+            CHECK(r.c.notice_pending);
+        }
+
+        // save as a .d71 (what the drive holds), as a .g71, and as a .d64 (side 1 is told to be left out)
+        CHECK_EQ(r.op("drive.save", { in_str("slot", "iec:drive_a"), in_str("path", "/usb0/out.d71"), in_str("format", "d71") }, &res), OPE_OK);
+        CHECK(r.fs.files["/usb0/out.d71"] == d5);
+        CHECK(!d->unsaved());
+        CHECK_EQ(r.op("drive.save", { in_str("slot", "iec:drive_a"), in_str("path", "/usb0/out.g71"), in_str("format", "g71") }, &res), OPE_OK);
+        {
+            const Bytes &g = r.fs.files["/usb0/out.g71"];
+            CHECK(!memcmp(g.data(), "GCR-1571", 8));
+            CHECK_EQ(g[9], 168);
+            CoreFile *cf = r.fs.open("/usb0/out.g71", false);
+            Bytes m(GCR_MAXSIZE2);
+            GcrImage gi(m.data(), 0, true);
+            char why[100];
+            CHECK(gi.load(cf, why, sizeof(why)));
+            r.fs.close(cf);
+            BinImage bi;
+            CHECK_EQ(gi.to_bin(&bi, true), 0);
+            CHECK(bi.double_sided() && bi.num_tracks == 70);
+            CHECK(!memcmp(bi.bin_data, d5.data(), d5.size()));               // both sides come back from the .g71
+            // the same file in a drive of one side is refused
+            Bytes m1(GCR_MAXSIZE);
+            GcrImage g1(m1.data(), 0);
+            cf = r.fs.open("/usb0/out.g71", false);
+            CHECK(!g1.load(cf, why, sizeof(why)) && strstr(why, "single sided") != 0);
+            r.fs.close(cf);
+        }
+        CHECK_EQ(r.op("drive.save", { in_str("slot", "iec:drive_a"), in_str("path", "/usb0/out.d64"), in_str("format", "d64") }, &res), OPE_OK);
+        CHECK(strstr(res.msg, "side 1 is not in it") != 0);
+
+        // the .g71 mounts, both sides reach the parameter table, a write on side 1 goes back to its track of the file
+        CHECK_EQ(r.eject(&res), OPE_OK);
+        CHECK_EQ(r.mount("/usb0/out.g71"), OPE_OK);
+        CHECK_STR(r.image(), "out.g71");
+        for (int t : { 3, 36, 70 }) CHECK(track71_decodes_to(r.io.dm.read_track((int)elem71(t)), t, d5));
+        Bytes d6 = d5;
+        size_t at60 = (size_t)(d71_sectors_before(59) + 2) * 256;
+        for (int i = 0; i < 256; i++) d6[at60 + (size_t)i] = (uint8_t)(0xE7 ^ i);
+        Bytes t60 = gcr_track71(d6, 60);
+        r.io.dm.head_write((int)elem71(60), 0, t60.data(), (uint32_t)t60.size());
+        size_t before = r.fs.files["/usb0/out.g71"].size();
+        r.poll();
+        CHECK(!d->unsaved());
+        CHECK_EQ(r.fs.files["/usb0/out.g71"].size(), before);
+        {
+            CoreFile *cf = r.fs.open("/usb0/out.g71", false);
+            Bytes m(GCR_MAXSIZE2);
+            GcrImage gi(m.data(), 0, true);
+            char why[100];
+            CHECK(gi.load(cf, why, sizeof(why)));
+            r.fs.close(cf);
+            BinImage bi;
+            CHECK_EQ(gi.to_bin(&bi, true), 0);
+            CHECK(!memcmp(bi.bin_data, d6.data(), d6.size()));
+        }
+        // a .d64 into the 1571 after the .d71: side 1 holds nothing, side 0 is the disk
+        r.fs.put("/usb0/p.d64", d64);
+        CHECK_EQ(r.mount("/usb0/p.d64"), OPE_OK);
+        CHECK(track_decodes_to(r.io.dm.read_track(2 * 4), 5, d64));
+        // T170 D8 (side 1 of a one-sided image): side 1 has its own blank tracks (no longer all the one empty track), whole tracks 1 .. 40 of the side, half tracks on the empty one
+        CHECK(r.io.dm.track_phys((int)elem71(40)) != r.io.dm.track_phys(1));
+        CHECK(r.io.dm.track_phys((int)elem71(40)) != r.io.dm.track_phys((int)elem71(45)));
+        CHECK(r.io.dm.track_phys(128 + 1) == r.io.dm.track_phys(1));
+        {
+            // two different side-1 tracks are written: both stay in the drive's memory, the disk is unsaved, the file of one side is not written
+            Bytes d7 = d5;
+            size_t a40 = (size_t)(d71_sectors_before(39) + 3) * 256, a45 = (size_t)(d71_sectors_before(44) + 1) * 256;
+            for (int i = 0; i < 256; i++) { d7[a40 + (size_t)i] = (uint8_t)(0x31 ^ i); d7[a45 + (size_t)i] = (uint8_t)(0xC9 + 5 * i); }
+            Bytes w40 = gcr_track71(d7, 40), w45 = gcr_track71(d7, 45);
+            Bytes file_before = r.fs.files["/usb0/p.d64"];
+            r.io.dm.head_write((int)elem71(40), 0, w40.data(), (uint32_t)w40.size());
+            r.io.dm.head_write((int)elem71(45), 0, w45.data(), (uint32_t)w45.size());
+            r.poll();
+            CHECK(r.io.dm.read_track((int)elem71(40)) == w40);
+            CHECK(r.io.dm.read_track((int)elem71(45)) == w45);
+            CHECK(d->unsaved());
+            CHECK(!r.io.dm.dirty[64 + 4] && !r.io.dm.dirty[64 + 9]);
+            CHECK(r.fs.files["/usb0/p.d64"] == file_before);
+            r.poll();                                                        // settling again does not forget them
+            CHECK(d->unsaved());
+            // save as .d64: told that side 1 is not in it
+            CHECK_EQ(r.op("drive.save", { in_str("slot", "iec:drive_a"), in_str("path", "/usb0/s1.d64"), in_str("format", "d64") }, &res), OPE_OK);
+            CHECK(strstr(res.msg, "side 1 is not in it") != 0);
+            CHECK(r.fs.files["/usb0/s1.d64"].size() < (size_t)D71_NO_ERRORS);
+            // save as .d71: both tracks of side 1 are in it
+            CHECK_EQ(r.op("drive.save", { in_str("slot", "iec:drive_a"), in_str("path", "/usb0/s1.d71"), in_str("format", "d71") }, &res), OPE_OK);
+            const Bytes &f71 = r.fs.files["/usb0/s1.d71"];
+            CHECK_EQ(f71.size(), (size_t)D71_NO_ERRORS);
+            CHECK(!memcmp(f71.data() + a40, d7.data() + a40, 256));
+            CHECK(!memcmp(f71.data() + a45, d7.data() + a45, 256));
+            CHECK(!d->unsaved());
+        }
+        // a .d64 named file of a .d71's size is not read as one
+        r.fs.put("/usb0/big.d64", d71);
+        CHECK_EQ(r.mount("/usb0/big.d64", "rw", &res), OPE_FAILED);
+        CHECK(strstr(res.msg, ".d71") != 0);
+        // a .d71 of the wrong size
+        r.fs.put("/usb0/short.d71", Bytes(D64_35_NO_ERRORS, 0));
+        CHECK_EQ(r.mount("/usb0/short.d71", "rw", &res), OPE_FAILED);
+        CHECK(strstr(res.msg, "not a .d71") != 0);
+        // with the error bytes: 351,062 bytes
+        Bytes d71e = d71;
+        d71e.resize(D71_WITH_ERRORS, 0);
+        d71e[d71.size() + 5] = 5;                                            // track 1 sector 5: a data checksum error
+        r.fs.put("/usb0/e.d71", d71e);
+        CHECK_EQ(r.mount("/usb0/e.d71"), OPE_OK);
+
+        // create: a .d71 and a .g71, blank, readable
+        CHECK_EQ(r.op("drive.create", { in_str("path", "/usb0/new1"), in_str("format", "d71"), in_str("name", "NEW71,AB") }, &res), OPE_OK);
+        CHECK_EQ(r.fs.files["/usb0/new1.d71"].size(), (size_t)D71_NO_ERRORS);
+        CHECK_EQ(r.fs.files["/usb0/new1.d71"][(size_t)d71_sectors_before(17) * 256 + 3], 0x80);
+        CHECK_EQ(r.op("drive.create", { in_str("path", "/usb0/new2"), in_str("format", "g71"), in_str("name", "NEWG,AB") }, &res), OPE_OK);
+        CHECK(!memcmp(r.fs.files["/usb0/new2.g71"].data(), "GCR-1571", 8));
+        CHECK_EQ(r.mount("/usb0/new2.g71"), OPE_OK);
+        {
+            Bytes nb(D71_BUF_SIZE);
+            nb.resize(d71_blank(nb.data(), (uint32_t)nb.size(), "NEWG,AB"));
+            CHECK(track71_decodes_to(r.io.dm.read_track((int)elem71(36)), 36, nb));
+            CHECK(track71_decodes_to(r.io.dm.read_track((int)elem71(18)), 18, nb));
+        }
+        CHECK_STR(ops_state(&r.c, "drive.suggest.d71"), "blank");
+        CHECK_STR(ops_state(&r.c, "drive.suggest.save_g71"), "new2_saved");
+    }
+    {
+        // the other gateways keep refusing: a drive of one side takes no .d71, .g71, GCR-1571 file, and creates none
+        Rig r(true);                                                         // the c64u's multi mode gateware: 1541 and 1581, no 1571
+        r.roms();
+        CHECK(r.boot());
+        r.fs.put("/usb0/a.d71", make_d71("X,1"));
+        CHECK_EQ(r.mount("/usb0/a.d71", "rw", &res), OPE_FAILED);
+        CHECK(strstr(res.msg, "no disk image") != 0);
+        r.fs.put("/usb0/a.g71", Bytes(100, 0));
+        CHECK_EQ(r.mount("/usb0/a.g71", "rw", &res), OPE_FAILED);
+        CHECK_EQ(r.op("drive.create", { in_str("path", "/usb0/n"), in_str("format", "d71"), in_str("name", "") }, &res), OPE_FAILED);
+        CHECK(strstr(res.msg, "needs the 1571") != 0);
+        CHECK_EQ(r.op("drive.create", { in_str("path", "/usb0/n"), in_str("format", "g71"), in_str("name", "") }, &res), OPE_FAILED);
+        CHECK(!r.fs.has("/usb0/n.d71") && !r.fs.has("/usb0/n.g71"));
+        r.fs.put("/usb0/b.d64", make_d71("Y,1"));                            // a .d64 of a .d71's size
+        CHECK_EQ(r.mount("/usb0/b.d64", "rw", &res), OPE_FAILED);
+        CHECK(strstr(res.msg, "single sided 1541") != 0);
     }
 
 #ifdef DRV_HAS_drive_wd      // the 1581 tests need the block drive_wd in the driver table (run.sh: cbm1541_wd); the table of the VIC-20's app has none

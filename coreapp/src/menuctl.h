@@ -92,6 +92,7 @@ public:
     // title, description (may be ""), value (may be ""), and whether the row can be activated. The three are the
     // prototype's setting_row: title, description, control (T104 5.8).
     void row(int i, char *left, int ln, char *right, int rn, bool *active, char *sub = 0, int sn = 0);
+    int hw_tags(char (*out)[12], int max) const;                    // T170 D9, D11: the hardware beside the machine on Home: the values of the states `hw.*` (a drive's type, "1571"); the count
     // T187 D1: row i of the flat list is a heading (a quiet divider): never selected, never the last line of the window. T187 rule 5: the first row of a tab's
     // window is kept per tab, so coming back to a tab (from a page it opened, or from another area) shows the rows where they were.
     bool heading(int i);
@@ -437,6 +438,7 @@ private:
     PickRows pl_ = {};
     char pl_src_[40] = "", pl_title_[80] = "", pl_op_[40] = "", pl_more_[40] = "";
     int pl_phase_ = 0, pl_set_ = -1, pl_mode_ = PL_OP;
+    bool pl_close_ = false;                                       // the file action that asked closes the menu: it closes once a choice has loaded
     const MenuNode *pl_node_ = 0;
     bool pl_from_search_ = false;                                  // T262 D4: the list on screen is the results of the search form's source: <- goes back to the form
     bool sf_kept_ = false;                                         // the form is up again and pl_ still holds those results (the form's Results row opens them)

@@ -285,7 +285,7 @@ module layer2_atari800 #(
         .c_wdf_wren(c_wdf_wren), .c_rd_data(c_rd_data), .c_rd_valid(c_rd_valid),
         .e_addr(e_addr), .e_cmd(e_cmd), .e_en(e_en), .e_rdy(e_rdy), .e_wdf_data(e_wdf_data), .e_wdf_mask(e_wdf_mask),
         .e_wdf_wren(e_wdf_wren),
-        .tap_ce(), .tap_cpu(), .tap_antic(), .tap_addr(), .tap_e179(), .tap_hblank(), .tap_vblank(), .tap_pixce(), .tap_rgb(),
+        .tap_ce(), .tap_cpu(), .tap_antic(), .tap_addr(), .tap_e179(), .tap_hblank(), .tap_vblank(), .tap_avblank(), .tap_pixce(), .tap_rgb(),
         .tap_reset_n(), .tap_snoop(), .tap_wdata(), .tap_we(), .tap_audio(), .tap_halted(), .tap_sio(a_sio));
     assign c64_halted = a_halted;
     assign c64_leds = {4'b0000, a_running};

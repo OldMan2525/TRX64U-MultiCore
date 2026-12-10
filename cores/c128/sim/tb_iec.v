@@ -49,13 +49,13 @@ module tb_iec;
     endtask
 
     // ---- 2. iec_bus_c128 ------------------------------------------------------------------------------------------------
-    reg c_atn = 1, c_clk = 1, c_dat = 1, c_srq = 1, d_clk = 1, d_dat = 1, p_off = 0;
+    reg c_atn = 1, c_clk = 1, c_dat = 1, c_srq = 1, d_clk = 1, d_dat = 1, d_srq = 1, p_off = 0;
     reg p_atn_i = 0, p_clk_i = 0, p_dat_i = 0, p_srq_i = 0;           // 1 = the line is low
-    wire ci_atn, ci_clk, ci_dat, ci_srq, di_atn, di_clk, di_dat, po_atn, po_clk, po_dat, po_srq;
+    wire ci_atn, ci_clk, ci_dat, ci_srq, di_atn, di_clk, di_dat, di_srq, po_atn, po_clk, po_dat, po_srq;
     wire [3:0] tap_bus, tap_port;
     iec_bus_c128 bus (.clk(sys_clk), .c64_atn_o(c_atn), .c64_clk_o(c_clk), .c64_data_o(c_dat), .c64_srq_o(c_srq),
                       .c64_atn_i(ci_atn), .c64_clk_i(ci_clk), .c64_data_i(ci_dat), .c64_srq_i(ci_srq),
-                      .cpu_clk(cpu_clk), .drv_clk_o(d_clk), .drv_data_o(d_dat), .drv_atn_i(di_atn), .drv_clk_i(di_clk), .drv_data_i(di_dat),
+                      .cpu_clk(cpu_clk), .drv_clk_o(d_clk), .drv_data_o(d_dat), .drv_srq_o(d_srq), .drv_atn_i(di_atn), .drv_clk_i(di_clk), .drv_data_i(di_dat), .drv_srq_i(di_srq),
                       .port_off(p_off), .port_atn_i(p_atn_i), .port_clk_i(p_clk_i), .port_data_i(p_dat_i), .port_srq_i(p_srq_i),
                       .port_atn_o(po_atn), .port_clk_o(po_clk), .port_data_o(po_dat), .port_srq_o(po_srq), .tap_bus(tap_bus), .tap_port(tap_port));
     task part2;
@@ -72,11 +72,27 @@ module tb_iec;
             c_srq = 0; repeat (12) @(posedge cpu_clk);
             chk("bus: the core's CNT pulls SRQ: the port output is 1 (pull)", po_srq, 1'b1);
             chk("bus: ... and none of the other port lines", {po_dat, po_clk, po_atn}, 3'b000);
-            chk("bus: ... drive A sees no SRQ (its inputs stay high)", {di_atn, di_clk, di_dat}, 3'b111);
+            chk("bus: ... drive A sees the core's SRQ pull (D8) and no other line", {di_atn, di_clk, di_dat, di_srq}, 4'b1110);
             p_off = 1; repeat (12) @(posedge cpu_clk);
             chk("bus: the port off releases SRQ", po_srq, 1'b0);
             p_off = 0; c_srq = 1; repeat (12) @(posedge cpu_clk);
             chk("bus: the core releases: the port output is 0", po_srq, 1'b0);
+            // T170 D8: drive A pulls SRQ (its CIA's CNT, burst clock) and DATA (the burst's data)
+            d_srq = 0; repeat (8) @(posedge sys_clk);
+            chk("bus: drive A pulls SRQ: the core's SRQ input is low", ci_srq, 1'b0);
+            chk("bus: ... the drive hears its own pull on SRQ", di_srq, 1'b0);
+            repeat (4) @(posedge cpu_clk);
+            chk("bus: ... and the port output pulls SRQ (a real drive on the port sees it)", po_srq, 1'b1);
+            chk("bus: ... but not CLK, DATA or ATN", {po_dat, po_clk, po_atn}, 3'b000);
+            d_srq = 1; repeat (8) @(posedge sys_clk); repeat (4) @(posedge cpu_clk);
+            chk("bus: drive A releases SRQ: the core sees it high, the port output is 0", {ci_srq, po_srq}, 2'b10);
+            d_dat = 0; repeat (8) @(posedge sys_clk);
+            chk("bus: drive A pulls DATA (burst data): the core's DATA input is low, SRQ untouched", {ci_dat, ci_srq}, 2'b01);
+            d_dat = 1; repeat (8) @(posedge sys_clk);
+            p_srq_i = 1; repeat (8) @(posedge cpu_clk);
+            chk("bus: a real drive pulls SRQ on the port: drive A hears it (fast serial in)", di_srq, 1'b0);
+            p_srq_i = 0; repeat (8) @(posedge cpu_clk);
+            chk("bus: ... released", di_srq, 1'b1);
             // the existing lines as before: DATA of a drive on the port reaches the core and drive A, the core's ATN reaches the port
             p_dat_i = 1; c_atn = 0; repeat (12) @(posedge sys_clk);
             chk("bus: board DATA low reaches the core", ci_dat, 1'b0);

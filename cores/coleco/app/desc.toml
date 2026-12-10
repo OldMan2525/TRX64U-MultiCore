@@ -101,10 +101,12 @@ label = "Map buttons, pad 2"
 op = "menu.pad_map_2"
 
 # ---- media slot and file types: a .col / .rom / .bin cartridge up to 64 KB (MegaCart paging from 64 KB of pages), a .sg SG-1000 image up to 48 KB
+# A .zip holds one or more of those images (stored or deflated). One member loads; several ask which one.
+# The stored mount is "<zip>|<member>". A stored zip that names no member is not mounted.
 [[media]]
 name = "Cartridge"
 state = "coleco.cartridge"
-exts = ".col,.rom,.bin"            # the types whose file action is "Run cartridge"; an SG-1000 image (.sg) has its own label and is run from the Library
+exts = ".col,.rom,.bin,.zip"       # the types whose file action is "Run cartridge"; an SG-1000 image (.sg) has its own label and is run from the Library
 mount = "Run cartridge"
 mounted_tasks = "Eject cartridge"
 
@@ -136,6 +138,14 @@ ext = ".bin"
 ext = ".sg"
   [[filetype.action]]
   label = "Run SG-1000 cartridge"
+  op = "coleco.cart_load"
+  bind = [ { arg = "path", file = true } ]
+  closes_menu = true
+
+[[filetype]]
+ext = ".zip"
+  [[filetype.action]]
+  label = "Run cartridge"
   op = "coleco.cart_load"
   bind = [ { arg = "path", file = true } ]
   closes_menu = true
