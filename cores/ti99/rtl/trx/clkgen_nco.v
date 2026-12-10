@@ -108,8 +108,8 @@ module clkgen(input      ext_reset_in,
       end else begin
 	 if (ext_reset_in)
 	   reset_cnt <= 5'd0;
-	 else if (reset_out && en_cpu)
-	   reset_cnt <= reset_cnt + 5'd1;
+	 else if (reset_out && en_cpu && !hold)   // the reset lasts until the hold ends: the CPU (clk_en gated by hold) must see it, or a
+	   reset_cnt <= reset_cnt + 5'd1;           // reset from the menu resets the VDP only and the screen stays black (issue #280)
 
 	 cpu_clk_en  <= hold ? 1'b0 : (cpu_turbo ? 1'b1 : nxt_cpu);
 	 grom_clk_en <= hold ? 1'b0 : (cpu_turbo ? 1'b1 : (nxt_sgc && grom_cnt == 3'd7));
