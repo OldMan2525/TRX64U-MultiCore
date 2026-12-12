@@ -19,6 +19,8 @@ area F3 Library
       filetype .tap: Insert tape (CS1)
       filetype .wav: Insert tape (CS1)
       filetype .bin: Insert cartridge and reset
+      filetype .rpk: Insert cartridge and reset
+      filetype .m99: Insert cartridge and reset
 area F5 TI-99/4A
   tab 1 TI-99/4A
     setting 32K RAM card = Off | On (default On, at next reset)

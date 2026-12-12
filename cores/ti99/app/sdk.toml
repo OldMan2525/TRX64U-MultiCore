@@ -19,7 +19,7 @@ base_blocks = ["cart_regs", "icap_id", "icap_data", "icap_enable", "icap_count",
 # The core's own code: its descriptor and hooks (init, release, the five ROM operations, the memory map). Its files are in cores/ti99/app/lib, with its own copy of hk_defaults.h.
 [[library]]
 name = "ti99"
-sources = ["ti99.cc"]
+sources = ["ti99.cc", "ti99_tinfl.c"]
 headers = ["hk_defaults.h", "ti99_regs.h"]
 # the tests of the library by the step of the matrix (units of tests/coreapp/run.sh, built as this app: ti99app): unit = 2, service = 8, ui = 9, api = 10
 tests = { unit = ["ti99"], service = ["ti99_descgen", "ti99_romreq"], ui = ["ti99_desc", "ti99_hotkeys", "ti99_keywalk"], api = ["ti99_memops", "ti99_uicover"] }

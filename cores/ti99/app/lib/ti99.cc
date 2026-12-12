@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include "hk_defaults.h"
 #include "ctx.h"
 #include "memops.h"
@@ -486,9 +487,32 @@ static int op_tape_save(CoreCtx *c, const OpArgs &a, OpOut &o)
     return OPE_OK;
 }
 
-// ---- cartridges: plain images (.bin), as the TI's cartridge tools name them: ...C.bin / ...8.bin / ...9.bin ROM at >6000 (8 KB banks,
-// up to 4: the core keeps 32 KB; 9 = inverted bank order), ...G.bin GROMs 3-7 (8 KB per GROM in the file, 6 KB used). The other half of a pair
-// (C <-> G, same name) is loaded with it when it is there. -----------------------------------------------------------------------------
+// ---- cartridges --------------------------------------------------------------------------------------------------------------------------------
+// Three formats, one image in memory, one way into the core (cart_install):
+//  - plain images (.bin) as the TI's cartridge tools name them: ...C.bin ROM bank 0, ...D.bin ROM bank 1 (the TI's own two-bank "paged" boards),
+//    ...8.bin / ...9.bin ROM, banked from >6000 (9 = inverted bank order), ...G.bin GROMs 3-7 (8 KB per GROM in the file, 6 KB used). The other
+//    files of the set (same name, another letter) are loaded with the one picked.
+//  - MAME's .rpk: a zip with layout.xml (pcb type standard, paged, paged378, paged379i, paged377, minimem, mbx; sockets grom_socket, rom_socket,
+//    rom2_socket), read as Mega99's spsrc/main/rpk.c reads it.
+//  - the MiSTer core's .m99 (Tools/createImage.py): a 100-byte header ("M99", version, cartridge type, ROM size and GROM size in 8 KB units, big
+//    endian), the ROM (C then D, padded to its size), the GROM.
+// The core keeps 32 KB of ROM (4 banks) and 5 GROMs; a larger cartridge (most of the FinalGROM 99 collection's big paged378 images) is refused.
+enum { CART_ROM_MAX = TI99_CROM_BANKS * 8192, CART_GROM_MAX = (TI99_NUM_GROMS - 3) * 8192 };
+enum { CART_INV = 0x08, CART_MBX = 0x04, CART_MM = 0x02 };     // cartridge_rom.v control: b7:4 bank mask width, b3 inverted, b2 MBX, b1 MiniMemory
+struct CartImg {
+    uint8_t rom[CART_ROM_MAX];
+    uint8_t grom[CART_GROM_MAX];
+    uint32_t romlen, gromlen;
+    uint8_t flags;
+};
+static CartImg *cart_img()
+{
+    static CartImg *img;
+    if (!img) img = new CartImg();
+    memset(img, 0, sizeof(*img));
+    return img;
+}
+
 static void cart_clear(CoreCtx *c)
 {
     static uint8_t zero[TI99_GROM_BYTES];
@@ -502,48 +526,64 @@ static void cart_clear(CoreCtx *c)
     c->io->wr(TI99_WBADD, 0);
 }
 
-static int cart_load_part(CoreCtx *c, const char *path, char kind, char *msg, int msglen)
+static int cart_install(CoreCtx *c, const CartImg *img, const char *name, char *msg, int msglen)
 {
-    static uint8_t img[(TI99_NUM_GROMS - 3) * 8192 > TI99_CROM_BANKS * 8192 ? (TI99_NUM_GROMS - 3) * 8192 : TI99_CROM_BANKS * 8192];
     static uint8_t back[8192];
-    uint64_t size = 0; bool dir = false;
-    if (!c->fs->stat(path, &size, &dir) || dir) { snprintf(msg, msglen, "cannot open %s", path); return 1; }
-    if (kind == 'G') {
-        if (size > (TI99_NUM_GROMS - 3) * 8192u) { snprintf(msg, msglen, "%s: %u bytes, the core keeps %d cartridge GROMs (%d KB)", base_name(path), (unsigned)size, TI99_NUM_GROMS - 3, (TI99_NUM_GROMS - 3) * 8); return 1; }
-    } else if (size > sizeof(img)) {
-        snprintf(msg, msglen, "%s: %u bytes, the core keeps %d ROM banks (%d KB); larger bank-switched cartridges do not fit", base_name(path), (unsigned)size, TI99_CROM_BANKS, TI99_CROM_BANKS * 8); return 1;
+    if (!img->romlen && !img->gromlen) { snprintf(msg, msglen, "%s: no ROM and no GROM in it", name); return 1; }
+    cart_clear(c);
+    // ROM: 8 KB per bank; the RAM of a MiniMemory (>7000) and an MBX board (>6C00) starts empty (cart_clear)
+    int banks = (int)((img->romlen + 8191) / 8192);
+    c->io->wr(TI99_WBHI, TI99_HI_CROM);
+    for (int b = 0; b < banks; b++) {
+        uint32_t len = img->romlen - b * 8192u; if (len > 8192) len = 8192;
+        if ((img->flags & CART_MM) && len > 4096) len = 4096;
+        c->io->wr(TI99_WBADD, (uint8_t)(b * 0x20));
+        c->io->rom_write(0, img->rom + b * 8192, len);
+        c->io->rom_read(0, back, len);
+        if (memcmp(back, img->rom + b * 8192, len)) { snprintf(msg, msglen, "%s: ROM bank %d read-back differs", name, b); return 1; }
     }
-    int n = c->fs->load(path, img, sizeof(img));
-    if (n <= 0) { snprintf(msg, msglen, "cannot read %s", path); return 1; }
-    if (kind == 'G') {
-        c->io->wr(TI99_WBHI, TI99_HI_GROM);
-        for (int g = 0; g * 8192 < n; g++) {
-            uint32_t len = (uint32_t)n - g * 8192u; if (len > TI99_GROM_BYTES) len = TI99_GROM_BYTES;
-            c->io->wr(TI99_WBADD, (uint8_t)((3 + g) * 0x20));
-            c->io->rom_write(0, img + g * 8192, len);
-            c->io->rom_read(0, back, len);
-            if (memcmp(back, img + g * 8192, len)) { snprintf(msg, msglen, "%s: GROM %d read-back differs", base_name(path), 3 + g); return 1; }
-        }
-    } else {
-        int banks = (n + 8191) / 8192;
-        c->io->wr(TI99_WBHI, TI99_HI_CROM);
-        for (int b = 0; b < banks; b++) {
-            uint32_t len = (uint32_t)n - b * 8192u; if (len > 8192) len = 8192;
-            c->io->wr(TI99_WBADD, (uint8_t)(b * 0x20));
-            c->io->rom_write(0, img + b * 8192, len);
-            c->io->rom_read(0, back, len);
-            if (memcmp(back, img + b * 8192, len)) { snprintf(msg, msglen, "%s: ROM bank %d read-back differs", base_name(path), b); return 1; }
-        }
-        // bank mask width: 1 bank 0, 2 banks 1, 3 or 4 banks 2 (cartridge_rom.v control: b7:4 width, b3 inverted bank order)
-        uint8_t width = banks <= 1 ? 0 : (banks == 2 ? 1 : 2);
-        win(c, TI99_HI_CROM_CTRL);
-        win_wr(c, 0, (uint8_t)((width << 4) | (kind == '9' ? 0x08 : 0)));
+    c->io->wr(TI99_WBHI, TI99_HI_GROM);
+    for (int g = 0; g * 8192u < img->gromlen; g++) {
+        uint32_t len = img->gromlen - g * 8192u; if (len > TI99_GROM_BYTES) len = TI99_GROM_BYTES;
+        c->io->wr(TI99_WBADD, (uint8_t)((3 + g) * 0x20));
+        c->io->rom_write(0, img->grom + g * 8192, len);
+        c->io->rom_read(0, back, len);
+        if (memcmp(back, img->grom + g * 8192, len)) { snprintf(msg, msglen, "%s: GROM %d read-back differs", name, 3 + g); return 1; }
     }
+    // bank mask width from the size (Mega99 narrows a paged board's register the same way): 1 bank 0, 2 banks 1, 3-4 banks 2; MBX 2, MiniMemory 0
+    uint8_t width = banks <= 1 ? 0 : (banks == 2 ? 1 : 2);
+    if (img->flags & CART_MBX) width = 2;
+    if (img->flags & CART_MM) width = 0;
+    win(c, TI99_HI_CROM_CTRL);
+    win_wr(c, 0, (uint8_t)((width << 4) | img->flags));
     c->io->wr(TI99_WBADD, 0);
     return 0;
 }
 
-// the letter before ".bin": C 8 9 = ROM, G = GROM; anything else is taken as a ROM image
+static int too_big(char *msg, int msglen, const char *name, const char *what, uint32_t n, uint32_t max)
+{
+    snprintf(msg, msglen, "%s: %s of %u bytes, the core keeps %u KB%s", name, what, (unsigned)n, (unsigned)(max >> 10),
+             max == CART_ROM_MAX ? " (larger bank-switched cartridges do not fit yet)" : "");
+    return 1;
+}
+
+// .bin: one file of the set into the image (C at 0, D at 8 KB, 8/9 at 0, G into the GROMs)
+static int bin_part(CoreCtx *c, CartImg *img, const char *path, char kind, char *msg, int msglen)
+{
+    uint64_t size = 0; bool dir = false;
+    if (!c->fs->stat(path, &size, &dir) || dir) { snprintf(msg, msglen, "cannot open %s", path); return 1; }
+    uint8_t *dst = kind == 'G' ? img->grom : (kind == 'D' ? img->rom + 8192 : img->rom);
+    uint32_t max = kind == 'G' ? CART_GROM_MAX : (kind == 'D' ? 8192u : CART_ROM_MAX);
+    if (size > max) return too_big(msg, msglen, base_name(path), kind == 'G' ? "GROM" : "ROM", (uint32_t)size, max);
+    int n = c->fs->load(path, dst, max);
+    if (n <= 0) { snprintf(msg, msglen, "cannot read %s", path); return 1; }
+    if (kind == 'G') img->gromlen = (uint32_t)n;
+    else if (kind == 'D') img->romlen = 8192 + (uint32_t)n;                  // bank 1; bank 0 is the C file (or empty)
+    else { if ((uint32_t)n > img->romlen) img->romlen = (uint32_t)n; if (kind == '9') img->flags |= CART_INV; }   // C, 8, 9 from bank 0
+    return 0;
+}
+
+// the letter before ".bin": C D 8 9 = ROM, G = GROM; anything else is taken as a ROM image
 static char cart_kind(const char *path, int *at)
 {
     int l = (int)strlen(path);
@@ -551,39 +591,224 @@ static char cart_kind(const char *path, int *at)
     if (l < 5) return 'C';
     char k = path[l - 5];
     if (k >= 'a' && k <= 'z') k = (char)(k - 32);
-    if (k == 'C' || k == '8' || k == '9' || k == 'G') { *at = l - 5; return k; }
+    if (k == 'C' || k == 'D' || k == '8' || k == '9' || k == 'G') { *at = l - 5; return k; }
     return 'C';
+}
+
+// the sibling with letter k (upper or lower case), if it is there
+static bool sibling(CoreCtx *c, const char *path, int at, char k, char *out, int n)
+{
+    snprintf(out, n, "%s", path);
+    uint64_t sz; bool dir;
+    for (int lc = 0; lc < 2; lc++) {
+        out[at] = lc ? (char)((k >= 'A' && k <= 'Z') ? k + 32 : k) : k;
+        if (c->fs->stat(out, &sz, &dir) && !dir) return true;
+    }
+    return false;
+}
+
+static int load_bin(CoreCtx *c, CartImg *img, const char *path, char *msg, int msglen)
+{
+    int at;
+    char kind = cart_kind(path, &at);
+    if (bin_part(c, img, path, kind, msg, msglen)) return 1;
+    if (at < 0) return 0;
+    char p2[FS_PATH_MAX];
+    // the ROM side of the set: C (+ D) or 8 or 9; the GROM side: G
+    if (kind == 'G') {
+        if (sibling(c, path, at, 'C', p2, sizeof(p2))) {
+            if (bin_part(c, img, p2, 'C', msg, msglen)) return 1;
+            if (sibling(c, path, at, 'D', p2, sizeof(p2)) && bin_part(c, img, p2, 'D', msg, msglen)) return 1;
+        } else if (sibling(c, path, at, '8', p2, sizeof(p2))) { if (bin_part(c, img, p2, '8', msg, msglen)) return 1; }
+        else if (sibling(c, path, at, '9', p2, sizeof(p2))) { if (bin_part(c, img, p2, '9', msg, msglen)) return 1; }
+    } else {
+        if (kind == 'C' && sibling(c, path, at, 'D', p2, sizeof(p2)) && bin_part(c, img, p2, 'D', msg, msglen)) return 1;
+        if (kind == 'D' && sibling(c, path, at, 'C', p2, sizeof(p2)) && bin_part(c, img, p2, 'C', msg, msglen)) return 1;
+        if (sibling(c, path, at, 'G', p2, sizeof(p2)) && bin_part(c, img, p2, 'G', msg, msglen)) return 1;
+    }
+    return 0;
+}
+
+// .m99 (MiSTer TI-99/4A core): type 0 normal, 1 MBX, 2 paged377, 3 paged378, 4 paged379 (inverted), 5 MiniMemory
+static int load_m99(CoreCtx *c, CartImg *img, const char *path, char *msg, int msglen)
+{
+    const char *nm = base_name(path);
+    CoreFile *f = c->fs->open(path, false);
+    if (!f) { snprintf(msg, msglen, "cannot open %s", path); return 1; }
+    uint8_t h[100];
+    uint32_t size = (uint32_t)f->size();
+    int r = 1;
+    if (size < 100 || !f->read(0, h, 100) || memcmp(h, "M99", 3)) snprintf(msg, msglen, "%s: not an M99 image (no \"M99\" header)", nm);
+    else if (h[4] > 5) snprintf(msg, msglen, "%s: M99 cartridge type %u is not known", nm, h[4]);
+    else {
+        uint32_t rom = (uint32_t)((h[5] << 8) | h[6]) * 8192u, grom = (uint32_t)((h[7] << 8) | h[8]) * 8192u;
+        if (100 + rom > size) rom = size > 100 ? size - 100 : 0;
+        if (100 + rom + grom > size) grom = size - 100 - rom;
+        if (rom > CART_ROM_MAX) too_big(msg, msglen, nm, "ROM", rom, CART_ROM_MAX);
+        else if (grom > CART_GROM_MAX) too_big(msg, msglen, nm, "GROM", grom, CART_GROM_MAX);
+        else if ((rom && !f->read(100, img->rom, rom)) || (grom && !f->read(100 + rom, img->grom, grom))) snprintf(msg, msglen, "cannot read %s", nm);
+        else {
+            img->romlen = rom; img->gromlen = grom;
+            img->flags = h[4] == 1 ? CART_MBX : (h[4] == 4 ? CART_INV : (h[4] == 5 ? CART_MM : 0));
+            r = 0;
+        }
+    }
+    c->fs->close(f);
+    return r;
+}
+
+// ---- .rpk: the zip (central directory, stored or deflated members) and its layout.xml
+extern "C" size_t tinfl_decompress_mem_to_mem(void *out, size_t out_len, const void *in, size_t in_len, int flags);
+static uint16_t ru16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
+static uint32_t ru32(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
+
+// the member `want` (case ignored) into dst (at most max bytes): its size, or -1 with msg set
+static int zip_get(CoreFile *f, const char *want, uint8_t *dst, uint32_t max, char *msg, int msglen)
+{
+    uint32_t size = (uint32_t)f->size();
+    uint32_t tail_n = size < 22u + 65535u ? size : 22u + 65535u;
+    if (size < 22) { snprintf(msg, msglen, "not a zip file"); return -1; }
+    uint8_t *tail = new uint8_t[tail_n];
+    int eocd = -1;
+    if (f->read(size - tail_n, tail, tail_n))
+        for (int i = (int)tail_n - 22; i >= 0; i--)
+            if (ru32(tail + i) == 0x06054b50u) { eocd = i; break; }
+    if (eocd < 0) { delete[] tail; snprintf(msg, msglen, "not a zip file"); return -1; }
+    uint16_t entries = ru16(tail + eocd + 10);
+    uint32_t cd_size = ru32(tail + eocd + 12), cd_off = ru32(tail + eocd + 16);
+    delete[] tail;
+    if (cd_size > 65536u || cd_off > size || cd_size > size - cd_off) { snprintf(msg, msglen, "the zip directory is unusable"); return -1; }
+    uint8_t *cd = new uint8_t[cd_size ? cd_size : 1];
+    if (!f->read(cd_off, cd, cd_size)) { delete[] cd; snprintf(msg, msglen, "cannot read the zip directory"); return -1; }
+    int got = -2;
+    uint32_t at = 0;
+    for (int i = 0; i < entries && at + 46 <= cd_size && ru32(cd + at) == 0x02014b50u; i++) {
+        uint16_t flags = ru16(cd + at + 8), method = ru16(cd + at + 10);
+        uint32_t comp = ru32(cd + at + 20), raw = ru32(cd + at + 24), local = ru32(cd + at + 42);
+        uint16_t nlen = ru16(cd + at + 28), elen = ru16(cd + at + 30), clen = ru16(cd + at + 32);
+        if (at + 46u + nlen > cd_size) break;
+        bool match = strlen(want) == nlen && !strncasecmp((const char *)cd + at + 46, want, nlen);
+        at += 46u + nlen + elen + clen;
+        if (!match) continue;
+        if (flags & 1) { snprintf(msg, msglen, "%s in the zip is encrypted", want); got = -1; break; }
+        if (method != 0 && method != 8) { snprintf(msg, msglen, "%s in the zip is not stored or deflated", want); got = -1; break; }
+        if (raw > max) { snprintf(msg, msglen, "%s: %u bytes, the core keeps %u KB here", want, (unsigned)raw, (unsigned)(max >> 10)); got = -1; break; }
+        uint8_t lh[30];
+        if (!f->read(local, lh, 30) || ru32(lh) != 0x04034b50u) { snprintf(msg, msglen, "the zip member %s is unusable", want); got = -1; break; }
+        uint32_t data = local + 30u + ru16(lh + 26) + ru16(lh + 28);
+        if (data > size || comp > size - data) { snprintf(msg, msglen, "the zip member %s is unusable", want); got = -1; break; }
+        uint8_t *in = new uint8_t[comp ? comp : 1];
+        bool ok = f->read(data, in, comp);
+        if (ok && method == 0) { if (comp != raw) ok = false; else memcpy(dst, in, raw); }
+        else if (ok) ok = tinfl_decompress_mem_to_mem(dst, raw, in, comp, 4 /* TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF */) == raw;
+        delete[] in;
+        if (!ok) { snprintf(msg, msglen, "%s in the zip could not be unpacked", want); got = -1; break; }
+        got = (int)raw;
+        break;
+    }
+    delete[] cd;
+    if (got == -2) { snprintf(msg, msglen, "%s is not in the zip", want); got = -1; }
+    return got;
+}
+
+// the value of attribute `name` inside one tag (text between '<' and '>'), into out
+static bool xml_attr(const char *tag, int taglen, const char *name, char *out, int n)
+{
+    int nl = (int)strlen(name);
+    for (int i = 0; i + nl + 2 < taglen; i++) {
+        if ((i == 0 || tag[i - 1] == ' ' || tag[i - 1] == '\t' || tag[i - 1] == '\n' || tag[i - 1] == '\r') && !strncmp(tag + i, name, nl)) {
+            int j = i + nl;
+            while (j < taglen && (tag[j] == ' ' || tag[j] == '\t')) j++;
+            if (j >= taglen || tag[j] != '=') continue;
+            j++;
+            while (j < taglen && (tag[j] == ' ' || tag[j] == '\t')) j++;
+            if (j >= taglen || (tag[j] != '"' && tag[j] != '\'')) continue;
+            char q = tag[j++];
+            int k = 0;
+            while (j < taglen && tag[j] != q && k < n - 1) out[k++] = tag[j++];
+            out[k] = 0;
+            return true;
+        }
+    }
+    return false;
+}
+
+static int load_rpk(CoreCtx *c, CartImg *img, const char *path, char *msg, int msglen)
+{
+    const char *nm = base_name(path);
+    CoreFile *f = c->fs->open(path, false);
+    if (!f) { snprintf(msg, msglen, "cannot open %s", path); return 1; }
+    static char xml[16384];
+    char err[120];
+    int n = zip_get(f, "layout.xml", (uint8_t *)xml, sizeof(xml) - 1, err, sizeof(err));
+    if (n < 0) { c->fs->close(f); snprintf(msg, msglen, "%s: %s", nm, err); return 1; }
+    xml[n] = 0;
+    enum { NRES = 8 };
+    char res_id[NRES][24], res_file[NRES][64], pcb[24] = "", sock_rom[24] = "", sock_rom2[24] = "", sock_grom[24] = "";
+    int nres = 0;
+    for (const char *p = xml; (p = strchr(p, '<')) != 0; ) {
+        const char *e = strchr(p, '>');
+        if (!e) break;
+        int len = (int)(e - p);
+        char id[24], v[64];
+        if (!strncmp(p, "<rom", 4) && (p[4] == ' ' || p[4] == '\t' || p[4] == '\n' || p[4] == '\r') && nres < NRES &&
+            xml_attr(p, len, "id", id, sizeof(id)) && xml_attr(p, len, "file", v, sizeof(v))) {
+            snprintf(res_id[nres], sizeof(res_id[nres]), "%s", id);
+            snprintf(res_file[nres], sizeof(res_file[nres]), "%s", v);
+            nres++;
+        } else if (!strncmp(p, "<pcb", 4)) xml_attr(p, len, "type", pcb, sizeof(pcb));
+        else if (!strncmp(p, "<socket", 7) && xml_attr(p, len, "id", id, sizeof(id)) && xml_attr(p, len, "uses", v, sizeof(v))) {
+            if (!strcmp(id, "rom_socket")) snprintf(sock_rom, sizeof(sock_rom), "%s", v);
+            else if (!strcmp(id, "rom2_socket")) snprintf(sock_rom2, sizeof(sock_rom2), "%s", v);
+            else if (!strcmp(id, "grom_socket")) snprintf(sock_grom, sizeof(sock_grom), "%s", v);
+        }
+        p = e + 1;
+    }
+    int r = 1;
+    if (!strcmp(pcb, "standard") || !strcmp(pcb, "paged") || !strcmp(pcb, "paged378") || !strcmp(pcb, "paged377")) img->flags = 0;
+    else if (!strcmp(pcb, "paged379i")) img->flags = CART_INV;
+    else if (!strcmp(pcb, "minimem")) img->flags = CART_MM;
+    else if (!strcmp(pcb, "mbx")) img->flags = CART_MBX;
+    else { c->fs->close(f); snprintf(msg, msglen, "%s: board type \"%s\" is not supported", nm, pcb[0] ? pcb : "(none)"); return 1; }
+    const char *sockets[3] = { sock_rom, sock_rom2, sock_grom };
+    for (int s = 0; s < 3; s++) {
+        if (!sockets[s][0]) continue;
+        int k = -1;
+        for (int i = 0; i < nres; i++) if (!strcmp(res_id[i], sockets[s])) k = i;
+        if (k < 0) { snprintf(msg, msglen, "%s: layout.xml names ROM \"%s\" but does not define it", nm, sockets[s]); goto out; }
+        uint8_t *dst = s == 0 ? img->rom : (s == 1 ? img->rom + 8192 : img->grom);
+        uint32_t max = s == 0 ? CART_ROM_MAX : (s == 1 ? 8192u : CART_GROM_MAX);
+        int got = zip_get(f, res_file[k], dst, max, err, sizeof(err));
+        if (got < 0) { snprintf(msg, msglen, "%s: %s", nm, err); goto out; }
+        if (s == 0 && (uint32_t)got > img->romlen) img->romlen = (uint32_t)got;
+        if (s == 1) img->romlen = 8192u + (uint32_t)got;
+        if (s == 2) img->gromlen = (uint32_t)got;
+    }
+    r = 0;
+out:
+    c->fs->close(f);
+    return r;
+}
+
+static bool ext_is(const char *path, const char *ext)
+{
+    int l = (int)strlen(path), e = (int)strlen(ext);
+    return l >= e && !strcasecmp(path + l - e, ext);
 }
 
 static int op_cart(CoreCtx *c, const OpArgs &a, OpOut &o)
 {
     Ti99State *st = ti99_state(c);
     const char *path = a.s(0);
-    int at;
-    char kind = cart_kind(path, &at);
-    cart_clear(c);
-    st->cart = false;
-    if (cart_load_part(c, path, kind, o.msg, o.msglen)) return OPE_FAILED;
-    if (at >= 0) {                                                    // the other half of the pair, if it is there
-        static const char other_rom[] = { 'C', '8', '9' };
-        char p2[FS_PATH_MAX];
-        snprintf(p2, sizeof(p2), "%s", path);
-        uint64_t sz; bool dir;
-        if (kind == 'G') {
-            for (char k : other_rom) {
-                for (int lc = 0; lc < 2; lc++) {
-                    p2[at] = lc ? (char)(k >= 'A' ? k + 32 : k) : k;
-                    if (c->fs->stat(p2, &sz, &dir) && !dir) { if (cart_load_part(c, p2, k, o.msg, o.msglen)) return OPE_FAILED; goto done; }
-                }
-            }
-        } else {
-            for (int lc = 0; lc < 2; lc++) {
-                p2[at] = lc ? 'g' : 'G';
-                if (c->fs->stat(p2, &sz, &dir) && !dir) { if (cart_load_part(c, p2, 'G', o.msg, o.msglen)) return OPE_FAILED; break; }
-            }
-        }
+    CartImg *img = cart_img();
+    int r = ext_is(path, ".rpk") ? load_rpk(c, img, path, o.msg, o.msglen)
+          : ext_is(path, ".m99") ? load_m99(c, img, path, o.msg, o.msglen)
+          : load_bin(c, img, path, o.msg, o.msglen);
+    if (r || cart_install(c, img, base_name(path), o.msg, o.msglen)) {
+        st->cart = false;
+        st->cart_name[0] = 0;
+        return OPE_FAILED;
     }
-done:
     st->cart = true;
     fs_short_name(st->cart_name, sizeof(st->cart_name), base_name(path));
     return boot_cold_reset(c, o.msg, o.msglen) ? OPE_FAILED : OPE_OK;
@@ -686,7 +911,8 @@ static const FileAction disk_actions[] = {
 static const FileAction tape_actions[] = { { "Insert tape (CS1)", "ti99.tape_insert", file_only, 1, true } };
 static const FileAction cart_actions[] = { { "Insert cartridge and reset", "ti99.cart", file_only, 1, true } };
 static const FileType filetypes[] = {
-    { ".dsk", disk_actions, 4 }, { ".tap", tape_actions, 1 }, { ".wav", tape_actions, 1 }, { ".bin", cart_actions, 1 },
+    { ".dsk", disk_actions, 4 }, { ".tap", tape_actions, 1 }, { ".wav", tape_actions, 1 }, { ".bin", cart_actions, 1 }, { ".rpk", cart_actions, 1 },
+    { ".m99", cart_actions, 1 },
 };
 
 static const MediaSlot media[] = {
@@ -694,7 +920,7 @@ static const MediaSlot media[] = {
     { "DSK2", "ti99.dsk2.image", "ti99.eject", drive1, 1, 0, ".dsk", "Mount DSK2", "Create blank TI disk" },
     { "DSK3", "ti99.dsk3.image", "ti99.eject", drive2, 1, 0, ".dsk", "Mount DSK3", "Create blank TI disk" },
     { "Tape", "ti99.tape.image", "ti99.tape_eject", 0, 0, 0, ".tap,.wav", "Insert tape (CS1)", "Tape: Save recording", "Tape: Rewind,Tape: Save recording" },
-    { "Cartridge", "ti99.cart.image", "ti99.cart_remove", 0, 0, 0, ".bin", "Insert cartridge and reset", 0, 0, true },
+    { "Cartridge", "ti99.cart.image", "ti99.cart_remove", 0, 0, 0, ".bin,.rpk,.m99", "Insert cartridge and reset", 0, 0, true },
 };
 
 // Three disk drives and a cassette recorder; no SIO, no IEC, no C64 cartridge port: a library of another machine's media is refused here.
@@ -764,7 +990,7 @@ const CoreDesc ti99_desc = {
     roms, 7,
     settings, 4,
     tasks, (int)(sizeof(tasks) / sizeof(tasks[0])),
-    filetypes, (int)(sizeof(filetypes) / sizeof(filetypes[0])),   // .dsk (DSK1-3), .tap / .wav (CS1), .bin (cartridge ROM / GROM)
+    filetypes, (int)(sizeof(filetypes) / sizeof(filetypes[0])),   // .dsk (DSK1-3), .tap / .wav (CS1), .bin / .rpk / .m99 (cartridges)
     media, (int)(sizeof(media) / sizeof(media[0])),
     // 280 x 240 shown 3 x 3 (840 x 720, the generic application allows 1..3; the Scale setting of the video service fits or fills the screen from there),
     // centred on 1920 x 1080; the buffers are the core's reset values of FB_BASE / FB_STRIDE

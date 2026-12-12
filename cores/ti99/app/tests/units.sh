@@ -11,7 +11,7 @@ for i in "${INC[@]}"; do case "$i" in "-I$T/drv"|-DGOLDEN_DIR=*) ;; *) INC_TI99+
 ti99app() { local INC=("${INC_TI99[@]}") CORE_TESTS="$TESTS_TI99" CA_APP=ti99 APPLIB="$TI99LIB"; "$@"; }
 # T239.5 D4, D16: the TI-99/4A's units, built as its app (ti99app: its library cores/ti99/app/lib and its own table, the group ti99) - the units its TOML B
 # (cores/ti99/app/sdk.toml) names for the steps 2 and 8 to 10 of its lane. The sources are the app's own: ti99.cc and the base's (no other core).
-TI99C="ti99.cc menuctl.cc picklist.cc filemgr.cc menukeytab.cc menuflows.cc menuvlist.cc lineedit.cc menutree.cc $BASEL"
+TI99C="ti99.cc ti99_tinfl.c menuctl.cc picklist.cc filemgr.cc menukeytab.cc menuflows.cc menuvlist.cc lineedit.cc menutree.cc $BASEL"
 TI99D="desc_check.cc overlay.cc descrec.cc $TI99C"
 ti99app run ti99 test_ti99.cc $TI99C
 ti99app run ti99_memops test_memops.cc $SVC $TI99D

@@ -79,8 +79,8 @@ int main()
     CHECK_EQ(d.freeze.reg_status, TI99_STATUS); CHECK_EQ(d.freeze.mask, TI99_ST_HELD);
 
     // what the menu has: five ROMs and the disk controller's two DSR halves (optional), four settings on bits of CFG, the tasks of the media,
-    // four file types (.dsk, .tap, .wav, .bin), five media rows (DSK1-3, Tape, Cartridge)
-    CHECK_EQ(d.nroms, 7); CHECK_EQ(d.nsettings, 4); CHECK_EQ(d.ntasks, 10); CHECK_EQ(d.nfiletypes, 4); CHECK_EQ(d.nmedia, 5);
+    // six file types (.dsk, .tap, .wav, .bin, .rpk, .m99), five media rows (DSK1-3, Tape, Cartridge)
+    CHECK_EQ(d.nroms, 7); CHECK_EQ(d.nsettings, 4); CHECK_EQ(d.ntasks, 10); CHECK_EQ(d.nfiletypes, 6); CHECK_EQ(d.nmedia, 5);
     CHECK(!d.roms[5].required && !d.roms[6].required);
     CHECK_STR(d.settings[3].key, "Disk controller"); CHECK_EQ(d.settings[3].def, 1); CHECK_EQ(d.settings[3].bind->shift, 3);
     CHECK(has(core, "\\.enable_fdc\\(cfg_s2\\[3\\]\\)"));
@@ -238,6 +238,55 @@ int main()
         for (int i = 0; i < 6144; i++) same = same && io.wb[0x100000 + 3 * 0x2000 + i] == grom[i];
         CHECK(same);
         CHECK_EQ(io.wb[0x030000], 0x10);                             // bank mask width 1, not inverted
+
+        // the TI's own set of three files: PAGEDC.bin (bank 0), PAGEDD.bin (bank 1), PAGEDG.bin; picking the D file finds the other two
+        std::vector<uint8_t> pc(8192), pd(8192), pg(6000);
+        for (size_t i = 0; i < pc.size(); i++) { pc[i] = (uint8_t)(i * 3); pd[i] = (uint8_t)(i * 11 + 7); }
+        for (size_t i = 0; i < pg.size(); i++) pg[i] = (uint8_t)(i * 13);
+        fs.put("/usb0/PAGEDC.bin", pc); fs.put("/usb0/PAGEDD.bin", pd); fs.put("/usb0/PAGEDG.bin", pg);
+        OpIn cd = in_str("path", "/usb0/PAGEDD.bin");
+        ops_call(&c, "ti99.cart", &cd, 1, &res);
+        same = true;
+        for (int i = 0; i < 8192; i++) same = same && io.wb[0x200000 + i] == pc[i] && io.wb[0x202000 + i] == pd[i];
+        for (int i = 0; i < 6000; i++) same = same && io.wb[0x100000 + 3 * 0x2000 + i] == pg[i];
+        CHECK(same);
+        CHECK_EQ(io.wb[0x030000], 0x10);
+
+        // MAME's .rpk: the zip (stored and deflated members) and layout.xml's pcb "paged" with grom, rom and rom2 sockets
+        {
+#include "rpk_fixture.inc"
+            fs.put("/usb0/test.rpk", std::vector<uint8_t>(rpk_fixture, rpk_fixture + sizeof(rpk_fixture)));
+            OpIn rp = in_str("path", "/usb0/test.rpk");
+            ops_call(&c, "ti99.cart", &rp, 1, &res);
+            same = true;
+            for (int i = 0; i < 8192; i++) same = same && io.wb[0x200000 + i] == (uint8_t)(i * 5 + 1) && io.wb[0x202000 + i] == (uint8_t)(i * 7 + 3);
+            for (int i = 0; i < 6144; i++) same = same && io.wb[0x100000 + 3 * 0x2000 + i] == (uint8_t)(i * 9 + 2);
+            for (int i = 0; i < 10000 - 8192; i++) same = same && io.wb[0x100000 + 4 * 0x2000 + i] == (uint8_t)((i + 8192) * 9 + 2);
+            CHECK(same);
+            CHECK_EQ(io.wb[0x030000], 0x10);
+        }
+
+        // the MiSTer core's .m99: header, 32 KB of ROM (paged379, inverted), 8 KB of GROM
+        {
+            std::vector<uint8_t> m(100 + 32768 + 8192, 0);
+            memcpy(m.data(), "M99", 3); m[3] = 0; m[4] = 4; m[5] = 0; m[6] = 4; m[7] = 0; m[8] = 1; m[98] = 0xFF; m[99] = 0xFF;
+            for (int i = 0; i < 32768; i++) m[100 + i] = (uint8_t)(i * 17 + 5);
+            for (int i = 0; i < 8192; i++) m[100 + 32768 + i] = (uint8_t)(i * 19 + 1);
+            fs.put("/usb0/game.m99", m);
+            OpIn mp = in_str("path", "/usb0/game.m99");
+            ops_call(&c, "ti99.cart", &mp, 1, &res);
+            same = true;
+            for (int i = 0; i < 32768; i++) same = same && io.wb[0x200000 + i] == (uint8_t)(i * 17 + 5);
+            for (int i = 0; i < 6144; i++) same = same && io.wb[0x100000 + 3 * 0x2000 + i] == (uint8_t)(i * 19 + 1);
+            CHECK(same);
+            CHECK_EQ(io.wb[0x030000], 0x28);                         // 4 banks: width 2, inverted
+            // too large: 64 KB of ROM is refused with a message, nothing is half loaded
+            m.assign(100 + 65536, 0); memcpy(m.data(), "M99", 3); m[6] = 8;
+            fs.put("/usb0/big.m99", m);
+            OpIn bp = in_str("path", "/usb0/big.m99");
+            CHECK_EQ(ops_call(&c, "ti99.cart", &bp, 1, &res), OPE_FAILED);
+            CHECK(has(std::string(res.msg), "32 KB"));
+        }
         delete c.ops;
     }
     DONE("test_ti99");

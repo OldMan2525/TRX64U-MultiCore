@@ -28,13 +28,16 @@ reported in the core menu.
   makes it ready; it runs only while the TI's motor is on, so `OLD CS1` and pressing ENTER at "PRESS CASSETTE PLAY" is all. `SAVE CS1` is recorded
   (the cassette output decoded into bytes); when the TI stops the motor the menu says how many bytes were recorded and "Tape: Save recording" writes a
   `.tap` (answer N to "CHECK TAPE"). "Tape: Rewind" plays the tape from the start again.
-- **Cartridges:** plain images `.bin`: `...C.bin` / `...8.bin` (ROM at >6000, up to 4 banks of 8 KB = 32 KB, `...9.bin` inverted bank order) and `...G.bin`
-  (GROMs 3-7, 8 KB per GROM in the file: Extended BASIC fits); the other half of a C/G pair with the same name is loaded too. "Insert cartridge and reset"; "Remove cartridge".
-  `.rpk` (zip) is not read yet.
+- **Cartridges:** "Insert cartridge and reset" on any of
+  - `.bin` sets: `...C.bin` (ROM bank 0), `...D.bin` (bank 1), `...8.bin` / `...9.bin` (banked ROM, 9 = inverted order), `...G.bin` (GROMs 3-7,
+    8 KB per GROM in the file); the other files of the set with the same name are loaded with the one picked.
+  - MAME `.rpk` (zip with `layout.xml`; boards standard, paged, paged377, paged378, paged379i, minimem, mbx), read as Mega99 reads them.
+  - MiSTer `.m99` (Tools/createImage.py: 100-byte header with the board type, then ROM and GROM).
+  The core keeps 32 KB of ROM and 5 GROMs: bigger cartridges (many FinalGROM 99 images) are refused with a message. "Remove cartridge" empties it.
 
 ## Not tested yet / not done
 - Sound (TMS9919 and speech), joysticks, the turbo and 32K RAM card settings.
-- `.rpk` cartridges, bank-switched cartridges over 32 KB, the p-code card; the TIPI and speech parts are left out of the build.
+- Cartridges over 32 KB of ROM (they would need the DDR2), GROM-emulating boards (gromemu), the p-code card; the TIPI and speech parts are left out of the build.
 - Disk, cassette and `.bin` cartridges are built and checked in simulation and in the app's unit tests only (see above).
 - PAL / NTSC timing in all four System Modes (the clock follows the System Mode, but only one mode was run on a screen).
 

@@ -213,7 +213,7 @@ mounted_tasks = "Tape: Rewind,Tape: Save recording"
 name = "Cartridge"
 state = "ti99.cart.image"
 eject_op = "ti99.cart_remove"
-exts = ".bin"
+exts = ".bin,.rpk,.m99"
 mount = "Insert cartridge and reset"
 eject_closes = true
 
@@ -254,9 +254,27 @@ ext = ".wav"
   bind = [ { arg = "path", file = true } ]
   closes_menu = true
 
-# ...C.bin / ...8.bin / ...9.bin: ROM at >6000; ...G.bin: GROMs 3-7; the other half of a pair is loaded with it
+# ...C.bin / ...D.bin / ...8.bin / ...9.bin: ROM at >6000; ...G.bin: GROMs 3-7; the other files of the set are loaded with it
 [[filetype]]
 ext = ".bin"
+  [[filetype.action]]
+  label = "Insert cartridge and reset"
+  op = "ti99.cart"
+  bind = [ { arg = "path", file = true } ]
+  closes_menu = true
+
+# MAME's .rpk (zip with layout.xml)
+[[filetype]]
+ext = ".rpk"
+  [[filetype.action]]
+  label = "Insert cartridge and reset"
+  op = "ti99.cart"
+  bind = [ { arg = "path", file = true } ]
+  closes_menu = true
+
+# the MiSTer TI-99/4A core's .m99 (ROM and GROM in one file, with the board type)
+[[filetype]]
+ext = ".m99"
   [[filetype.action]]
   label = "Insert cartridge and reset"
   op = "ti99.cart"
