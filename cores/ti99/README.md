@@ -1,5 +1,8 @@
 # TI-99/4A core (experimental)
 
+**Large core** (from v0.3.2 on, T284 / issue #321): one full bitstream with its own copy of the host (`mono/`, built by `mono/build.sh`,
+descriptor `mono/core.toml`), started by the host menu like the other large cores; no partition, so it no longer depends on the host's key.
+
 A community-built core, ported from [zeldin/Mega99](https://github.com/zeldin/Mega99) (LGPL-3.0) by [OldMan2525](https://github.com/OldMan2525) with Claude's help,
 as an early effort and a proof that a core can be built on this host without the maintainers' involvement.
 It is **experimental**: it boots to the TI title screen and TI BASIC and takes keyboard input on a C64 Ultimate. Everything

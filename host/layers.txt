@@ -141,7 +141,7 @@ cores/cpc
 cores/c64scpu
 cores/c1541
 cores/vc20
-cores/ti99/sim
+cores/ti99
 cores/atari800/sim
 cores/atari800/roms
 cores/apple2/sim

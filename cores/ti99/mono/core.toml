@@ -1,0 +1,11 @@
+id           = "ti99"
+name         = "TI-99/4A"
+version      = "0.1.0"
+contract     = 2
+app          = "blueprint"     # the generic core application; the core's own app is linked from cores/ti99/app/sdk.toml (cores/ti99/app/lib/ti99.cc, T280)
+order        = 23              # provisional (coordinator, 2026-12-03): ColecoVision 22, TI-99/4A 23, Defender 24; Alex decides
+delivery     = "cfw"           # a LARGE core (T284, issue #321: the DFX cores move before 0.4.x): this file is the only descriptor, cores/ti99/mono/build_mono.tcl, lane large-ti99
+mono_env     = ["TRX_FEATURES=jtag"]   # the host features are the DFX build's (jtag on, UCI and UDP streams off)
+experimental = true            # community port of zeldin/Mega99 (LGPL-3.0): never on a release set until Alex says so
+sources      = ["cores/ti99", ":(exclude)cores/ti99/sim"]
+roms         = ["994a_rom_hb.u610", "994a_rom_lb.u611", "994a_grom0.u500", "994a_grom1.u501", "994a_grom2.u502", "fdc_dsr.u26", "fdc_dsr.u27"]   # names only: never in the repository, the CI or a .cor; from the stick (MAME ti99_4a.zip)

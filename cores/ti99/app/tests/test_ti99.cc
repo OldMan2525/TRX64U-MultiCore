@@ -1,5 +1,5 @@
 // The TI-99/4A descriptor (T280) against the code it describes. The numbers (ID, register offsets, status bit, buffer defaults, picture size) are read from
-// cores/ti99/rtl/trx/ti99_regs.v and cores/ti99/rtl/trx/ti99_core.v, the name from core.toml; a descriptor that disagrees with any of them fails. The start sequence
+// cores/ti99/rtl/trx/ti99_regs.v and cores/ti99/rtl/trx/ti99_core.v, the name from mono/core.toml; a descriptor that disagrees with any of them fails. The start sequence
 // (held, then released last) and the five ROM operations (the aperture's wishbone address, the size check, the read-back) run against the register model.
 #include <fstream>
 #include <sstream>
@@ -39,7 +39,7 @@ int main()
     const CoreDesc &d = ti99_desc;
     std::string regs = rtl_literal(slurp("cores/ti99/rtl/trx/ti99_regs.v"));   // T264 S2: the decode names its offsets by constants
     std::string core = slurp("cores/ti99/rtl/trx/ti99_core.v");
-    std::string toml = slurp("cores/ti99/core.toml");
+    std::string toml = slurp("cores/ti99/mono/core.toml");
     CHECK(!regs.empty() && !core.empty() && !toml.empty());
 
     // identity: the four bytes of the window, byte 0 first, are what the register block answers
