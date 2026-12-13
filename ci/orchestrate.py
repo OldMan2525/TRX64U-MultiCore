@@ -105,7 +105,7 @@ def matrix_lanes(plan, lanes):
     L = plan.get("lanes") or {}
     named = set(plan.get("dfx", [])) | set(plan.get("large", [])) | set(L.get("dfx", [])) | set(L.get("large", []))
     every = bool(plan.get("all") or plan.get("tests"))
-    if (plan.get("apps") or {}).get("host"):
+    if (plan.get("apps") or {}).get("host") and not plan.get("version_only"):     # T293: no host-emu job on a version-only push, so no lane only for it
         named.add(HOST_EMU_CORE)
     return [(c, k) for c, k in lanes if every or c in named]
 

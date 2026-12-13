@@ -1,4 +1,4 @@
-// T271 (S2, S4, S5, S6, S7, S8; D5, D7, D12, D14, D16): the app patches in the host core, over a fake file system whose files are the real ones of tests/hostapp/mktxptest.py
+// T271 (S2, S4, S5, S6, S7, S8; D5, D7, D12, D14, D16) and T292 P2 (S3, S4: the .txp made from an application-only firmware file): the app patches in the host core, over a fake file system whose files are the real ones of tests/hostapp/mktxptest.py
 // (patches from tools/txp_pack.py, a vendor-style .ue2 and a large .cor made from the bitstreams the patches name). The functions are the board's: the entry's bitstream hash
 // (hc_bitsha_file, stored when the entry is added), the registering and the delete of the file browser (host_core_flow_fileops.cc over fileops.cc), the Config overlay
 // (host_core_cfgov.cc), the default and the start (host_core.cc, hc_start_sequence with the stubs of legacy_stage), the ESP32 question and its remembered pair
@@ -8,10 +8,13 @@
 #include "host_core_cfgov.h"
 #include "host_core_txp.h"
 #include "host_core_flow_fileops.h"
+#include "host_core_flow_convert.h"
 #include "host_core_flow.h"
 #include "host_core_flow_util.h"
 #include "host_core_flow_wifi.h"
 #include "hostfs.h"
+#include "cfw.h"
+#include "txp.h"
 #include "configlist.h"
 #include "keyboard.h"
 #include <stdio.h>
@@ -245,9 +248,40 @@ void hp_line(HcPage *pg, int i, int tone, const char *text)
     snprintf(pg->line[i], sizeof(pg->line[i]), "%s", text);
     pg->lcol[i] = (uint8_t)tone;
 }
+// the stepping of a job and the page helpers, as host_core_flow.cc has them: the patch job (host_core_flow_patch.cc) runs here with a key list and a screen that only remembers its last page
+static HcJob *g_cur_job;
+HcJob *hc_job_current(void) { return g_cur_job; }
+void HcJob::note_page(const HcPage &p) { page = p; pages++; }
+int HcJob::poll_key()
+{
+    if (!in_used_ && in_.key >= 0) { in_used_ = true; return in_.key; }
+    return env.getch(env.ctx);
+}
+int HcJob::poll_key_nowait()
+{
+    if (!in_used_ && in_.key >= 0) { in_used_ = true; return in_.key; }
+    return env.getch_nowait(env.ctx);
+}
+bool HcJob::step(const HcJobIn &in)
+{
+    if (state == HCJ_DONE) return true;
+    in_ = in;
+    if (pc == 0) in_.key = -1;
+    in_used_ = false;
+    HcJob *prev = g_cur_job;
+    g_cur_job = this;
+    bool d = run();
+    g_cur_job = prev;
+    return d;
+}
 namespace hcf {
 void flog(const HcFlowEnv &, const char *, ...) { }
 const char *base_of(const char *p) { const char *s = strrchr(p, '/'); return s ? s + 1 : p; }
+void hook(const HcFlowEnv &, int, uint64_t, uint64_t) { }
+void draw(const HcFlowEnv &e, const HcPage &pg, bool) { if (HcJob *j = hc_job_current()) j->note_page(pg); }
+void idle(const HcFlowEnv &) { }
+void sleep_ms(const HcFlowEnv &, int) { }
+bool abort_key(const HcFlowEnv &) { return false; }
 }
 
 static std::string str(const char *s) { return s ? s : ""; }
@@ -260,6 +294,70 @@ static void settle(void)
             hc_lazy_icon_done(u.index);                          // the screen loads the picture, then says so
         }
     }
+}
+
+// The patch job (P on an application-only firmware file) driven with a list of keys, one per step; returns the pages it drew (the last one on top)
+// the file on the card as the job reads it back: with g_job_bad_readback its first byte reads wrong (a card that does not return what it was given)
+static bool g_job_bad_readback = false;
+struct BadRead : CorSource {
+    CorSource *in;
+    explicit BadRead(CorSource *s) : in(s) { }
+    ~BadRead() { delete in; }
+    uint32_t size() override { return in->size(); }
+    bool read(uint32_t off, void *buf, uint32_t len) override
+    {
+        bool r = in->read(off, buf, len);
+        if (r && off == 0 && len) ((uint8_t *)buf)[0] ^= 0xFF;
+        return r;
+    }
+};
+static CorSource *job_open(void *, const char *path)
+{
+    CorSource *s = vfs.open(path);
+    return s && g_job_bad_readback && !strncmp(path, "/SD/patches/", 12) ? new BadRead(s) : s;
+}
+static std::string job_run(const char *path, const std::vector<int> &keys, bool *ok, std::vector<std::string> *pages = 0)
+{
+    HcFlowEnv e;
+    memset(&e, 0, sizeof(e));
+    e.note = f_note;
+    e.open = job_open;
+    e.getch = e.getch_nowait = [](void *) { return -1; };
+    HcJob *j = hc_patch_job(e, path);
+    HcJobIn in;
+    in.key = -1;
+    bool done = j->step(in);
+    std::string last = j->page.title;
+    for (size_t i = 0; i < keys.size() && !done; i++) {
+        if (pages) pages->push_back(std::string(j->page.title) + "|" + j->page.line[0] + "|" + j->page.line[1] + "|" + j->page.line[3] + "|" + j->page.hint);
+        in.key = keys[i];
+        done = j->step(in);
+    }
+    last = std::string(j->page.title) + "|" + j->page.line[0] + "|" + j->page.line[1] + "|" + j->page.line[2] + "|" + j->page.line[3] + "|" + j->page.line[7] + "|" + j->page.msg + "|" + j->page.hint;
+    if (pages) pages->push_back(last);
+    *ok = done && j->ok;
+    delete j;
+    return last;
+}
+static std::vector<int> patch_keys(int down)
+{
+    std::vector<int> k;
+    for (int i = 0; i < down; i++) k.push_back(KEY_DOWN);
+    k.push_back(KEY_RETURN);                                                               // the core; the form opens on the first field to fill: author
+    k.push_back(KEY_RETURN);                                                               // edit author
+    for (const char *c = "jusii"; *c; c++) k.push_back(*c);
+    k.push_back(KEY_RETURN);                                                               // taken; the form moves to base product
+    k.push_back(KEY_RETURN);                                                               // edit base product (the test's firmware names none)
+    for (const char *c = "Cmd"; *c; c++) k.push_back(*c);
+    k.push_back(KEY_RETURN);
+    k.push_back(KEY_RETURN);                                                               // edit base version
+    for (const char *c = "1.2.1"; *c; c++) k.push_back(*c);
+    k.push_back(KEY_RETURN);
+    k.push_back(KEY_RETURN);                                                               // edit ESP32 version
+    for (const char *c = "1.14"; *c; c++) k.push_back(*c);
+    k.push_back(KEY_RETURN);                                                               // the form is on "Write patch"
+    k.push_back(KEY_RETURN);                                                               // writes
+    return k;
 }
 
 static void put_real(const char *vpath, const char *real) { CHECK(vfs.put_file(vpath, dir + "/" + real)); }
@@ -309,11 +407,12 @@ int main(int argc, char **argv)
     hc_init(&plat);
     hc_txp_install(&txp_io);
     hc_cfgov_io(&vfs, &vfs);
-    hc_cfg_reset("countdown=5\ndefault=0\n");
+    hc_cfg_reset("default=0\n");
     vfs.dirs = { "/Flash", "/Usb0", "/Usb0/fw", "/Usb0/inbox", "/SD", "/SD/patches" };
     put_real("/Usb0/fw/fw121.ue2", "fw121.ue2");
     put_real("/Usb0/fw/fw130.ue2", "fw130.ue2");
     put_real("/Usb0/fw/large121.cor", "large121.cor");
+    put_real("/Usb0/inbox/prkl-1.2.1s2p30.ue2", "prkl-1.2.1s2p30.ue2");
     for (const char *n : { "good.txp", "good_p12.txp", "fits130.txp", "nofit.txp", "bad_app_sha.txp", "bad_magic.txp", "esp130.txp", "esp09.txp" }) {
         put_real((std::string("/Usb0/inbox/") + n).c_str(), n);
     }
@@ -415,11 +514,127 @@ int main(int argc, char **argv)
     hc_cfgov_forget();
     CHECK(hc_txp_n() == 4);
 
+    // T292 P2 (#292) S3, S4: P on a firmware file. With a bitstream it stays a full firmware (the .cor path); an application only is a patch: the person picks the core of the
+    // menu, the .txp takes that core's bitstream, and the host then offers the written file for that core and no other
+    {
+        static CfwInfo ci;
+        CorSource *fs = vfs.open("/Usb0/fw/fw121.ue2");
+        CHECK(fs && cfw_probe(*fs, CFW_IDCODE_XC7A50T, ci) == CFW_OK && cfw_probe_app_only(*fs, ci) == CFW_ERR_HAS_BIT);          // S3: a bitstream: not a patch
+        delete fs;
+        CorSource *as = vfs.open("/Usb0/inbox/prkl-1.2.1s2p30.ue2");
+        CHECK(as && cfw_probe(*as, CFW_IDCODE_XC7A50T, ci) == CFW_ERR_NO_BIT && cfw_probe_app_only(*as, ci) == CFW_OK);          // S4: no bitstream, an application record
+        CHECK(ci.app_load == 0x30000 && ci.app_entry == 0x30000 && ci.app_len > 0x10000 && ci.app_data == ci.app_off + 12);
+        int cores[16];
+        int nc = hc_patch_cores(cores, 16);
+        CHECK(nc == 2 && cores[0] == 0 && cores[1] == 1);                                                                      // the two .ue2 entries; the large core is ours, not a vendor's
+        TxpBit tb;
+        char prod[TXP_TEXT], ver[TXP_TEXT];
+        const char *why = "";
+        CHECK(hc_patch_base(cores[0], &tb, prod, sizeof(prod), ver, sizeof(ver), &why) && bits[0] == tb.sha && tb.idcode == 0x0362C093u);
+        char nm[TXP_TEXT], vr[TXP_TEXT], fn[48];
+        hc_patch_name_version("/Usb0/inbox/prkl-1.2.1s2p30.ue2", nm, sizeof(nm), vr, sizeof(vr));
+        hc_patch_file_name("/Usb0/inbox/prkl-1.2.1s2p30.ue2", fn, sizeof(fn));
+        CHECK(!strcmp(nm, "prkl") && !strcmp(vr, "1.2.1s2p30") && !strcmp(fn, "prkl-1.2.1s2p30.txp"));
+        TxpInfo mk;
+        memset(&mk, 0, sizeof(mk));
+        snprintf(mk.name, sizeof(mk.name), "%s", nm);
+        snprintf(mk.version, sizeof(mk.version), "%s", vr);
+        snprintf(mk.base_product, sizeof(mk.base_product), "C64 Ultimate");
+        snprintf(mk.base_version, sizeof(mk.base_version), "1.2.1");
+        snprintf(mk.esp_version, sizeof(mk.esp_version), "1.14");
+        mk.nbits = 1;
+        mk.bits[0] = tb;
+        const std::string dst = std::string("/SD/patches/") + fn;
+        CHECK(txp_write(vfs, *as, ci.app_data, ci.app_len, mk, dst.c_str()) == TXW_ERR_FIELD && !vfs.files.count(dst) && !vfs.files.count(dst + ".part"));   // no author: nothing written
+        snprintf(mk.author, sizeof(mk.author), "jusii");
+        CHECK(txp_write(vfs, *as, ci.app_data, ci.app_len, mk, dst.c_str()) == TXW_OK && vfs.files.count(dst) && !vfs.files.count(dst + ".part"));
+        // read back as the host reads every patch: header, manifest, the application's hash, the bitstream it names, and the application is the file's own
+        static TxpInfo back;
+        CorSource *ws = vfs.open(dst.c_str());
+        CHECK(ws && txp_probe(*ws, back) == TXP_OK && txp_verify_app(*ws, back) == TXP_OK);
+        CHECK(!strcmp(back.name, "prkl") && !strcmp(back.version, "1.2.1s2p30") && !strcmp(back.author, "jusii") && !strcmp(back.base_product, "C64 Ultimate") &&
+              !strcmp(back.base_version, "1.2.1") && !strcmp(back.esp_version, "1.14") && !strcmp(back.esp_tested, "1.14"));
+        CHECK(back.nbits == 1 && back.bits[0].idcode == 0x0362C093u && !strcmp(back.bits[0].sha, bits[0].c_str()) && back.app_size == ci.app_len);
+        std::vector<uint8_t> a1(ci.app_len), a2(ci.app_len);
+        CHECK(ws && ws->read(back.app_off, a2.data(), ci.app_len) && as->read(ci.app_data, a1.data(), ci.app_len) && a1 == a2);
+        delete ws;
+        // the writer's hex is lower case in every digit (the board's printf writes %x in capitals; txp_pack.py check refuses them): the manifest of the file holds no capital A-F digit in a hex value
+        {
+            const std::vector<uint8_t> &fb = vfs.files[dst];
+            std::string txt(fb.begin(), fb.end());
+            const size_t ip = txt.find("\"idcode\":\"");
+            CHECK(ip != std::string::npos && txt.compare(ip + 10, 8, "0362c093") == 0);
+            size_t mend = txt.find("\"esp_tested\"");
+            bool caps = false;
+            for (size_t k = 0, q = 0; k < mend && (q = txt.find(":\"", k)) != std::string::npos && q < mend; k = q + 2) {
+                size_t e = txt.find('"', q + 2);
+                if (e != std::string::npos && (e - q - 2 == 8 || e - q - 2 == 64)) {
+                    for (size_t c = q + 2; c < e; c++) caps = caps || (txt[c] >= 'A' && txt[c] <= 'F');
+                }
+            }
+            CHECK(!caps);
+            // and the reader takes a manifest another tool wrote in capitals, keeping the digits it hands on in lower case
+            std::vector<uint8_t> up = fb;
+            for (size_t k = 0, q = 0; k < mend && (q = txt.find(":\"", k)) != std::string::npos && q < mend; k = q + 2) {
+                size_t e = txt.find('"', q + 2);
+                if (e != std::string::npos && (e - q - 2 == 8 || e - q - 2 == 64)) {
+                    for (size_t c = q + 2; c < e; c++) if (up[c] >= 'a' && up[c] <= 'f') up[c] = (uint8_t)(up[c] - 32);
+                }
+            }
+            vfs.files["/SD/patches/upper.txp"] = up;
+            CorSource *us = vfs.open("/SD/patches/upper.txp");
+            static TxpInfo ub;
+            CHECK(us && txp_probe(*us, ub) == TXP_OK && ub.nbits == 1 && ub.bits[0].idcode == 0x0362C093u && !strcmp(ub.bits[0].sha, bits[0].c_str()) && txp_fits(ub, bits[0].c_str()));
+            delete us;
+            vfs.files.erase("/SD/patches/upper.txp");
+        }
+        delete as;
+        // the host offers it for the core it was made for (the T271 path): entry 0 (that bitstream) and the large core that has it, not entry 1 (its own patch count stays 1)
+        hc_txp_forget();
+        int before_n = hc_txp_n();
+        int r = hc_txp_find(fn);
+        CHECK(r >= 0 && txp_fits(hc_txp(r).ti, hc_ebitsha(0)) && txp_fits(hc_txp(r).ti, hc_ebitsha(2)) && !txp_fits(hc_txp(r).ti, hc_ebitsha(1)));
+        CHECK(hc_entry_patch_count(0) == 3 && hc_entry_patch_count(1) == 1 && hc_entry_patch_count(2) == 3 && before_n == 5);
+        HcPatchRow rows[HC_TXP_ROWS];
+        int nrows = hc_entry_patches(0, rows, HC_TXP_ROWS), seen = 0;
+        for (int i = 0; i < nrows; i++) seen += !rows[i].grey && !strcmp(hc_txp(rows[i].reg).file, fn);
+        CHECK(seen == 1);
+        // an existing file of that name is replaced only by a complete, checked one
+        CorSource *bs = vfs.open("/Usb0/inbox/prkl-1.2.1s2p30.ue2");
+        snprintf(mk.version, sizeof(mk.version), "1.2.1s2p31");
+        auto old = vfs.files[dst];
+        CHECK(txp_write(vfs, *bs, ci.app_data, ci.app_len, mk, dst.c_str()) == TXW_OK && vfs.files[dst] != old && !vfs.files.count(dst + ".part"));
+        // the source reads differently the second time (the hash of the manifest is taken in the first read, the copy is the second): the new file is not made, the old one stays
+        struct Flip : CorSource {
+            CorSource &in;
+            uint32_t at;
+            int seen = 0;
+            Flip(CorSource &s, uint32_t a) : in(s), at(a) { }
+            uint32_t size() override { return in.size(); }
+            bool read(uint32_t off, void *buf, uint32_t len) override
+            {
+                bool r = in.read(off, buf, len);
+                if (r && off <= at && at < off + len && ++seen == 2) ((uint8_t *)buf)[at - off] ^= 1;
+                return r;
+            }
+        };
+        const std::vector<uint8_t> kept = vfs.files[dst];
+        CorSource *cs = vfs.open("/Usb0/inbox/prkl-1.2.1s2p30.ue2");
+        Flip fl(*cs, ci.app_data + 1000);
+        snprintf(mk.version, sizeof(mk.version), "1.2.1s2p32");
+        CHECK(txp_write(vfs, fl, ci.app_data, ci.app_len, mk, dst.c_str()) == TXW_ERR_VERIFY && vfs.files[dst] == kept && !vfs.files.count(dst + ".part") && !vfs.files.count(dst + ".old"));
+        delete cs;
+        delete bs;
+        vfs.files.erase(dst);                                                                  // leave the registry as the later checks expect it
+        hc_txp_forget();
+        CHECK(hc_txp_n() == 4);
+    }
+
     // D5, D12, D14: the Config overlay of the core lists its patches by name and version, with the badge "Patch"; no safe-graphics row for a foreign firmware; no delete on a patch row
     CHECK(hc_cfgov_open("/Usb0/fw/fw121.ue2", "C64 Ultimate 1.2.1", entry_of("/Usb0/fw/fw121.ue2")));
     HcWifiPick pk;
     hc_cfgov_pick(&pk);
-    CHECK(pk.n == 3 && !strcmp(pk.item[0].a, "Plain start") && !strcmp(pk.item[1].a, "prkl 1.2.1s2p19") && !strcmp(pk.item[2].a, "prkl 1.2.1s2p12"));          // in the order of their file names
+    CHECK(pk.n == 3 && !strcmp(pk.item[0].a, "No config") && !strcmp(pk.item[1].a, "prkl 1.2.1s2p19") && !strcmp(pk.item[2].a, "prkl 1.2.1s2p12"));          // in the order of their file names
     CHECK(pk.item[1].patch == 1 && !strcmp(pk.item[1].b, "Patch") && pk.item[2].patch == 1 && !strcmp(pk.sub, "2 patches") && !pk.item[1].c[0] && !pk.item[2].c[0]);
     CHECK(!hc_cfgov_on_safe() && hc_cfgov().fw);
     hc_cfgov_move(+1);
@@ -445,7 +660,7 @@ int main(int argc, char **argv)
     char cfgn[CONFIG_NAME_MAX + 1];
     hc_entry_start_config(0, cfgn, sizeof(cfgn));
     CHECK(!strcmp(cfgn, "@good.txp"));
-    // S4 on the board (2026-12-03): the countdown ended while the card was not there yet (the registry was read without the file) and the entry's lazy check had not run (state unknown):
+    // S4 on the board (2026-12-03): the power-on start came while the card was not there yet (the registry was read without the file) and the entry's lazy check had not run (state unknown):
     // the start still takes the patch, from the files as they are now
     {
         const std::vector<uint8_t> held = vfs.files["/SD/patches/good.txp"];
@@ -455,6 +670,8 @@ int main(int argc, char **argv)
         vfs.put("/SD/patches/good.txp", held);
         hc_lazy_reset();
         CHECK(hc_est(0) == ES_UNKNOWN && hc_ebitsha(0)[0] == 0);
+        int ncl[16];
+        CHECK(hc_patch_cores(ncl, 16) == 2 && ncl[0] == 0 && ncl[1] == 1);          // P2: the page decides from the files, not from the lazy check: the firmware is in the menu before it was looked at
         hc_entry_start_config(0, cfgn, sizeof(cfgn));
         CHECK(!strcmp(cfgn, "@good.txp"));
         hc_lazy_mark(0);
@@ -488,7 +705,7 @@ int main(int argc, char **argv)
         CHECK(configlist_add(&cl, "@x.cfg", false, false) && !configlist_add(&cl, "@x.txp.cfg", false, false) && cl.n == 1 && !strcmp(cl.name[0], "@x"));
     }
 
-    // S4: the countdown boots the patch, RETURN on the row still starts the core plain. The start hands the patch's path to the staging and writes nothing for it
+    // S4: the power-on start takes the patch, and so does RETURN on the row (T290 D8). The start hands the patch's path to the staging and writes nothing for it
     extern std::vector<std::string> stub_calls;
     extern std::string stub_patch_seen;
     struct StubJump { };
@@ -510,7 +727,7 @@ int main(int argc, char **argv)
         for (auto &c : stub_calls) { staged |= c.find("legacy_stage") == 0; jumped |= c == "legacy_jump"; }
         CHECK(staged && jumped);
     }
-    CHECK(start("/Usb0/fw/fw121.ue2", true, "") == "JUMP" && stub_patch_seen.empty());           // RETURN on the row: plain
+    CHECK(start("/Usb0/fw/fw121.ue2", true, "") == "JUMP" && stub_patch_seen.empty());           // "No config" in RIGHT's list: plain
     g_startfile_calls = 0;
     CHECK(start("/Usb0/fw/large121.cor", true, "@good.txp") == "JUMP" && stub_patch_seen == "/SD/patches/good.txp" && g_startfile_calls == 0);   // a large core: the patch is no config, no start file
     CHECK(start("/Usb0/fw/large121.cor", true, "") == "JUMP" && g_startfile_calls == 1);
@@ -534,7 +751,80 @@ int main(int argc, char **argv)
     CHECK(pk.n == 2 && pk.item[1].patch == 2 && !strcmp(pk.item[1].a, "prkl 1.2.1s2p19") && !strcmp(pk.item[1].b, "changed: press R"));       // only the default is kept, greyed
     hc_cfgov_close();
     hc_entry_start_config(0, cfgn, sizeof(cfgn));
-    CHECK(cfgn[0] == 0);                                                                       // the countdown starts the core plain
+    CHECK(cfgn[0] == 0);                                                                       // the power-on start goes plain
+    // T292 P2 as the person does it: the patch job over the files of the test. Entry 1 (checked): the written patch is counted at once in the badge and the "configs" count of that core;
+    // entry 0 (changed, no stored bitstream hash): the success page says R is needed first
+    {
+        const char *src = "/Usb0/inbox/prkl-1.2.1s2p30.ue2";
+        const std::string pdst = "/SD/patches/prkl-1.2.1s2p30.txp";
+        bool jok = false;
+        const int before = hc_cfgov_count("/Usb0/fw/fw130.ue2");                                 // cached now: the count of that core's patches
+        CHECK(hc_est(1) == ES_OK && hc_est(0) == ES_CHANGED);
+        std::vector<int> k1 = patch_keys(1);
+        k1.push_back('x');                                                                       // any key leaves the result page
+        std::string pg = job_run(src, k1, &jok);
+        CHECK(jok && vfs.files.count(pdst) && pg.find("Patch written") == 0);
+        CHECK(pg.find("registered in /SD/patches") != std::string::npos && pg.find("press R") == std::string::npos);
+        CHECK(hc_cfgov_count("/Usb0/fw/fw130.ue2") == before + 1);                               // finding: the cache was stale after the write
+        // the same file again: the question names Y too; Y replaces, any other key leaves the file as it is
+        std::vector<int> ky = patch_keys(1);
+        ky.push_back('x');
+        auto old = vfs.files[pdst];
+        vfs.files[pdst].push_back(0);                                                            // (the old file differs from what the job writes)
+        std::string held = std::string(reinterpret_cast<const char *>(vfs.files[pdst].data()), vfs.files[pdst].size());
+        std::vector<std::string> pgs;
+        job_run(src, ky, &jok, &pgs);
+        CHECK(!jok && pgs.size() > 1 && pgs.back().find("Replace") == 0 && pgs.back().find("RETURN or Y replaces it") != std::string::npos);
+        CHECK(std::string(reinterpret_cast<const char *>(vfs.files[pdst].data()), vfs.files[pdst].size()) == held);
+        ky.back() = 'Y';
+        ky.push_back('x');
+        pg = job_run(src, ky, &jok);
+        CHECK(jok && vfs.files[pdst] == old && !vfs.files.count(pdst + ".part") && !vfs.files.count(pdst + ".old"));
+        // T292 D5: the form. Fields are valid -> Write is on; an empty required field -> RETURN on Write does nothing; ESC in the editor keeps the old value; ESC on the form cancels
+        {
+            std::vector<std::string> fp;
+            vfs.files.erase(pdst);
+            std::vector<int> kf = { KEY_DOWN, KEY_RETURN, KEY_RETURN };                          // core 1; author: edit, empty -> refused (stays in the editor)
+            for (const char *c = "x"; *c; c++) kf.push_back(*c);
+            kf.push_back(KEY_ESCAPE);                                                            // ESC in the editor: author is empty again
+            kf.push_back(KEY_DOWN); kf.push_back(KEY_DOWN); kf.push_back(KEY_DOWN); kf.push_back(KEY_DOWN);
+            kf.push_back(KEY_DOWN);                                                              // on Write patch
+            kf.push_back(KEY_RETURN);                                                            // off: a field is empty
+            job_run(src, kf, &jok, &fp);
+            CHECK(!jok && !vfs.files.count(pdst) && fp.back().find("Patch fields") == 0 && fp.back().find("Write patch  (not yet)") != std::string::npos && fp.back().find("author: 1 to 63 plain") != std::string::npos);
+            CHECK(fp.back().find("author: (empty)") != std::string::npos);
+            kf.push_back(KEY_ESCAPE);                                                            // ESC on the form
+            job_run(src, kf, &jok, &fp);
+            CHECK(!jok && !vfs.files.count(pdst));
+        }
+        // a read-back that fails after the write: a new file is removed again and the page says so; a patch that was there is replaced and the page says that
+        vfs.files.erase(pdst);
+        hc_txp_forget();
+        g_job_bad_readback = true;
+        std::vector<int> kb = patch_keys(1);
+        kb.push_back('x');
+        pg = job_run(src, kb, &jok);
+        CHECK(!jok && !vfs.files.count(pdst) && !vfs.files.count(pdst + ".part") && pg.find("Writing the patch failed") == 0);
+        CHECK(pg.find("The new file was removed again") != std::string::npos && pg.find("No half-written") == std::string::npos && pg.find("Not an app patch (.txp).") != std::string::npos);
+        g_job_bad_readback = false;
+        job_run(src, k1, &jok);                                                                  // the good one first, then the failing read-back over it
+        CHECK(jok && vfs.files.count(pdst));
+        g_job_bad_readback = true;
+        std::vector<int> kyes = patch_keys(1);
+        kyes.push_back('Y');                                                                     // replace the patch that is there
+        kyes.push_back('x');
+        pg = job_run(src, kyes, &jok);
+        CHECK(!jok && vfs.files.count(pdst) && pg.find("Writing the patch failed") == 0 && pg.find("replaced by this file") != std::string::npos);
+        g_job_bad_readback = false;
+        vfs.files.erase(pdst);
+        hc_txp_forget();
+        std::vector<int> k0 = patch_keys(0);
+        k0.push_back('x');
+        pg = job_run(src, k0, &jok);                                                             // entry 0: changed
+        CHECK(jok && pg.find("Patch written") == 0 && pg.find("press R") != std::string::npos);
+        vfs.files.erase(pdst);
+        hc_cfgov_forget();
+    }
     hc_fo_recheck(g_fo, 0);                                                                    // R: the entry stores the new firmware's bitstream hash
     settle();
     CHECK(hc_est(0) == ES_OK && bits[2] == hc_ebitsha(0) && hc_entry_patch_count(0) == 2);   // the patch of the other firmware, and the old default, greyed
@@ -559,14 +849,15 @@ int main(int argc, char **argv)
     settle();
     CHECK(hc_est(0) == ES_OK && bits[0] == hc_ebitsha(0) && hc_entry_patch_count(0) == 2);
 
-    // S7: a patch damaged after it was registered: its header is fine, so it is still offered; the start refuses it with its reason, before anything is staged
+    // S7, changed by T297 D14: a patch damaged after it was registered: its header is fine, so it is still offered; a start does not hash it again
+    // (it was hashed when it was registered), so the start stages it as it is
     hc_entry_defcfg(0, "@good.txp");
     auto good_bytes = vfs.files["/SD/patches/good.txp"];
     vfs.put_file("/SD/patches/good.txp", dir + "/bad_app_sha.txp");
     hc_cfgov_forget();
     CHECK(hc_txp_n() == 4 && hc_entry_patch_count(0) == 2);
     { std::string r = start("/Usb0/fw/fw121.ue2", true, "@good.txp");
-      CHECK(r == "good.txp: SHA-256 mismatch: the patch file is damaged"); bool staged = false; for (auto &c : stub_calls) staged |= c.find("legacy_stage") == 0; CHECK(!staged); }
+      CHECK(r == "JUMP"); bool staged = false; for (auto &c : stub_calls) staged |= c.find("legacy_stage") == 0; CHECK(staged); }
     CHECK(start("/Usb0/fw/fw121.ue2", true, "") == "JUMP");                                    // the core still starts plain
     // the header damaged: the file is not offered any more, the start says so
     { std::vector<uint8_t> b = good_bytes; b[2] ^= 0x20; vfs.put("/SD/patches/good.txp", b); }

@@ -1,9 +1,8 @@
-page menu|Boot menu|UP/DOWN select    RETURN start    RIGHT configs    R check entry    V picture    any key stops the countdown
+page menu|Boot menu|UP/DOWN select    RETURN start    RIGHT configs    R check entry    V picture
   sub|Pick a core.
   hint|No cores yet. Press F3, open a folder on SD or USB
 and press A on a .cor bundle or a .cfw firmware.|hidden
   pos|
-  countdown|Countdown stopped|hidden|0
   row 0|TRX64 Ultimate (C64)|/SD/cores/trx64.cor|1.0-rc1|hash ok|ok|auto|TRX6|SEL
   row 1|VC-20 (PAL)|/Usb0/cores/vc20.cor|0.1|hash ok|ok||VC20|
   row 2|TRX64 Ultimate (old host)|/Usb0/old/trx64-0.9.cor||contract 3 != 2|warn||TRX6|
@@ -37,7 +36,7 @@ page net|Network|C colours    V picture
   MAC|a0:76:4e:12:34:56    ESP32 WiFi Bridge V1.14|-
   note|The WiFi is set under F8 (Settings, WiFi).|muted
 page settings|Settings|UP/DOWN select    LEFT/RIGHT or RETURN change    V picture
-  settings.direct|Direct boot|on|The auto core starts at power-on without the menu. C= or fire on port 1 at power-on shows the menu.|
+  settings.boot|Boot behaviour|Auto|Auto: the auto core starts at power-on, with its auto config. C= or fire on port 1 at power-on shows the menu.|
   settings.hdmi|Picture|from the screen: 1920 x 1080|Only what the screen names is offered. A change asks for a key within 8 s, else it goes back. RETURN opens the modes the screen names; V opens them from every view. Nothing is applied while you browse.|
   settings.av|Analogue out|RGB|The A/V port: RGB for a SCART cable, S-Video (luma, chroma and composite) for a monitor or TV with Y/C or composite input, Off: nothing on the port. A core's Analog setting 'from Host' takes this one. Saved at once; RGB at power-on.|
   settings.avcol|A/V colour|Auto|The colour system of the analogue picture, whatever the rate: Auto is PAL at 50 Hz and NTSC at 60 Hz, NTSC and PAL force it (a TV that shows PAL in black and white needs NTSC). Saved at once; Auto at power-on.|
@@ -46,6 +45,7 @@ page settings|Settings|UP/DOWN select    LEFT/RIGHT or RETURN change    V pictur
   settings.ftp|FTP service|on, port 21, no password|Switches the FTP file service. Stored in host.cfg; the listener follows at once, a connection that is already open ends with its session.|
   settings.esp|Inspect .cfw/.ue2 for ESP32|open|Looks into a firmware file for its ESP32 image set and version. RETURN opens the File Browser; pick the file there. Reads the file only, writes nothing.|
   settings.cores|Cores and ROMs|open|Each core's folder, its ROM files and saves; what belongs to no core and what is there twice. Deletes the files that belong to no core.|SEL
+  settings.setup|Setup|open|The setup wizard of the first start: System Mode, the core folders, the ROMs of each core, the boot menu and the configs. RETURN opens it; ESC ends it on any page.|
   settings.report|Bug report|20261030-140510.txt|RETURN writes report/<date-time>.txt on the SD card, else on a USB stick: versions, settings, the cores in the menu and the last log lines. No passwords or keys. The same text is at /v1/report.|
 page settings/wifi|WiFi|UP/DOWN select    LEFT/RIGHT or RETURN change    S AP list    M enter AP    L last AP    D disconnect    F forget    ESC back
   State|Forgetting the stored access points ...|warn
@@ -59,12 +59,12 @@ page settings/wifi|WiFi|UP/DOWN select    LEFT/RIGHT or RETURN change    S AP li
   wifi.dns|Static DNS|8.8.8.8|muted|dim 
   note||warn
 page settings/cores|Cores and ROMs|UP/DOWN scroll    ESC back
-  head|Every core keeps its settings, ROM files and saves in a folder of its own beside its .cor.|muted
+  head|Each core keeps its ROMs and saves in a folder beside its .cor.|muted
   line 0|Cores (folder beside the .cor, its ROM files, its saves)|host
-  line 1|SD    trx64.cor              no folder yet (made at the first start)|muted
-  line 2|Usb0  badicon.cor            no folder yet (made at the first start)|muted
-  line 3|Usb0  c2.cor                 no folder yet (made at the first start)|muted
-  line 4|Usb0  vc20.cor               no folder yet (made at the first start)|muted
+  line 1|SD trx64.cor  no folder yet|muted
+  line 2|Usb0 badicon.cor  no folder yet|muted
+  line 3|Usb0 c2.cor  no folder yet|muted
+  line 4|Usb0 vc20.cor  no folder yet|muted
   line 5|Belong to no core: nothing|host
   msg||muted
 page colors|Colour test|

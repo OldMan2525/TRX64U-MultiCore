@@ -416,6 +416,9 @@ int OpRegistry::run(CoreCtx *c, const OpDef *d, const OpArgs &a, OpResult *r) co
     if (scoped) {
         scope_->leave(scope_prev);
     }
+    if (c && c->after_op) {
+        c->after_op(c);                              // T298: boot_start sets program_sync: a mount or an eject of a hooks core's program slot, by whatever operation
+    }
     if (r->code == OPE_OK) {
         for (int k = 0; k < d->nargs && k < a.n; k++) {
             if (d->args[k].type == AT_PATH && a.s(k)) {

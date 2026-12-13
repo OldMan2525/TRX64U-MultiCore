@@ -271,6 +271,9 @@ static void s1(void)
         Buf decoy_only = trx64u();
         memset(decoy_only.data() + 0x42AD8, 0x41, 0x71);                  // the real header gone: only the decoy magic is left
         CHECK(probe(decoy_only, ci) == CFW_ERR_NO_BIT);
+        // T239.4.4 S7 (review L4): a host without a supported part (running IDCODE 0) classifies first: no bitstream stays NO_BIT, a bitstream is refused as NO_PART
+        CHECK(probe(none, ci, 0) == CFW_ERR_NO_BIT && probe(decoy_only, ci, 0) == CFW_ERR_NO_BIT);
+        CHECK(probe(gideon(), ci, 0) == CFW_ERR_NO_PART && probe(trx64u(), ci, 0) == CFW_ERR_NO_PART);
     }
     {   // alignment bytes between the last .bit and the record: up to 12 (the window is 16 bytes from the unaligned end) are fine, whatever they are. Zero padding in front of a
         // small application once made a window {0, load, length} look like a record that loads at 0 (found by the menu bench).

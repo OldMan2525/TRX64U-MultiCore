@@ -304,29 +304,29 @@ size = 0x31
   stride = 0x10
   dir = "rw"
 
-# 180 + 8 * u: the two hard disks (IDE), b0 present at +0, the 32 bit size at +4 (bytes, or sectors when FEATURES b0 is set; set it before mounting)
+# 180 + 8 * u: the three hard disks (IDE: HD0 and HD1 channel 0 master and slave, HD2 channel 1 master), b0 present at +0, the 32 bit size at +4 (bytes, or sectors when FEATURES b0 is set; set it before mounting)
 [[block]]
 name = "am_hdf"
 module = "amiga_regs"
 owner = "core"
 address = 0x101A0180
-size = 0x10
+size = 0x18
   [[block.property]]
   name = "mount"
   offset = 0x00
   width = 8
-  count = 2
+  count = 3
   stride = 8
   dir = "rw"
   [[block.property]]
   name = "size"
   offset = 0x04
   width = 32
-  count = 2
+  count = 3
   stride = 8
   dir = "w"
 
-# 1A0 MBOX_STATUS (b0 pending, b1 write, b2 drive), 1A4 MBOX_LBA, 1A8 MBOX_DONE: the hard disk's sector mailbox
+# 1A0 MBOX_STATUS (b0 pending, b1 write, b3:2 drive), 1A4 MBOX_LBA, 1A8 MBOX_DONE: the hard disk's sector mailbox
 [[block]]
 name = "am_mbox"
 module = "amiga_regs"

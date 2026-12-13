@@ -9,6 +9,7 @@ area F1 Home
     media DF3
     media HD0
     media HD1
+    media HD2
     fixed Save as config...
     fixed Load config...
   tab 0 Drive (a page)
@@ -16,7 +17,7 @@ area F3 Library
   tab 1 Browse
     browser Browse
       filetype .adf: Mount DF0 | Mount DF0 and reset | Mount DF1 | Mount DF2 | Mount DF3
-      filetype .hdf: Mount HD0 | Mount HD1
+      filetype .hdf: Mount HD0 | Mount HD1 | Mount HD2
 area F5 A1200
   tab 1 A1200
     setting Kickstart file = Auto (3.1 first) | - | - | - | - | - | - | - | - (default Auto (3.1 first), at next reset)

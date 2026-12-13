@@ -4,12 +4,12 @@
 static char D[16384];
 static const char *dump(void) { hostui_test_dump(D, sizeof(D)); return D; }
 static bool has(const char *needle) { return strstr(dump(), needle) != 0; }
-static int geom(const char *key)            // "geometry rows_bottom=N note_top=N countdown_top=N"
+static int geom(const char *key)            // "geometry rows_bottom=N note_top=N"
 {
     const char *p = strstr(dump(), key);
     return p ? atoi(p + strlen(key)) : -1;
 }
-static const char *CFG3 = "countdown=5\ndefault=0\ncore=/SD/cores/trx64.cor|TRX64 Ultimate (C64)||0\n"
+static const char *CFG3 = "default=0\ncore=/SD/cores/trx64.cor|TRX64 Ultimate (C64)||0\n"
                           "core=/Usb0/cores/vc20.cor|VC-20 (PAL)||0\ncore=/Usb0/old/trx64-0.9.cor|TRX64 Ultimate (old host)||0\n";
 
 // T187 D5: the Picture page. page_pick opens it with V (from any view), puts the cursor on row `row` (0 Auto, n the n-th resolution of the list) and presses RETURN.
@@ -44,8 +44,6 @@ static void scenarios(const char *out)
     int n_before = hostui_test_cfg_n();
     hostui_test_web(WEB_REMOVE, 0, 0, 0);
     CHECK(hostui_test_cfg_n() == n_before && strstr(web_note(), "asks first"));      // D19a: no path removes unasked; the page's remove is a question (webnet.cc, the service)
-    hostui_test_web(WEB_COUNTDOWN, 0, 0, 0);
-    CHECK(has("countdown") || true);
 
     // T105: V steps the resolution, applies it at once and saves it. The way back from a screen that
     // cannot show the mode the board came up in - the one thing a user with no picture can still do.
@@ -155,7 +153,7 @@ static void scenarios(const char *out)
     // T101 S10 (a)+(b): the next start trusts it (no byte of a part), and a different size / mtime / header marks it, never drops it
     {
         char txt[1024];
-        const char *head = "countdown=5\ndefault=0\n";
+        const char *head = "default=0\n";
         snprintf(txt, sizeof(txt), "%score=/Usb0/cores/vc20.cor|VC-20 (PAL)|%s|%u|%u|%08x\n", head, vhash, vsize, vmtime, vhdr);
         g_list_deep = 0; g_bytes_read = 0; g_saves = 0;
         hostui_test_init(txt);
@@ -185,20 +183,20 @@ static void scenarios(const char *out)
         CHECK(has("0.1|hash ok|auto|SEL") && g_saves == 1 && g_bytes_read > 8000 && strstr(g_last_save, vline));
         // an entry of an older boot.cfg (no mtime, no hash): the full check runs once at the start and is stored
         g_saves = 0; g_bytes_read = 0;
-        hostui_test_init("countdown=5\ndefault=0\ncore=/Usb0/cores/vc20.cor|VC-20 (PAL)||0\n");
+        hostui_test_init("default=0\ncore=/Usb0/cores/vc20.cor|VC-20 (PAL)||0\n");
         CHECK(has("0.1|hash ok|auto|SEL") && g_saves == 1 && g_bytes_read > 8000 && strstr(g_last_save, vline));
         const char *olds = strdup(g_last_save);
         g_saves = 0; g_bytes_read = 0;
         hostui_test_init(olds);
         CHECK(has("0.1|hash ok|auto|SEL") && g_saves == 0 && g_bytes_read < vsize / 2);   // and never again
         // a file that is gone: marked missing, kept in the menu
-        hostui_test_init("countdown=5\ndefault=0\ncore=/Usb0/cores/gone.cor|Gone|ab|10|5|00000001\n");
+        hostui_test_init("default=0\ncore=/Usb0/cores/gone.cor|Gone|ab|10|5|00000001\n");
         CHECK(has("Gone||missing") && hostui_test_cfg_n() == 1);
     }
     g_stage_calls = 0;
 
     // S3 the list scrolls (T209: N entries, N = the menu's rows + 4; the window moves while 2 rows are still hidden below the selection)
-    char many[4096] = "countdown=5\ndefault=0\n";
+    char many[4096] = "default=0\n";
     hostui_test_init(many);
     const int MR = geom("rows=");
     const int N = MR + 4;
@@ -213,7 +211,7 @@ static void scenarios(const char *out)
     for (int i = 0; i < N - 1; i++) {
         hostui_test_key(KEY_DOWN);
         in_window &= has("|SEL|") || strstr(D, "SEL|");
-        no_overlap &= geom("rows_bottom=") <= geom("note_top=") && (geom("countdown_top=") < 0 || geom("note_top=") < geom("countdown_top="));   // T209 D21: a hidden countdown box (-1) is no overlap
+        no_overlap &= geom("rows_bottom=") <= geom("note_top=");
     }
     CHECK(in_window && no_overlap);
     snprintf(ex, sizeof(ex), "sel=%d first=%d total=%d ", N - 1, N - MR, N);
@@ -264,7 +262,7 @@ static void scenarios(const char *out)
     snprintf(p, sizeof(p), "%s/edit_scroll_end.png", out); png(p, 2);
 
     // S4 icons
-    hostui_test_init("countdown=5\ndefault=0\ncore=/Usb0/cores/vc20.cor|VC-20 (PAL)||0\ncore=/SD/cores/trx64.cor|TRX64 Ultimate (C64)||0\n"
+    hostui_test_init("default=0\ncore=/Usb0/cores/vc20.cor|VC-20 (PAL)||0\ncore=/SD/cores/trx64.cor|TRX64 Ultimate (C64)||0\n"
                      "core=/Usb0/cores/badicon.cor|Bad icon||0\n");
     CHECK(has("VC-20 (PAL)|0.1|hash ok|auto|SEL|img f800"));
     CHECK(has("|TRX64 Ultimate (C64)|1.0-rc1|hash ok||") && has("1.0-rc1|hash ok|||tag"));
@@ -289,7 +287,7 @@ static void scenarios(const char *out)
             bool got = lf && fread(logo, 2, 1024, lf) == 1024;
             if (lf) fclose(lf);
             CHECK(got);
-            snprintf(cfgt, sizeof(cfgt), "countdown=5\ndefault=0\ncore=/Usb0/logos/%s.cor|%s||0\n", id, id);
+            snprintf(cfgt, sizeof(cfgt), "default=0\ncore=/Usb0/logos/%s.cor|%s||0\n", id, id);
             hostui_test_init(cfgt);
             if (got && has("|hash ok|auto|SEL|img") && find_icon(logo)) drawn++;
             else printf("FAIL logo %s not drawn\n", id);
@@ -303,13 +301,13 @@ static void scenarios(const char *out)
         FILE *lf = fopen(lp, "rb");
         CHECK(lf && fread(amiga, 2, 1024, lf) == 1024);
         if (lf) fclose(lf);
-        hostui_test_init("countdown=5\ndefault=0\ncore=/Usb0/logos/amiga.cor|amiga||0\n");
+        hostui_test_init("default=0\ncore=/Usb0/logos/amiga.cor|amiga||0\n");
         CHECK(find_icon(amiga));                                                         // the control can succeed ...
         CHECK(icon_no_bars(amiga));                                                      // T114: and sits in no wider box
-        hostui_test_init("countdown=5\ndefault=0\ncore=/Usb0/logos/bad_amiga.cor|amiga bad||0\n");
+        hostui_test_init("default=0\ncore=/Usb0/logos/bad_amiga.cor|amiga bad||0\n");
         CHECK(has("|auto|SEL|tag") && !find_icon(amiga));                             // ... and fails on a bad hash
         printf("logos control: damaged icon -> text tile, picture absent\n");
-        hostui_test_init("countdown=5\ndefault=0\ncore=/Usb0/logos/trx64.cor|TRX64 Ultimate (C64)||0\ncore=/Usb0/logos/amiga.cor|Amiga (OCS)||0\n"
+        hostui_test_init("default=0\ncore=/Usb0/logos/trx64.cor|TRX64 Ultimate (C64)||0\ncore=/Usb0/logos/amiga.cor|Amiga (OCS)||0\n"
                          "core=/Usb0/logos/c64u.cor|C64 Ultimate||0\ncore=/Usb0/logos/vc20.cor|VC-20 (PAL)||0\ncore=/Usb0/logos/c264.cor|Plus/4||0\n");
         snprintf(p, sizeof(p), "%s/logos.png", out); png(p, 2);
         // T101 UI_RES: the same frame as the board shows it, 1920 x 1080 (0: scale 2, 1: scale 1 centred by PX_POS)
@@ -338,7 +336,7 @@ static void scenarios(const char *out)
     // S6 the mock's words; the other-host badge needs a host key
     extern uint32_t cor_host_key;
     cor_host_key = 0x820eded2;
-    hostui_test_init("countdown=5\ndefault=0\ncore=/SD/cores/trx64.cor|A||0\ncore=/SD/cores/trx64.cor.x|B||0\ncore=/Usb0/old/trx64-0.9.cor|C||0\n"
+    hostui_test_init("default=0\ncore=/SD/cores/trx64.cor|A||0\ncore=/SD/cores/trx64.cor.x|B||0\ncore=/Usb0/old/trx64-0.9.cor|C||0\n"
                      "core=/Usb0/old/h2.cor|D||0\ncore=/Usb0/old/garbage.cor|E||0\ncore=/Usb0/cores/vc20.cor|F|0000|0\n");
     CHECK(has("A|1.0-rc1|hash ok|auto|SEL"));
     CHECK(has("B||missing"));
@@ -351,7 +349,7 @@ static void scenarios(const char *out)
     hostui_test_key(KEY_DOWN);
     hostui_test_key(KEY_DOWN);                                              // 6 rows: F is row 5, off the 5-row window
     CHECK(has("F|0.1|changed"));
-    CHECK(has("foot='UP/DOWN select    RETURN start    RIGHT configs    R check entry    V picture'"));   // T223 S14: direct boot on, no countdown words; T224 D1: RIGHT configs on every non-full row
+    CHECK(has("foot='UP/DOWN select    RETURN start    RIGHT configs    R check entry    V picture'"));   // T223 S14: boot behaviour Auto; T224 D1: RIGHT configs on every non-full row
     CHECK(hostui_test_hint_overflow() == 0);                           // the "No cores yet" hint is cut at the right edge when it is one line
     CHECK(hostui_test_foot_overflow() == 0);                           // every footer is one line (board photo 2026-10-21: it wrapped)
     hostui_test_view(2);
@@ -395,21 +393,21 @@ static void scenarios_fw(const char *out)
     // the start check of a firmware: the directory entry only, no bitstream walked (size or mtime another: marked, the parse decides)
     {
         char txt[1024];
-        snprintf(txt, sizeof(txt), "countdown=5\ndefault=0\n%s\n", fwline);
+        snprintf(txt, sizeof(txt), "default=0\n%s\n", fwline);
         g_bytes_read = 0; g_list_deep = 0;
         hostui_test_init(txt);
         CHECK(has("full firmware|ready|auto|SEL") && g_bytes_read == 0 && g_list_deep == 0);
         
-        snprintf(txt, sizeof(txt), "countdown=5\ndefault=0\ncore=/Usb0/cores/gideon.cfw|u64_mk2_artix 2026/09/10 11:00:57||%u|%u|00000000\n", fsz, fmt + 1);
+        snprintf(txt, sizeof(txt), "default=0\ncore=/Usb0/cores/gideon.cfw|u64_mk2_artix 2026/09/10 11:00:57||%u|%u|00000000\n", fsz, fmt + 1);
         hostui_test_init(txt);
         CHECK(has("full firmware|changed|auto|SEL") && hostui_test_cfg_n() == 1 && hostui_test_startable(0));
         // an older entry (no mtime) gets its size and mtime once; one that is not a usable firmware stays and says so
         g_saves = 0;
-        hostui_test_init("countdown=5\ndefault=0\ncore=/Usb0/cores/gideon.cfw|G||0\ncore=/Usb0/cores/only100.cfw|only100.cfw||0\n");
+        hostui_test_init("default=0\ncore=/Usb0/cores/gideon.cfw|G||0\ncore=/Usb0/cores/only100.cfw|only100.cfw||0\n");
         CHECK(g_saves == 1 && strstr(g_last_save, "core=/Usb0/cores/gideon.cfw|G|") && strspn(strstr(g_last_save, "gideon.cfw|G|") + 13, "0123456789abcdef") == 64 && !strstr(g_last_save, "gideon.cfw|G||0|0|"));
         CHECK(has("G|full firmware|ready|auto|SEL") && has("only100.cfw||unusable"));
     }
-    hostui_test_init(fwline[0] ? (snprintf(R, sizeof(R), "countdown=5\ndefault=0\n%s\ncore=/Usb0/cores/vc20.cor|VC-20 (PAL)||0\n", fwline), R) : 0);
+    hostui_test_init(fwline[0] ? (snprintf(R, sizeof(R), "default=0\n%s\ncore=/Usb0/cores/vc20.cor|VC-20 (PAL)||0\n", fwline), R) : 0);
     int calls = g_legacy_calls;
     // RETURN on a valid one asks first: the way back is a power cycle, and nothing about an updater (Q2)
     kb_push('x');                                                                          // any other key cancels
@@ -430,7 +428,7 @@ static void scenarios_fw(const char *out)
     hostui_test_key(KEY_RETURN);
     CHECK(g_stage_calls == stage + 1 && hostui_test_confirms() == 2);
     hostui_test_key(KEY_UP);
-    // a countdown has nobody to ask and starts the image at once; a network request asks the same question as RETURN (D18/D19a)
+    // a direct boot has nobody to ask and starts the image at once; a network request asks the same question as RETURN (D18/D19a)
     calls = g_legacy_calls;
     kb_push(KEY_RETURN);
     hostui_test_key(KEY_RETURN);
@@ -485,7 +483,7 @@ static void scenarios_ic(const char *out)
     FILE *f = fopen(p, "rb");
     CHECK(f && fread(side, 2, 1024, f) == 1024);
     if (f) fclose(f);
-    hostui_test_init("countdown=5\ndefault=0\n"
+    hostui_test_init("default=0\n"
                      "core=/Usb0/cores/gideon.cfw|u64_mk2_artix 2026/09/10 11:00:57||0\ncore=/Usb0/cores/gideon_plain.cfw|u64_mk2_artix 2026/09/10 11:00:57||0\n"
                      "core=/Usb0/cores/mystery.cfw|mystery_design 2026/10/01 10:00:00||0\ncore=/Usb0/cores/trx64.cfw|top 2026/10/10 18:23:21||0\n"
                      "core=/Usb0/cores/wrong.cfw|top 2026/10/10 18:23:21||0\n");
@@ -497,7 +495,7 @@ static void scenarios_ic(const char *out)
     CHECK(count_icon(gen) == 1);        // mystery.cfw: a design the host does not know gets the generic firmware logo
     snprintf(p, sizeof(p), "%s/menu_firmware_logos.png", out); png(p, 2);
     // a firmware in the boot menu shows the same logo (the entry's path is the .cfw)
-    hostui_test_init("countdown=5\ndefault=0\ncore=/Usb0/cores/trx64.cfw|top 2026/10/10 18:23:21||0\ncore=/Usb0/cores/gideon.cfw|u64_mk2_artix 2026/09/10 11:00:57||0\n");
+    hostui_test_init("default=0\ncore=/Usb0/cores/trx64.cfw|top 2026/10/10 18:23:21||0\ncore=/Usb0/cores/gideon.cfw|u64_mk2_artix 2026/09/10 11:00:57||0\n");
     CHECK(count_icon(trx) >= 1 && count_icon(side) >= 1);
     snprintf(g_root, sizeof(g_root), "%s", main_root);
 }
@@ -505,7 +503,7 @@ static void scenarios_ic(const char *out)
 
 // T115 §7: a LARGE .cor is a row of the full-firmware kind. The tree is mktree.py's fourth (<root>_lc): amiga1200.cor (own icon), damaged.cor
 // (a byte of the bitstream record flipped), big100t.cor (a 100T bitstream), and a layer-2 core. The package goes through the .cfw start path
-// (legacy_stage), never through core_stage; the hashes are checked when it is added, and a start of the added entry does not hash again.
+// (legacy_stage), never through core_stage; the hashes are checked when it is added, and no start hashes again (T297 D14).
 static void scenarios_lc(const char *out)
 {
     // T115 section 7 with T101 S10: nothing is searched for, so a large .cor comes into the menu by hand like any bundle (F3, the
@@ -525,7 +523,7 @@ static void scenarios_lc(const char *out)
     hostui_test_key(KEY_DOWN);
     hostui_test_key('a');
     CHECK(hostui_test_cfg_n() == 0 && g_saves == 0 && has("note='refused: bitstream: SHA-256 mismatch"));
-    // S on the good one starts at once (no requester for our large cores, owner 2026-10-28), through legacy_stage with the hashes on
+    // S on the good one starts at once (no requester for our large cores, owner 2026-10-28), through legacy_stage (the stamp decides, T297 D14)
     hostui_test_key(KEY_UP); hostui_test_key(KEY_UP);
     int calls = g_legacy_calls, stage = g_stage_calls, conf = hostui_test_confirms();
     hostui_test_key('s');
@@ -559,7 +557,6 @@ static void scenarios_lc(const char *out)
 // without the whole act. The real format runs in tests/hostapp/test_exfatfmt.cc.
 extern int hostui_test_fm_page(char *out, int max);
 extern int hostui_test_fmt_runs(void);
-extern bool hostui_test_cd_running(void);
 extern bool hostui_test_fmt_active(void);
 extern void hostui_test_browse_media(void);
 extern void hostui_test_fm_keep(bool on);
@@ -640,8 +637,7 @@ static void scenarios_media(const char *out)
     kbn = 0;
     g_med[1].refuse = 0;
     hostui_test_key(KEY_DOWN);                                                       // Usb0
-    // ---- the countdown and the network meanwhile -------------------------------------------------------------------------------------------
-    hostui_test_countdown();                                                         // a countdown running on the menu
+    // ---- the network meanwhile -------------------------------------------------------------------------------------------
     {
         WebCmd c;
         memset(&c, 0, sizeof(c));
@@ -651,7 +647,6 @@ static void scenarios_media(const char *out)
     }
     kb_type("Us"); kb_push(KEY_ESCAPE);
     hostui_test_key('F');
-    CHECK(!hostui_test_cd_running());                                                // the key that opened the act stopped the countdown
     CHECK(strstr(web_note(), "busy") != 0);                                          // the request was answered, not kept
     hostui_test_pump();
     CHECK(g_stage_calls == stage0 && g_legacy_calls == legacy0 && g_fmt_calls == 0);
@@ -774,7 +769,7 @@ static void areas(void)
     // height. A selection move redraws the old and the new mark and nothing else.
     const uint32_t MMARK = 4 * CW_ + 8 * 38, EMARK = 4 * CW_ + 8 * 56;   // the boot menu row 38 high (T209 D6), the editor row 56 (T209 D8)
     const char *eight =
-        "countdown=5\ndefault=0\n"
+        "default=0\n"
         "core=/Usb0/many/m1.cor|Core number 1||0\ncore=/Usb0/many/m2.cor|Core number 2||0\ncore=/Usb0/many/m3.cor|Core number 3||0\n"
         "core=/Usb0/many/m4.cor|Core number 4||0\ncore=/Usb0/many/m5.cor|Core number 5||0\ncore=/Usb0/many/m6.cor|Core number 6||0\n"
         "core=/Usb0/many/m7.cor|Core number 7||0\ncore=/Usb0/many/m8.cor|Core number 8||0\ncore=/Usb0/many/m9.cor|Core number 9||0\n";
@@ -783,7 +778,7 @@ static void areas(void)
     printf("AREA invalid-area slots in this build: %d\n", hostui_test_inv_slots());
     CHECK(hostui_test_inv_slots() >= 128);
     // F1 boot menu: the menu's rows + 4 entries; the window is the geometry's row count, so the page change is exercised at any canvas
-    char paged[4096] = "countdown=5\ndefault=0\n";
+    char paged[4096] = "default=0\n";
     hostui_test_init(paged);
     const int PR = geom("rows=");
     for (int i = 1; i <= PR + 4; i++) { char l[120]; snprintf(l, sizeof(l), "core=/Usb0/many/m%d.cor|Core number %d||0\n", i, i); strcat(paged, l); }
@@ -797,37 +792,22 @@ static void areas(void)
     area("F1 menu: page change up", hostui_test_key(KEY_UP), PR * MROW);
     hostui_test_init(eight);
     area("F1 menu: UP on the first row", hostui_test_key(KEY_UP), 0);
-    {   // T135 D12: with direct boot on the menu shows neither the countdown text nor its bar; off, both; the toggle in F8 brings them back
-        char t[96]; int l, b;
-        std::string on = std::string("direct=1\n") + eight, off = std::string("direct=0\n") + eight;
-        hostui_test_init(on.c_str());
-        hostui_test_cd_tick();
-        hostui_test_cd_vis(&l, &b, t, sizeof(t));
-        printf("D12 direct=1: label %d bar %d\n", l, b);
-        CHECK(l == 0 && b == 0);
-        hostui_test_init(off.c_str());
-        hostui_test_cd_tick();
-        hostui_test_cd_vis(&l, &b, t, sizeof(t));
-        printf("D12 direct=0: label %d bar %d text \"%s\"\n", l, b, t);
-        CHECK(l == 1 && b == 1 && strstr(t, "Starting Core number 1 in") != 0);
-        hostui_test_init(on.c_str());              // F8, the first row is Direct boot: RIGHT turns it off, F1 back to the menu
-        hostui_test_key(KEY_F8);
-        hostui_test_key(KEY_RIGHT);
-        hostui_test_key(KEY_F1);
-        hostui_test_cd_tick();
-        hostui_test_cd_vis(&l, &b, t, sizeof(t));
-        printf("D12 direct switched off in F8: label %d bar %d text \"%s\"\n", l, b, t);
-        CHECK(l == 1 && b == 1 && t[0]);
-        hostui_test_key(KEY_F8);
-        hostui_test_key(KEY_RIGHT);               // and on again: hidden again
-        hostui_test_key(KEY_F1);
-        hostui_test_cd_vis(&l, &b, t, sizeof(t));
-        CHECK(l == 0 && b == 0);
+    {   // T290 D8: nothing starts from the menu by itself: in every boot behaviour (and with the old countdown= line) the menu page has no countdown line
+        for (const char *line : { "direct=1\n", "direct=1\n+boot=last\n", "direct=0\n+boot=menu\n", "direct=0\ncountdown=5\n" }) {
+            std::string cfgt = line;
+            const char *plus = strchr(line, '+');                              // "<boot.cfg lines>+<boot.state text>"
+            g_state_set = plus != 0;
+            g_state_txt = plus ? plus + 1 : "";
+            if (plus) cfgt.resize(plus - line);
+            cfgt += eight;
+            hostui_test_init(cfgt.c_str());
+            printf("D8 %s: countdown line %d\n", line, has("countdown") ? 1 : 0);
+            CHECK(!has("countdown"));
+        }
+        g_state_set = false;
         hostui_test_init(eight);
     }
     { std::string off = std::string("direct=0\n") + eight; hostui_test_init(off.c_str()); }
-    area("F1 menu: countdown second", hostui_test_cd_tick(), 10u * 1000);   // label + bar of the countdown, not the 750 px strip
-    area("F1 menu: countdown second 2", hostui_test_cd_tick(), 10u * 1000);
     area("F1 menu: chips (network up)", hostui_test_chips(true), 770u * 40);   // T221 §5: the chip holder is 770 wide at the 960 canvas (host SemVer + key + app chip)
     area("F1 menu: chips (network down)", hostui_test_chips(false), 770u * 40);
     // F5 editor
@@ -1171,23 +1151,19 @@ static void api_asked_review(void)
     hostui_test_view(0);
 }
 
-// T192 D21 review findings 1-3: the countdown stops when the API asks, a pick or a question of the screen makes the ask busy (nothing touched), and the F arm does not outlive a key
+// T192 D21 review findings 1-3: an ask over the API changes nothing before the key, a pick or a question of the screen makes the ask busy (nothing touched), and the F arm does not outlive a key
 // that returns before the WiFi page's own key handler.
-extern int hostui_test_cd_state(void);
 extern int hostui_test_cm(char *out, int max);
 static void api_asked_findings(void)
 {
     char cm[4096];
-    // 1. the auto-boot countdown runs on the boot menu; entry.remove asked over the API stops it (as a local key does): no boot, the note is there
+    // 1. entry.remove asked over the API: nothing is removed before the answer, the note is there
     hostui_test_init(CFG3);
     hostui_test_view(0);
-    hostui_test_cd_tick();
-    CHECK(hostui_test_cd_state() == 1);
     g_saves = 0;
     UicReply r = api_js("{\"do\":\"op\",\"item\":\"entry.remove\",\"target\":\"#0\"}");
     CHECK(r.r == UR_ASKED);
     hostui_test_api_pass();
-    CHECK(hostui_test_cd_state() == 2);
     CHECK(has("note='DEL again to remove TRX64 Ultimate (C64) (any other key cancels)'") && hostui_test_cfg_n() == 3 && g_saves == 0);
     api_answer("no");
     hostui_test_api_pass();
@@ -1306,7 +1282,7 @@ static void api_remote_start_timeout(void)
     snprintf(main_root, sizeof(main_root), "%s", g_root);
     snprintf(g_root, sizeof(g_root), "%s_fw", main_root);                                          // the media with the firmware image
     hostui_test_api_init();
-    hostui_test_init("countdown=5\ndefault=0\ncore=/Usb0/cores/gideon.cfw|G||0\n");                // a foreign firmware: size and mtime are taken once
+    hostui_test_init("default=0\ncore=/Usb0/cores/gideon.cfw|G||0\n");                // a foreign firmware: size and mtime are taken once
     hostui_test_view(0);
     int calls = g_legacy_calls, conf = hostui_test_confirms();
     hostui_test_ui_task(true);                                                                   // the confirm's wait pumps the service, which runs the question's clock
@@ -1355,7 +1331,7 @@ static void api_asked_remove(void)
     // the browser: browse.delete
     mkd("/Usb0/t192");
     put("/Usb0/t192/f.bin", 100, 1);
-    hostui_test_init("countdown=5\ndefault=0\ncore=/SD/cores/trx64.cor|C64||0\n");
+    hostui_test_init("default=0\ncore=/SD/cores/trx64.cor|C64||0\n");
     hostui_test_browse_keep("/Usb0/t192");
     hostui_test_key(KEY_DOWN);
     r = api_js("{\"do\":\"op\",\"item\":\"browse.delete\",\"target\":\"#1\"}");
@@ -1381,7 +1357,7 @@ static void scenarios_t139(const char *out)
     (void)out;
     char st[1024];
     mkd("/Usb0/t139"); mkd("/Usb0/t139/dst"); mkd("/SD/t139"); mkd("/SD/t139/sub");
-    const char *cfg = "countdown=5\ndefault=0\ncore=/Usb0/t139/src.bin|Amiga test||0\ncore=/SD/cores/trx64.cor|C64||0\n";
+    const char *cfg = "default=0\ncore=/Usb0/t139/src.bin|Amiga test||0\ncore=/SD/cores/trx64.cor|C64||0\n";
     // ---- S1, S2: delete
     put("/Usb0/t139/src.bin", 200000, 1);
     hostui_test_init(cfg);
@@ -1498,7 +1474,7 @@ static void scenarios_t139(const char *out)
     CHECK(!strstr(st, ">sub|"));
     rmdir((std::string(g_root) + "/SD/t139").c_str());
     // ---- S4: rename in the edit view; the nav and the legend
-    const char *cfg3 = "countdown=5\ndefault=1\ncore=/SD/cores/a.cor|Alpha||0\ncore=/SD/cores/b.cor|Beta||0\ncore=/SD/cores/c.cor|Gamma||0\n";
+    const char *cfg3 = "default=1\ncore=/SD/cores/a.cor|Alpha||0\ncore=/SD/cores/b.cor|Beta||0\ncore=/SD/cores/c.cor|Gamma||0\n";
     hostui_test_init(cfg3);
     hostui_test_key(KEY_F5);
     CHECK(has("foot='UP/DOWN select    +/- move    A auto    C rename    DEL twice removes'"));
@@ -1548,38 +1524,35 @@ static void scenarios_t139(const char *out)
     // ---- S5: the settings page
     CHECK(!strcmp(hostui_test_nav_name(4), "Settings"));
     fresh_video(VID_SYS_PAL50, -1);
-    hostui_test_init("countdown=5\ndefault=0\ncore=/SD/cores/trx64.cor|C64||0\n");
+    g_state_set = false;
+    hostui_test_init("default=0\ncore=/SD/cores/trx64.cor|C64||0\n");
     hostui_test_key(KEY_F8);
     CHECK(has("view=4 ") && has("foot='UP/DOWN select    LEFT/RIGHT or RETURN change    V picture'"));
     char se[1024];
     hostui_test_settings(se, sizeof(se));
-    CHECK(!strcmp(se, "sel=0|Direct boot=on|Picture=from the screen: 576p / 480p|Analogue out=RGB|A/V colour=Auto|Protect Flash from updates=on|WiFi=open|FTP service=on, port 21, no password|Inspect .cfw/.ue2 for ESP32=open|Cores and ROMs=open|Bug report=write to SD/USB|") ||
-          (printf("settings: %s\n", se), false));                       // direct on: no autostart rows
-    g_saves = 0;
-    hostui_test_key(KEY_RETURN);                                         // direct boot off
-    CHECK(g_saves == 1 && strstr(g_last_save, "direct=0\n"));
+    CHECK(!strcmp(se, "sel=0|Boot behaviour=Auto|Picture=from the screen: 576p / 480p|Analogue out=RGB|A/V colour=Auto|Protect Flash from updates=on|WiFi=open|FTP service=on, port 21, no password|Inspect .cfw/.ue2 for ESP32=open|Cores and ROMs=open|Setup=open|Bug report=write to SD/USB|") ||
+          (printf("settings: %s\n", se), false));                       // T290 D8 S18: one row for the boot behaviour, no autostart rows
+    g_saves = 0; g_state_saves = 0;
+    hostui_test_key(KEY_RETURN);                                         // Auto -> Last
+    CHECK(g_saves == 1 && g_state_saves == 1 && g_state_txt == "boot=last\n" && !strstr(g_last_save, "boot=") && strstr(g_last_save, "direct=1\n") && strstr(g_last_save, "countdown=0\n"));
     hostui_test_settings(se, sizeof(se));
-    CHECK(strstr(se, "Direct boot=off|Autostart from menu=on|Autostart delay=5 s|"));
-    hostui_test_key(KEY_DOWN); hostui_test_key(KEY_RETURN);              // autostart off: countdown=0, the seconds are kept
-    CHECK(strstr(g_last_save, "countdown=0\n") && strstr(g_last_save, "autostart_s=5\n"));
-    hostui_test_settings(se, sizeof(se));
-    CHECK(strstr(se, "Autostart from menu=off|") && !strstr(se, "Autostart delay"));
-    hostui_test_key(KEY_RETURN);                                         // ... and on again
-    CHECK(strstr(g_last_save, "countdown=5\n"));
-    hostui_test_key(KEY_DOWN);
-    for (int i = 0; i < 3; i++) hostui_test_key(KEY_RIGHT);              // 8 s
-    CHECK(strstr(g_last_save, "countdown=8\n") && strstr(g_last_save, "autostart_s=8\n"));
-    hostui_test_key(KEY_RETURN); hostui_test_key(KEY_UP);                // delay 9 s, back to the autostart row: off
-    hostui_test_key(KEY_RETURN);
-    CHECK(strstr(g_last_save, "countdown=0\n") && strstr(g_last_save, "autostart_s=9\n"));
-    hostui_test_key(KEY_RETURN);
-    CHECK(strstr(g_last_save, "countdown=9\n"));                        // the seconds that were set come back
+    CHECK(strstr(se, "Boot behaviour=Last|") && !strstr(se, "Autostart"));
+    hostui_test_key(KEY_RIGHT);                                          // Last -> Menu
+    CHECK(g_state_txt == "boot=menu\n" && strstr(g_last_save, "direct=0\n") && !strstr(g_last_save, "autostart_s"));
+    hostui_test_key(KEY_RETURN);                                         // Menu -> Auto
+    CHECK(g_state_txt == "boot=auto\n");
+    hostui_test_key(KEY_LEFT);                                           // Auto -> Menu, back
+    CHECK(g_state_txt == "boot=menu\n");
+    hostui_test_key(KEY_LEFT);
+    CHECK(g_state_txt == "boot=last\n");
+    hostui_test_key(KEY_LEFT);
+    CHECK(g_state_txt == "boot=auto\n");
     // the picture rows
     fresh_video(VID_SYS_PAL50, -1);
     g_vid_sys = g_vid_hdmi = -1;
     hostui_test_settings(se, sizeof(se));
     CHECK(strstr(se, "Picture=from the screen"));
-    hostui_test_key(KEY_DOWN); hostui_test_key(KEY_DOWN);
+    hostui_test_key(KEY_DOWN);                                           // Picture
     int v0 = g_vid_hdmi, st0 = g_hv_stores;
     hostui_test_key(KEY_RIGHT); hostui_test_key(KEY_LEFT);               // T187 D5 (Q-D5.1): LEFT / RIGHT on the closed Picture row do nothing
     CHECK(g_vid_hdmi == v0 && g_hv_stores == st0 && hostui_test_pm(0, 0, 0, 0, 0, 0) == 0);
@@ -1595,11 +1568,15 @@ static void scenarios_t139(const char *out)
     CHECK(!strstr(se, "Picture: system"));                               // Q6: no Hz choice in any menu
     page_pick(3);                                                        // V opens the page from here too
     CHECK(g_vid_hdmi == VID_HDMI_1080P && g_saved_hdmi == VID_HDMI_1080P);
-    // the stored file of an older host (countdown only) opens as it did: autostart on, the seconds shown
+    // the stored file of an older host (direct=0) opens as Menu; one with direct=1 as Auto; a countdown= line is ignored (T290 D8 S16)
     hostui_test_init("countdown=12\ndirect=0\ndefault=0\ncore=/SD/cores/trx64.cor|C64||0\n");
     hostui_test_key(KEY_F8);
     hostui_test_settings(se, sizeof(se));
-    CHECK(strstr(se, "Autostart from menu=on|Autostart delay=12 s|"));
+    CHECK(strstr(se, "Boot behaviour=Menu|") && !strstr(se, "Autostart"));
+    hostui_test_init("countdown=12\ndirect=1\ndefault=0\ncore=/SD/cores/trx64.cor|C64||0\n");
+    hostui_test_key(KEY_F8);
+    hostui_test_settings(se, sizeof(se));
+    CHECK(strstr(se, "Boot behaviour=Auto|"));
     // F8 from every view
     for (int v = 0; v < 4; v++) {
         hostui_test_view(v);
@@ -1607,16 +1584,16 @@ static void scenarios_t139(const char *out)
         CHECK(has("view=4 "));
     }
     // ---- T162 S1: F8 -> Bug report writes /SD/report/<stamp>.txt and shows its name
-    hostui_test_init("countdown=5\ndefault=0\ncore=/SD/cores/trx64.cor|C64|ab12cd34|1234|77\n");
+    hostui_test_init("default=0\ncore=/SD/cores/trx64.cor|C64|ab12cd34|1234|77\n");
     hostui_test_key(KEY_F8);
     hostui_test_settings(se, sizeof(se));
     CHECK(strstr(se, "Bug report=write to SD/USB|"));
     CHECK(g_rep_saves == 0);
-    for (int i = 0; i < 9; i++) hostui_test_key(KEY_DOWN);               // direct on: Direct boot, Picture, Analogue out, A/V colour, Protect Flash, WiFi, FTP service, Inspect, Cores and ROMs, Bug report
+    for (int i = 0; i < 10; i++) hostui_test_key(KEY_DOWN);              // Boot behaviour, Picture, Analogue out, A/V colour, Protect Flash, WiFi, FTP service, Inspect, Cores and ROMs, Setup (T294), Bug report
     hostui_test_key(KEY_RETURN);
     CHECK(g_rep_saves == 1 && g_rep_name == "20261030-140510.txt");
     CHECK(g_rep_text.find("== Versions ==") != std::string::npos && g_rep_text.find("Host app: ") != std::string::npos);
-    CHECK(g_rep_text.find("== Settings ==") != std::string::npos && g_rep_text.find("countdown=5") != std::string::npos);
+    CHECK(g_rep_text.find("== Settings ==") != std::string::npos && g_rep_text.find("boot=auto") != std::string::npos && g_rep_text.find("Boot behaviour: Auto") != std::string::npos);
     CHECK(g_rep_text.find("== Boot menu") != std::string::npos && g_rep_text.find("/SD/cores/trx64.cor") != std::string::npos);
     CHECK(g_rep_text.find("last line") != std::string::npos && g_rep_text.find("bench log line 1") != std::string::npos);
     CHECK(g_rep_text.find("hunter2") == std::string::npos);                // P4 through the real menu path
@@ -1651,7 +1628,7 @@ static void scenarios_t139(const char *out)
     rmdir((std::string(g_root) + "/Usb0/t139").c_str());
     // ---- the screen follows cfg: after +/- the F1 rows are cfg's order and RETURN starts the row that is shown
     {
-        const char *c4 = "countdown=0\ndefault=0\ncore=/SD/cores/a.cor|Alpha||0\ncore=/SD/cores/b.cor|Beta||0\ncore=/SD/cores/c.cor|Gamma||0\ncore=/SD/cores/d.cor|Delta||0\n";
+        const char *c4 = "default=0\ncore=/SD/cores/a.cor|Alpha||0\ncore=/SD/cores/b.cor|Beta||0\ncore=/SD/cores/c.cor|Gamma||0\ncore=/SD/cores/d.cor|Delta||0\n";
         const char *names[4] = { "Gamma", "Alpha", "Beta", "Delta" };
         const char *paths[4] = { "/SD/cores/c.cor", "/SD/cores/a.cor", "/SD/cores/b.cor", "/SD/cores/d.cor" };
         hostui_test_init_lazy(c4);
@@ -1688,8 +1665,8 @@ static void scenarios_t139(const char *out)
     }
     // the pixels too: rows moved by +/- look exactly like rows built in that order from the start (an icon or badge left on the old row shows)
     {
-        const char *ab = "countdown=0\ndefault=0\ncore=/SD/cores/trx64.cor|TRX64 Ultimate (C64)||0\ncore=/Usb0/cores/vc20.cor|VC-20 (PAL)||0\ncore=/Usb0/cores/c2.cor|Future||0\n";
-        const char *ba = "countdown=0\ndefault=1\ncore=/Usb0/cores/vc20.cor|VC-20 (PAL)||0\ncore=/SD/cores/trx64.cor|TRX64 Ultimate (C64)||0\ncore=/Usb0/cores/c2.cor|Future||0\n";
+        const char *ab = "default=0\ncore=/SD/cores/trx64.cor|TRX64 Ultimate (C64)||0\ncore=/Usb0/cores/vc20.cor|VC-20 (PAL)||0\ncore=/Usb0/cores/c2.cor|Future||0\n";
+        const char *ba = "default=1\ncore=/Usb0/cores/vc20.cor|VC-20 (PAL)||0\ncore=/SD/cores/trx64.cor|TRX64 Ultimate (C64)||0\ncore=/Usb0/cores/c2.cor|Future||0\n";
         static uint16_t moved[960 * 540];
         hostui_test_init(ab);
         hostui_test_key(KEY_F1);
@@ -1752,7 +1729,7 @@ static void scenarios_t148(const char *out)
     putp("/SD/cores/ghost/saves/s.sav", 50, 17);
     putp("/SD/roms/atari800/atarixl.rom", 16384, 8);                  // the same bytes as the core folder's
     putp("/Usb0/cores/nes.cor", 100, 12);
-    hostui_test_init("countdown=5\ndefault=0\ncore=/SD/cores/apple2.cor|Apple||0\n");
+    hostui_test_init("default=0\ncore=/SD/cores/apple2.cor|Apple||0\n");
     hostui_test_key(KEY_F8);
     for (int i = 0; i < 8; i++) hostui_test_key(KEY_DOWN);               // Cores and ROMs, below Analogue out (T265) and A/V colour (T259 D32)
     hostui_test_settings(cm, sizeof(cm));
@@ -1760,9 +1737,9 @@ static void scenarios_t148(const char *out)
     hostui_test_key(KEY_RETURN);                                          // opens the page
     hostui_test_cm(cm, sizeof(cm));
     CHECK(strstr(cm, "mode=1 "));
-    CHECK(strstr(cm, "SD    apple2.cor") && strstr(cm, "ROMs 1/2, missing apple2e-video.rom   saves 1|"));
-    CHECK(strstr(cm, "SD    atari800.cor           ROMs 2/2   saves 0|"));
-    CHECK(strstr(cm, "Usb0  nes.cor") && strstr(cm, "no folder yet"));
+    CHECK(strstr(cm, "SD apple2.cor  ROMs 1/2  saves 1  missing apple2e-video.rom|"));
+    CHECK(strstr(cm, "SD atari800.cor  ROMs 2/2  saves 0|"));
+    CHECK(strstr(cm, "Usb0 nes.cor  no folder yet|"));
     CHECK(strstr(cm, "goes /SD/cores/junk.txt") && strstr(cm, "goes /SD/cores/ghost/ghost.cfg") && strstr(cm, "goes /SD/roms/atari800/atarixl.rom"));
     CHECK(strstr(cm, "kept /SD/cores/ghost/saves/s.sav") && strstr(cm, "kept /SD/cores/ghost/    (holds saves, kept)"));
     CHECK(strstr(cm, "There twice or more") && strstr(cm, "in 2 places"));
@@ -1821,6 +1798,7 @@ static void scenarios_t148(const char *out)
 extern const char *hostui_test_oc_title(int *w, int *room);
 void hc_ui_cfgov_draw(bool fresh);
 static int note_px(char *text, int tn);
+extern bool hostui_test_note2(char *text, int tn);
 extern bool hostui_test_tile(int i, char *text, int tn, int *lx1, int *lx2, int *tx1, int *tx2);
 static void scenarios_t198(const char *out)
 {
@@ -1844,7 +1822,7 @@ static void scenarios_t198(const char *out)
     putp("/SD/cores/amiga/configs/Workbench.cfg", 40, 4);
     putp("/SD/cores/amiga/media/old set.mnt", 20, 5);                   // a media set of before T198 (D3)
     putp("/SD/cores/c64/configs/Only.cfg", 40, 8);
-    hostui_test_init("countdown=0\ndefault=0\ncore=/SD/cores/amiga.cor|Amiga 1200 (AGA, 68020)||0|0|00000000|Games\ncore=/SD/cores/vic.cor|VIC-20||0|0|00000000\ncore=/SD/cores/c64.cor|C64||0|0|00000000\n");
+    hostui_test_init("default=0\ncore=/SD/cores/amiga.cor|Amiga 1200 (AGA, 68020)||0|0|00000000|Games\ncore=/SD/cores/vic.cor|VIC-20||0|0|00000000\ncore=/SD/cores/c64.cor|C64||0|0|00000000\n");
     // S2/S13: the badge counts the configs of both folders; none for a core without any (D9)
     HcEntryRow r0, r1, r2;
     CHECK(hc_row_entry(0, true, &r0) && r0.configs == 4 && !strcmp(r0.cfgbadge, "4 configs"));
@@ -1919,10 +1897,10 @@ static void scenarios_t198(const char *out)
     CHECK(!hc_cfgov_is_open());
     hostui_test_key(KEY_RIGHT); hostui_test_key(KEY_ESCAPE);
     CHECK(!hc_cfgov_is_open());
-    // S5: RETURN on the row with the overlay closed is a plain start, as before
+    // T290 D8 S14 (replaces T198 S5): RETURN on the row with the overlay closed starts with the entry's auto config
     g_started_cfg = "?";
     hostui_test_key(KEY_RETURN);
-    CHECK(g_started_cfg.empty());
+    CHECK(g_started_cfg == "Games");
     // S4/S6: RETURN in the overlay starts with the picked config, once
     hostui_test_key(KEY_RIGHT);
     hostui_test_key(KEY_UP);                                             // Demo collection
@@ -1931,8 +1909,8 @@ static void scenarios_t198(const char *out)
     hostui_test_key(KEY_RETURN);
     CHECK(!hc_cfgov_is_open() && g_started_cfg == "Demo collection");
     hostui_test_key(KEY_RETURN);
-    CHECK(g_started_cfg.empty());                                        // the next start is plain again (one-shot)
-    // "Plain start" (the first row) starts plain too
+    CHECK(g_started_cfg == "Games");                                     // the next start is the auto config again (the overlay's pick is one-shot)
+    // "No config" (the first row) starts plain, whatever the auto config is
     hostui_test_key(KEY_RIGHT); hostui_test_key(KEY_UP); hostui_test_key(KEY_UP);
     CHECK(hc_cfgov().cur == 0);
     g_started_cfg = "?";
@@ -2060,6 +2038,20 @@ static void scenarios_t198(const char *out)
     hostui_test_key(KEY_RIGHT);
     snprintf(p, sizeof(p), "%s/t198_edit_defcfg_480.png", out); png(p, 1);
     snprintf(p, sizeof(p), "%s/t198_edit_defcfg_1080.png", out); png(p, 2);
+    {   // T290 D10: the boot menu's status line names the auto config that RETURN starts the selected entry with; none, no suffix
+        char n2[200], want[200], st[200];
+        hostui_test_key(KEY_F1);
+        for (int i = 0; i < 4; i++) hostui_test_key(KEY_UP);
+        CHECK(hc_cfg().e[0].defcfg[0] != 0);
+        snprintf(want, sizeof(want), " - RETURN starts with: %s", hc_cfg().e[0].defcfg);
+        CHECK(hostui_test_note2(n2, sizeof(n2)) && !strcmp(n2, want));
+        CHECK(note_px(st, sizeof(st)) > 0 && st[0] && !strstr(st, "RETURN"));       // the state word keeps its own label
+        snprintf(p, sizeof(p), "%s/t290_status_auto_480.png", out); png(p, 1);
+        hostui_test_key(KEY_DOWN);
+        CHECK(!hc_cfg().e[1].defcfg[0] && hostui_test_note2(n2, sizeof(n2)) && !n2[0]);
+        hostui_test_key(KEY_UP);
+        hostui_test_key(KEY_F5);
+    }
     // S15: the listing is read once per generation, not per key
     snprintf(g_root, sizeof(g_root), "%s", main_root);
     printf("T198 scenarios done\n");
@@ -2069,7 +2061,7 @@ static void scenarios_t198(const char *out)
 static void scenarios_t209_tiles(const char *out)
 {
     char p[512];
-    hostui_test_init("countdown=0\ndefault=0\ncore=/Usb0/tiles/pet.cor|Commodore PET||0\ncore=/Usb0/tiles/wide.cor|Wide tile||0\n"
+    hostui_test_init("default=0\ncore=/Usb0/tiles/pet.cor|Commodore PET||0\ncore=/Usb0/tiles/wide.cor|Wide tile||0\n"
                      "core=/Usb0/tiles/plain.cor|VIC-20 (PAL)||0\ncore=/Usb0/tiles/plain.cor|Commodore 64||0\ncore=/Usb0/tiles/plain.cor|!!||0\n");
     hostui_test_pump();
     const char *want[] = { "PET", "MMMM", "VIC2", "Comm", "!!" };
@@ -2099,7 +2091,7 @@ static void scenarios_t209_tiles(const char *out)
 }
 
 // ---- T146: the saved menu picture ------------------------------------------------------------------------------------------------
-extern void hostui_test_snap_tick(uint32_t t, int nkeys, bool countdown);
+extern void hostui_test_snap_tick(uint32_t t, int nkeys);
 extern uint32_t hostui_test_snap_key(void);
 extern int hostui_test_next_key(void);
 extern bool hostui_test_snap_shown(void);
@@ -2131,9 +2123,9 @@ static bool read_file(const char *p, std::vector<uint8_t> &v)
 // T229 B: the picture is encoded in slices, one per main-loop pass, and the loop passes much more often than the settle timer's 250 ms. One bench
 // "tick" is therefore the timer's step plus the passes the loop makes inside the same 250 ms (the same function the loop calls, same instant), enough for
 // every slice of the frame; a key held on drops the encoding in each of them as it does on the board.
-static void snap_pass(uint32_t t, int nkeys, bool countdown)
+static void snap_pass(uint32_t t, int nkeys)
 {
-    for (int i = 0; i < MS_PIXELS / MS_SLICE_PX + 3; i++) hostui_test_snap_tick(t, nkeys, countdown);
+    for (int i = 0; i < MS_PIXELS / MS_SLICE_PX + 3; i++) hostui_test_snap_tick(t, nkeys);
 }
 
 static void snap_save_scenario(const char *out)
@@ -2146,13 +2138,10 @@ static void snap_save_scenario(const char *out)
     g_snap.clear();
     g_snap_saves = 0;
     CHECK(strlen(g_last_save) > 100 && strlen(g_last_save) < 4000);          // boot.cfg as the app saved it (migrations), not cut off
-    // a running countdown is not a picture: 5 s of ticks, nothing saved
-    for (int i = 0; i < 20; i++) snap_pass(t += 250, 0, true);
-    CHECK(g_snap_saves == 0);
     // settled: the first tick sees the state, the save follows 2000 ms later and only once
     uint32_t t_first = t + 250, t_save = 0;
     for (int i = 0; i < 60; i++) {
-        snap_pass(t += 250, 0, false);
+        snap_pass(t += 250, 0);
         if (g_snap_saves && !t_save) t_save = t;
     }
     printf("SNAP: saved %d time(s), %u ms after the state settled\n", g_snap_saves, (unsigned)(t_save - t_first));
@@ -2185,10 +2174,10 @@ static void snap_save_scenario(const char *out)
         hostui_test_rows_save_now();
         CHECK(g_rows_saves == rs);                                           // identical file: not rewritten
         hostui_test_lazy_reset();                                            // every entry waits for a unit again: the file is not made from half-read rows
-        for (int i = 0; i < 60; i++) snap_pass(t += 250, 0, false);
+        for (int i = 0; i < 60; i++) snap_pass(t += 250, 0);
         CHECK(g_rows_saves == rs);
         for (int n = 0; hostui_test_lazy_busy() && n < 200; n++) hostui_test_lazy_pass(0, t + 250, t);       // the units, no migration (that one changes boot.cfg's line, so the rows)
-        for (int i = 0; i < 60; i++) snap_pass(t += 250, 0, false);
+        for (int i = 0; i < 60; i++) snap_pass(t += 250, 0);
         CHECK(g_rows_saves == rs);                                           // read again, the same rows: still the same file
     }
     // a change of boot.cfg (the default moves to the second entry): saved again 2 s after, with another key
@@ -2200,17 +2189,17 @@ static void snap_save_scenario(const char *out)
     hostui_test_key(KEY_F1);
     CHECK(hostui_test_cfg_def() == 1);
     int before = g_snap_saves;
-    for (int i = 0; i < 7; i++) snap_pass(t += 250, 0, false);    // 1.75 s
+    for (int i = 0; i < 7; i++) snap_pass(t += 250, 0);    // 1.75 s
     CHECK(g_snap_saves == before);
-    for (int i = 0; i < 4; i++) snap_pass(t += 250, 0, false);
+    for (int i = 0; i < 4; i++) snap_pass(t += 250, 0);
     CHECK(g_snap_saves == before + 1);
     CHECK(ms_header_info(g_snap.data(), g_snap.size(), &k1, &c1) && k1 != k0 && c1 != c0);
     // a note on the screen: not a picture; it going away again is the state that was saved, so no second save
     hostui_test_set_note("cannot save Flash:/boot.cfg");
-    for (int i = 0; i < 20; i++) snap_pass(t += 250, 0, false);
+    for (int i = 0; i < 20; i++) snap_pass(t += 250, 0);
     CHECK(g_snap_saves == before + 1);
     hostui_test_set_note("");
-    for (int i = 0; i < 20; i++) snap_pass(t += 250, 0, false);
+    for (int i = 0; i < 20; i++) snap_pass(t += 250, 0);
     CHECK(g_snap_saves == before + 1);
     // keys held on: the quiet time keeps starting again
     hostui_test_key(KEY_F5);
@@ -2219,9 +2208,9 @@ static void snap_save_scenario(const char *out)
     hostui_test_key(KEY_F1);
     CHECK(hostui_test_cfg_def() == 0);
     int b2 = g_snap_saves;
-    for (int i = 0; i < 20; i++) snap_pass(t += 250, 1, false);
+    for (int i = 0; i < 20; i++) snap_pass(t += 250, 1);
     CHECK(g_snap_saves == b2);
-    for (int i = 0; i < 12; i++) snap_pass(t += 250, 0, false);
+    for (int i = 0; i < 12; i++) snap_pass(t += 250, 0);
     CHECK(g_snap_saves == b2 + 1);
 }
 
@@ -2433,7 +2422,7 @@ static void rows_start_scenario(const char *out)
         int n = 0;
         while (hostui_test_lazy_busy() && n++ < 100) hostui_test_lazy_pass(0, t + 250, t);
         CHECK(!has("|?|") && g_opens > 0);
-        for (int i = 0; i < 80; i++) hostui_test_snap_tick(t += 250, 0, false);
+        for (int i = 0; i < 80; i++) hostui_test_snap_tick(t += 250, 0);
         CHECK(g_rows_saves == 1);                                               // written new after the reader has gone idle
         int cnt = 0;
         CHECK(mr_decode(g_rows.data(), g_rows.size(), hostui_test_rows_key(), recs, MR_MAX, &cnt) == MR_OK && cnt >= 9);
@@ -2523,7 +2512,7 @@ static void rows_start_scenario(const char *out)
             CHECK(max_open <= 2 && hostui_test_redraws() - redraws0 <= 4);          // S8: the new / changed / shifted-in entry is read; the cached ones are not (9 would be 18+ opens)
         }
         CHECK(max_stat <= 3);                                                       // one file stat
-        for (int i = 0; i < 80; i++) hostui_test_snap_tick(t += 250, 0, false);
+        for (int i = 0; i < 80; i++) hostui_test_snap_tick(t += 250, 0);
         CHECK(g_rows_saves == 0 || c == "add" || c == "line" || c == "remove" || c == "swap");   // S7: unchanged rows, no write
         if (c == "cache") CHECK(g_rows_saves == 0);
         else CHECK(g_rows_saves <= 1);
@@ -3150,9 +3139,9 @@ static void scenarios_t271(const char *out)
     CHECK(has("foot='UP/DOWN pick    RETURN start    LEFT back    A auto'"));
     snprintf(p, sizeof(p), "%s/t271_config.png", out); png(p, 2);
     hostui_test_key(KEY_LEFT);
-    // S4: the Config row starts the firmware with the patch; RETURN on the menu row starts it plain
+    // S4: the Config row starts the firmware with the patch; RETURN on the menu row starts it with its auto config, the patch (T290 D8)
     CHECK(start_cfg(false, {}) && patch19 == g_legacy_patch);
-    CHECK(start_cfg(true, {}) && g_legacy_patch[0] == 0);
+    CHECK(start_cfg(true, {}) && patch19 == g_legacy_patch);
     // S6: a module that is the same or newer: no question
     g_esp_ver_minor = 30;
     CHECK(start_cfg(false, {}) && patch19 == g_legacy_patch);
@@ -3855,11 +3844,11 @@ static void scenarios_t152(const char *out)
 static void nolock_scenario(const char *out)
 {
     fresh_video(VID_SYS_PAL50, -1);
-    hostui_test_init("countdown=5\ndefault=0\ncore=/SD/cores/trx64.cor|C64||0\n");
+    hostui_test_init("default=0\ncore=/SD/cores/trx64.cor|C64||0\n");
     hostui_test_key(KEY_F8);
     char se[1024], p[512];
     hostui_test_settings(se, sizeof(se));
-    CHECK(!strcmp(se, "sel=0|Direct boot=on|Picture=from the screen: 576p / 480p|Analogue out=RGB|A/V colour=Auto|WiFi=open|FTP service=on, port 21, no password|Inspect .cfw/.ue2 for ESP32=open|Cores and ROMs=open|Bug report=write to SD/USB|") ||
+    CHECK(!strcmp(se, "sel=0|Boot behaviour=Auto|Picture=from the screen: 576p / 480p|Analogue out=RGB|A/V colour=Auto|WiFi=open|FTP service=on, port 21, no password|Inspect .cfw/.ue2 for ESP32=open|Cores and ROMs=open|Setup=open|Bug report=write to SD/USB|") ||
           (printf("settings: %s\n", se), false));
     CHECK(!strstr(se, "Protect Flash"));
     snprintf(p, sizeof(p), "%s/t152_nolock_settings.png", out); png(p, 2);
@@ -3913,7 +3902,7 @@ static void modes_pages(const char *out)
         { "576p", VID_SYS_PAL50, VID_HDMI_480_576, 720, 576 },
         { "480p", VID_SYS_NTSC60, VID_HDMI_480_576, 640, 480 },
     };
-    static const char *cfg = "countdown=5\ndefault=0\ncore=/SD/cores/trx64.cor|TRX64 Ultimate (C64) with a name that is far too long for a narrow row of the boot menu||0\n"
+    static const char *cfg = "default=0\ncore=/SD/cores/trx64.cor|TRX64 Ultimate (C64) with a name that is far too long for a narrow row of the boot menu||0\n"
                              "core=/Usb0/cores/vc20.cor|VC-20 (PAL)||0\ncore=/Usb0/cores/amiga.cor|Amiga (OCS)||0\ncore=/Usb0/cores/c264.cor|Plus/4||0\n"
                              "core=/Usb0/cores/nes.cor|NES||0\ncore=/Usb0/cores/atari.cor|Atari 800||0\ncore=/Usb0/cores/zx.cor|ZX Spectrum 48K||0\ncore=/Usb0/cores/c128.cor|C128||0\n";
     // never cut to dots: the file panel's keys, the names in the navigation (the side bar) and the labels of the F8 rows (T164 D10q)
@@ -3958,14 +3947,14 @@ static void modes_pages(const char *out)
         MCHECK(!strcmp(hostui_test_net_text(98), "on, port 21, password set"));
         g_ftp = { true, FTPSTATE_PORT, false }; hostui_test_chips(true);
         hostui_test_view(4); page("settings");
-        {   // S9 (R1, R2): Direct boot off with Autostart on is the page's longest list (12 rows); every row selected in turn: the rows, the info text and the note lie inside the page, none over another
-            hostui_test_key(KEY_RETURN);                                  // Direct boot off: its note is up
+        {   // S9 (R1, R2): the page's list (11 rows, T290 D8: one boot row, T294: Setup); every row selected in turn: the rows, the info text and the note lie inside the page, none over another
+            hostui_test_key(KEY_RETURN);                                  // Boot behaviour Last: its note is up
             int x1, y1, x2, y2, px1, py1, px2, py2, nrows = 0, last_y2 = 0;
             MCHECK(hostui_test_set_geo(-3, &px1, &py1, &px2, &py2));
             MCHECK(hostui_test_set_geo(-2, &x1, &y1, &x2, &y2) && hostui_test_set_text(-2)[0] && y2 <= py2);
             MCHECK(!hostui_test_set_text(-1)[0]);                         // the note stands in place of the info text, not over it
             for (int i = 0; hostui_test_set_geo(i, &x1, &y1, &x2, &y2); i++) { nrows++; last_y2 = y2; MCHECK(y2 <= py2); }
-            MCHECK(nrows == 12);
+            MCHECK(nrows == 11);
             for (int i = 0; i < nrows; i++) {
                 int hx1, hy1, hx2, hy2;
                 MCHECK(hostui_test_set_geo(-1, &hx1, &hy1, &hx2, &hy2) && hy1 > last_y2 && hy2 <= py2);       // the info text under the last row, inside the page
@@ -3973,7 +3962,7 @@ static void modes_pages(const char *out)
                 if (i + 1 < nrows) hostui_test_key(KEY_DOWN);
             }
             for (int i = 0; i < nrows; i++) hostui_test_key(KEY_UP);
-            hostui_test_key(KEY_RETURN);                                  // ... and Direct boot on again
+            hostui_test_key(KEY_RETURN); hostui_test_key(KEY_RETURN);     // ... and Auto again (Last, Menu, Auto)
         }
         g_ws.busy = false; g_ws.last = 1; hostui_test_wifi_sync();       // the stub of an earlier case may still be busy (a stale "Forgetting ...")
         set_pick("WiFi"); hostui_test_key(KEY_RETURN); page("wifi");              // T184 D3: the WiFi page of the settings
@@ -4206,7 +4195,7 @@ static void picnote_case(const char *out, const char *name, int view, int want, 
         picnote_edid();
     }
     fresh_video(VID_SYS_PAL50, -1);
-    hostui_test_init("countdown=5\ndefault=0\ncore=/SD/cores/trx64.cor|C64||0\n");
+    hostui_test_init("default=0\ncore=/SD/cores/trx64.cor|C64||0\n");
     hostui_test_mode(VID_SYS_PAL50, VID_HDMI_1080P);               // every case starts on the 960 x 540 canvas: the 800 x 600 ones change it
     PCHECK(hostui_test_canvas_w() == 960);
     if (view == 4) {
@@ -4271,7 +4260,7 @@ static void pmpage_case(void)
     static const uint8_t v60[2] = { 4, 16 };
     fk_make_edid(v60, 2, 1u, false);                                     // 720p60, 1080p60 and 800 x 600: the PAL machine gets the other family
     fresh_video(VID_SYS_PAL50, -1);
-    hostui_test_init("countdown=5\ndefault=0\ncore=/SD/cores/trx64.cor|C64||0\n");
+    hostui_test_init("default=0\ncore=/SD/cores/trx64.cor|C64||0\n");
     int old = hv_state()->hdmi;
     int tgt = old == VID_HDMI_720P ? VID_HDMI_1080P : VID_HDMI_720P;
     snprintf(tn, sizeof(tn), "%s", video_hdmi_name(tgt));
@@ -4318,7 +4307,7 @@ static void pmfix_case(const char *out, const PmFix &f)
     g_gw_model = true; g_gw_wr = g_gw_pr = 0; g_gw_mode = 0;
     if (f.none) { memset(g_fk_edid, 0, sizeof(g_fk_edid)); g_fk_edid_len = 0; } else { fk_make_edid(f.vics, f.nv, f.pc, f.bad); }
     g_saved_hdmi = -1; g_saved_sys = VID_SYS_NTSC60; hostui_test_video(VID_SYS_NTSC60, -1);        // the 60 Hz family: the host lists its own family's rows, the PC modes among them
-    hostui_test_init("countdown=5\ndefault=0\ncore=/SD/cores/trx64.cor|C64||0\n");
+    hostui_test_init("default=0\ncore=/SD/cores/trx64.cor|C64||0\n");
     int old = hv_state()->hdmi;
     hostui_test_key('v');
     PCHECK(hostui_test_pm(nm, sizeof(nm), &sl, &rw, info, sizeof(info)) == 1 && rw == 1 + f.n && sl == 0);
@@ -4409,7 +4398,7 @@ static void picnote_revert_case(const char *out, const char *name)
     static const uint8_t v60[2] = { 4, 16 };
     fk_make_edid(v60, 2, 1u, false);
     fresh_video(VID_SYS_PAL50, -1);
-    hostui_test_init("countdown=5\ndefault=0\ncore=/SD/cores/trx64.cor|C64||0\n");
+    hostui_test_init("default=0\ncore=/SD/cores/trx64.cor|C64||0\n");
     hostui_test_mode(VID_SYS_PAL50, VID_HDMI_1080P);
     hostui_test_key(KEY_F8);
     hostui_test_key(KEY_DOWN);

@@ -44,6 +44,7 @@ public:
     virtual bool wifi_page() = 0;         // the WiFi page is up over the settings
     virtual bool cores_page() = 0;        // the page "Cores and ROMs" is up over the settings
     virtual bool picture_pending() = 0;   // a picture change waits for a key (8 s)
+    virtual bool find_open() { return false; }   // T192.4: the search overlay owns every key
     // The board's key path: the key is queued and handled by on_key in the next pass. Returns false when the queue is full.
     virtual bool key(int k) = 0;
     // List sources
@@ -58,7 +59,7 @@ public:
     virtual int field_set(const char *key, const char *value, char *why, int n) = 0;
     // The same as the key the row takes: dir -1 LEFT, +1 RIGHT or RETURN. Runs settings_change for the settings page, the WiFi page's own handler for its rows.
     virtual int field_step(const char *key, int dir, char *why, int n) = 0;
-    // Named texts: "path" (browser), "title", "crumb", "footer", "note" (the line at the bottom), "detail" (the right panel of the browser), "countdown".
+    // Named texts: "path" (browser), "title", "crumb", "footer", "note" (the line at the bottom), "detail" (the right panel of the browser).
     virtual bool text(const char *what, char *out, int n) = 0;
     // The browser opens a folder (an absolute path of the host's file system view). 0 taken.
     virtual int browse_goto(const char *path, char *why, int n) = 0;

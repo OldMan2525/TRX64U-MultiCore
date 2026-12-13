@@ -30,7 +30,7 @@ FAIL=0
 nav() { printf 'wait 15000\nkey space\nwait 800\nkey f3\nwait 1500\nkey down\nwait 500\nkey down\nwait 500\nkey return\nwait 2500\nkey down\nwait 500\nkey return\nwait 3000\n'; }
 emu() {   # emu NAME CTL [--sd IMG]
     local name=$1 ctl=$2; shift 2
-    ( cd "$w" && nice -n 15 timeout 900 "$UE2EMU" run --board c64u --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
+    ( cd "$w" && nice -n 15 timeout 900 "$UE2EMU" run --board c64u --caps 24E40226 --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
         --roms "$kit/roms" --flash "$out/flash-$scr.bin" --usb-dir "$w/stick" --usb-dir-work "$w/usbwork-$name" --headless --speed max --screen "$scr" "$@" --script "$ctl" \
         --max-seconds 800 > "$out/t271-$scr-$name.log" 2>&1 )
     local rc=$?

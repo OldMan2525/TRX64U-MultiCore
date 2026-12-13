@@ -93,16 +93,14 @@ int cv_conv_cb(void *ctx, int phase, uint64_t done, uint64_t total)
 // ---- the conversion as a job: probing (the file, the plan) -> [asking: replace the .cor that is there?] -> running (the write) -> result ----------------------------------
 namespace {
 
-class ConvertJob : public HcJob {
+class ConvertJob : public HcDstJob {
 public:
-    ConvertJob(const HcConvertEnv &c, const char *p) : HcJob(*c.base), cenv(c), srcp(0)
+    ConvertJob(const HcConvertEnv &c, const char *p) : HcDstJob(*c.base), cenv(c), srcp(0)
     {
         snprintf(path, sizeof(path), "%s", p);
-        dst[0] = 0;
         kind = 3;
     }
     ~ConvertJob() { delete srcp; }
-    const char *dst_path() const { return dst; }
 
 protected:
     bool run() override;
@@ -110,7 +108,6 @@ protected:
 private:
     const HcConvertEnv &cenv;
     char path[200], file[56], title[72], l0[124], l1[124];
-    char dst[FO_PATH_MAX];
     CorSource *srcp;
     CfwInfo ci;
     FwConvPlan plan;
@@ -139,7 +136,7 @@ bool ConvertJob::run()
     srcp = env.open(env.ctx, path);
     cr = FWCV_ERR_FS;
     known = 0;
-    if (!srcp || cfw_probe(*srcp, CFW_IDCODE_XC7A50T, ci) != CFW_OK) {
+    if (!srcp || cfw_probe(*srcp, cfw_host_idcode(), ci) != CFW_OK) {
         CV_REFUSE(title, srcp ? "The file is not a usable firmware image." : "The file cannot be read.", "");
     }
     tgt = fwcv_target(path, dst, sizeof(dst));              // not inside a switch: the waits' labels belong to this function's switch
@@ -230,21 +227,26 @@ bool ConvertJob::run()
 
 }  // namespace
 
-HcJob *hc_convert_job(const HcConvertEnv &env, const char *path) { return new ConvertJob(env, path); }
+HcJob *hc_convert_job(const HcConvertEnv &env, const char *path)
+{
+    if (hc_patch_file(*env.base, path)) {                       // T292 P2: an application only is a patch for a vendor bitstream, not a core
+        return hc_patch_job(*env.base, path);
+    }
+    return new ConvertJob(env, path);
+}
 
-const char *hc_convert_dst(const HcJob *finished_job) { return static_cast<const ConvertJob *>(finished_job)->dst_path(); }
+const char *hc_convert_dst(const HcJob *finished_job) { return static_cast<const HcDstJob *>(finished_job)->dst_path(); }
 
 bool hc_convert_run(const HcConvertEnv &env, const char *path_in, char *dst, int dst_n)
 {
-    ConvertJob *j = new ConvertJob(env, path_in);
-    HcJob *job = j;
+    HcJob *job = hc_convert_job(env, path_in);
     HcJobIn in;
     in.key = -1;
     while (!job->step(in)) {
     }
     bool ok = job->ok;
     if (dst && dst_n > 0) {
-        snprintf(dst, dst_n, "%s", j->dst_path());
+        snprintf(dst, dst_n, "%s", hc_convert_dst(job));
     }
     delete job;
     return ok;

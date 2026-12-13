@@ -4,10 +4,10 @@
 #
 #   tests/hostapp/emu_t135_direct.sh --kit <dir> [--old-elf <hostapp_emu.elf of a build before T135 Q9 (joystick keys in the host menu)>] [--keep]
 #
-# --kit holds hostapp_emu.elf (a build of this tree with HOSTAPP_EXTRA=-DHOSTAPP_EMU_FLASH), coreapp.elf + coreapp.app (same build) and vc20.cor (and amiga1200.cor, which only fills the stick).
+# --kit holds hostapp_emu.elf (a build of this tree with HOSTAPP_EXTRA=-DHOSTAPP_EMU_FLASH), coreapp.elf + coreapp.app (same build) and vc20.cor (and amiga1200.cor, which only fills the stick), and flash.bin of ci/emu_kit.sh (the run's starting flash).
 # --old-elf is the red case of S3 (Keyboard_C64 turned the held fire button of port 1 into a repeated RETURN in the menu: the default started anyway); it must FAIL there.
 # Prints one PASS or FAIL line per scenario; the exit code is the number of FAILs. Every assertion reads the console log the host wrote, or boot.cfg read back from the flash image
-# (FAT at 0x580000, tests/updater/fatread.py), never a picture.
+# (the /flash volume, tests/updater/fatread.py flash_volume), never a picture.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 U="${UE2EMU_DIR:-$ROOT/../u64-emulator}"
@@ -24,6 +24,8 @@ done
 for f in hostapp_emu.elf coreapp.elf coreapp.app vc20.cor; do [[ -f "$kit/$f" ]] || { echo "emu_t135_direct: need --kit with $f" >&2; exit 2; }; done
 [[ -x "$BIN" ]] || { echo "emu_t135_direct: no emulator at $BIN" >&2; exit 2; }
 NEW="$kit/hostapp_emu.elf"
+# the flash every run starts from: the kit's flash.bin when it holds one (ci/emu_kit.sh), else the emulator's run/flash.bin (a flash of an older layout)
+FLASH0="$U/run/flash.bin"; [[ -f "$kit/flash.bin" ]] && FLASH0="$kit/flash.bin"
 W="$(mktemp -d "${TMPDIR:-/tmp}/emu_t135.XXXXXX")"
 [[ $keep = 1 ]] && echo "work directory: $W" || trap 'rm -rf "$W"' EXIT
 cd "$W" || exit 2
@@ -37,28 +39,30 @@ head -c 8192 /dev/zero > stick/cores/vc20/roms/basic.bin; head -c 8192 /dev/zero
 # emu NAME ELF FLASH_TEMPLATE STICK  (script NAME.ctl; flash after the run: NAME-flash.bin, log NAME.log)
 emu() {
   cp "$3" "$1-flash.bin"; rm -rf "usbwork-$1"
-  nice -n 15 timeout 400 "$BIN" run --board c64u --trx-io=on --icap --cor-dir cors --core-dir profiles --firmware "$2" --roms "$U/firmware/1541ultimate/roms" \
+  nice -n 15 timeout 400 "$BIN" run --board c64u --caps 24E40226 --trx-io=on --icap --cor-dir cors --core-dir profiles --firmware "$2" --roms "$U/firmware/1541ultimate/roms" \
     --flash "$1-flash.bin" --usb-dir "$4" --usb-dir-work "usbwork-$1" --headless --speed max --script "$1.ctl" --max-seconds 380 > "$1.log" 2>&1
 }
 cfg() { python3 -I - "$1" "$ROOT/tests/updater" <<'PY'     # boot.cfg of a flash image, printed
 import sys
 sys.path.insert(0, sys.argv[2])
 from fatread import Fat
-f = Fat(open(sys.argv[1], "rb").read()[0x580000:])
+from fatread import flash_volume
+_, f = flash_volume(open(sys.argv[1], "rb").read())
 e = f.find("boot.cfg")
 sys.stdout.write(f.read(e).decode() if e else "NO BOOT.CFG\n")
 PY
 }
-setdirect() { python3 -I - "$1" "$2" "$ROOT/tests/updater" <<'PY'     # boot.cfg direct=<v> in place (same length, the file's own cluster)
+setdirect() { python3 -I - "$1" "$2" "$ROOT/tests/updater" <<'PY'     # boot.cfg direct=1 (Auto) or direct=0 (Menu) in place (T290 D8: one character, the file's own cluster; no boot.state on the image: direct= decides)
 import sys
 sys.path.insert(0, sys.argv[3])
 from fatread import Fat
 raw = bytearray(open(sys.argv[1], "rb").read())
-f = Fat(bytes(raw[0x580000:]))
+from fatread import flash_volume
+base, f = flash_volume(bytes(raw))
 e = f.find("boot.cfg")
-o = 0x580000 + (f.datastart + (e["cl"] - 2) * f.spc) * f.bps
+o = base + (f.datastart + (e["cl"] - 2) * f.spc) * f.bps
 i = raw.index(b"direct=", o) + 7
-raw[i] = ord(sys.argv[2])
+raw[i:i + 1] = b"1" if sys.argv[2] == "1" else b"0"
 open(sys.argv[1], "wb").write(raw)
 PY
 }
@@ -76,7 +80,7 @@ check() {   # check NAME  cond...   (a command; PASS when it succeeds)
 # --- prep: the browser sets the VIC-20 as default (boot.cfg is written by the host itself), direct=1
 printf 'wait 15000\nkey space\nwait 800\nkey f3\nwait 1500\nkey down\nwait 500\nkey down\nwait 500\nkey return\nwait 2000\nkey down\nwait 500\nkey return\nwait 2000\n' > prep.ctl
 printf 'key down\nkey down\nkey down\nkey down\nwait 500\nkey a\nwait 8000\nkey down\nwait 500\nkey a\nwait 8000\nquit\n' >> prep.ctl
-emu prep "$NEW" "$U/run/flash.bin" stick
+emu prep "$NEW" "$FLASH0" stick
 cfg prep-flash.bin > prep.cfg
 if grep -q '^direct=1' prep.cfg && grep -q '^default=0' prep.cfg && grep -q '^core=/USB0/cores/vc20.cor|VIC-20|' prep.cfg; then echo "prep ok: $(grep '^core=' prep.cfg | cut -c1-60)"; else echo "FAIL prep: boot.cfg is not direct=1 with the VIC-20 as default"; cat prep.cfg; exit 1; fi
 P=prep-flash.bin
@@ -128,17 +132,17 @@ s5() {
 s6() {
   cp $P p6.bin; setdirect p6.bin 0; cfg p6.bin | grep -q '^direct=0' || { fail "S6 setup: direct=0 not patched"; return; }
   printf 'wait 40000\nquit\n' > s6.ctl; emu s6 "$NEW" p6.bin stick
-  check "S6 direct=0: decision \"Direct boot is off\", menu built, countdown ends in the start " \
-    bash -c "grep -aq 'decision Direct boot is off' s6.log && grep -aq 'phase Building the menu' s6.log && ! grep -aq 'direct boot: jump' s6.log && grep -aq 'step 4: Jump' s6.log"
+  check "S6 boot behaviour Menu (direct=0, no boot.state): decision \"Boot behaviour: Menu\", menu built, nothing starts by itself (T290 D8: no countdown)" \
+    bash -c "grep -aq 'decision Boot behaviour: Menu' s6.log && grep -aq 'phase Building the menu' s6.log && ! grep -aq 'direct boot: jump' s6.log && ! grep -aq 'step 4: Jump' s6.log"
 }
 s7() {
-  printf 'hold cbm\nwait 3000\nrelease cbm\nwait 15000\nkey f8\nwait 1500\nkey return\nwait 2000\nquit\n' > s7.ctl; emu s7 "$NEW" $P stick
+  printf 'hold cbm\nwait 3000\nrelease cbm\nwait 15000\nkey f8\nwait 1500\nkey return\nwait 1500\nkey return\nwait 2000\nquit\n' > s7.ctl; emu s7 "$NEW" $P stick
   cfg s7-flash.bin > s7.cfg
-  check "S7 F8 \"Direct boot\" row toggles: boot.cfg read back from the flash image says direct=0 (was direct=1)" \
-    bash -c "grep -q '^direct=0' s7.cfg && grep -q '^direct=1' prep.cfg"
+  check "S7 F8 \"Boot behaviour\" row, RETURN twice (Auto, Last, Menu): boot.cfg read back from the flash image says direct=0 and holds no boot= line (was direct=1)" \
+    bash -c "grep -q '^direct=0' s7.cfg && ! grep -q '^boot=' s7.cfg && grep -q '^direct=1' prep.cfg && ! grep -q '^boot=' prep.cfg"
   printf 'wait 40000\nquit\n' > s7b.ctl; emu s7b "$NEW" s7-flash.bin stick
-  check "S7 then power-on: as S6 (Direct boot is off, menu, the countdown starts the core)" \
-    bash -c "grep -aq 'decision Direct boot is off' s7b.log && ! grep -aq 'direct boot: jump' s7b.log && grep -aq 'step 4: Jump' s7b.log"
+  check "S7 then power-on: as S6 (Boot behaviour Menu, the menu, nothing starts)" \
+    bash -c "grep -aq 'decision Boot behaviour: Menu' s7b.log && ! grep -aq 'direct boot: jump' s7b.log && ! grep -aq 'step 4: Jump' s7b.log"
 }
 s1; s2; s3; s3old; s4; s5; s6; s7
 echo "emu_t135_direct: $fails FAIL"

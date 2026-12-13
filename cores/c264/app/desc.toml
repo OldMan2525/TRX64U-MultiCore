@@ -204,7 +204,7 @@ mount = "Load as cartridge (Plus/4)"
 mounted_tasks = "Eject cartridge and reset"
 
 [[media]]
-name = "Drive A:"
+name = "Drive {Drive Bus ID}:"
 state = "drive.drive_a.image"
 eject_op = "drive.eject"
 eject_bind = [ { arg = "slot", str = "iec:drive_a" } ]

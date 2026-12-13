@@ -17,7 +17,7 @@ module tb_fbsel;
     amiga_regs dut (.clk(clk), .we(we), .re(re), .addr(addr), .wdata(wdata), .rdata(rdata), .ack(), .irq(), .build(32'd0), .ddr_cal(64'd0),
         .px_we(), .px_re(), .px_rdata(8'd0), .ev_vsync(1'b0), .ev_flip(ev_flip), .rtc_loaded(1'b0), .rk_room(1'b1),
         .status(8'd0), .frame_start_tgl(fs), .frame_done_tgl(fd), .frames(16'd0), .overruns(16'd0), .stat_val(32'd0),
-        .mb_req_tgl(1'b0), .mb_req_we(1'b0), .mb_req_drv(1'b0), .mb_req_lba(32'd0), .dlog_empty(1'b1), .dlog_head(10'd0), .dlog_ovf(1'b0), .wb_idx(wb_idx));
+        .mb_req_tgl(1'b0), .mb_req_we(1'b0), .mb_req_drv(2'd0), .mb_req_lba(32'd0), .dlog_empty(1'b1), .dlog_head(10'd0), .dlog_ovf(1'b0), .wb_idx(wb_idx));
 
     task wr(input [11:0] off, input [7:0] d);   // the pixel layer's page 6
         begin @(posedge clk); we <= 1'b1; addr <= {1'b0, 4'd6, off}; wdata <= d; @(posedge clk); we <= 1'b0; end

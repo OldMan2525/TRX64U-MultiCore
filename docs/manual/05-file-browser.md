@@ -106,7 +106,7 @@ this host is <key>. Cannot be added.`. **A** and **S** refuse it.
 | Status | `in the boot menu` or `not in the menu` |
 
 The panel then shows `A adds it to the boot menu`, `S starts once    back: power cycle` and, for a `.cfw` or `.ue2`,
-`P packages it as a .cor in the cores folder`. A file that is not a usable firmware shows `Not a usable firmware image` and the reason.
+`P packages it as a .cor in the cores folder`. A file that is not a usable firmware shows `Not a usable firmware image` and the reason. A `.cfw` or `.ue2` with an application and no bitstream shows `P writes a .txp for a core of the menu` instead (9.5.6).
 
 ![A .cfw selected in the File Browser: the panel shows the firmware image, the footer offers A, S, P and R](img/host-browser-cfw.png)
 

@@ -24,6 +24,15 @@ grep -q 'PASS tb_l2 errors=0' /tmp/amiga_l2d.log || { echo "FAIL amiga_l2 disk";
 FRAMES=14 IDE=1 MODE=ide sh "$here/run_l2.sh" > /tmp/amiga_l2i.log 2>&1 || { tail -30 /tmp/amiga_l2i.log; echo FAIL build ide; exit 1; }
 grep -E "IDE|four words|FAIL|PASS" /tmp/amiga_l2i.log
 grep -q 'PASS tb_l2 errors=0' /tmp/amiga_l2i.log || { echo "FAIL amiga_l2 ide"; exit 1; }
+# T295: HD2 (Gayle channel 1 master) mounted beside HD0: the ROM reads a sector through $DA1000, the drive's own geometry (48/2/16) decides the LBA
+FRAMES=14 IDE=1 IDE2=1 MODE=ide2 OUT_SUFFIX=i2 sh "$here/run_l2.sh" > /tmp/amiga_l2i2.log 2>&1 || { tail -30 /tmp/amiga_l2i2.log; echo FAIL build ide2; exit 1; }
+grep -E "IDE|four words|FAIL|PASS|HD2" /tmp/amiga_l2i2.log
+grep -q 'PASS tb_l2 errors=0' /tmp/amiga_l2i2.log || { echo "FAIL amiga_l2 ide2"; exit 1; }
+# T295 review: HD0, HD1 and HD2 announced in one burst (the machine reset pulsed while HD1's sector 0 is parsed: D10 M2); IDENTIFY, a multi-sector read across a track and a write on channel 1; a write on channel 0 with a command posted on channel 1 meanwhile;
+# HD1 mounted during a c5 write of two sectors on HD0 (D10 K1 a, b); the 68000 RESET during a channel 1 read (D10 M1); the eject of HD2
+FRAMES=60 IDE=1 IDE2=2 MODE=ide3 OUT_SUFFIX=i3 sh "$here/run_l2.sh" > /tmp/amiga_l2i3.log 2>&1 || { tail -30 /tmp/amiga_l2i3.log; echo FAIL build ide3; exit 1; }
+grep -E "IDE|IDENTIFY|c4|MB write|K1|M2|Gayle|four words|FAIL|PASS|HD[012]|ok  : .*(channel|write|eject|sectors|K1|M1|RESET)" /tmp/amiga_l2i3.log
+grep -q 'PASS tb_l2 errors=0' /tmp/amiga_l2i3.log || { echo "FAIL amiga_l2 ide3"; exit 1; }
 KEY=1 MODE=key sh "$here/run_l2.sh" > /tmp/amiga_l2k.log 2>&1 || { tail -30 /tmp/amiga_l2k.log; echo FAIL build key; exit 1; }
 grep -E "CIA|FAIL|PASS" /tmp/amiga_l2k.log
 grep -q 'PASS tb_l2 errors=0' /tmp/amiga_l2k.log || { echo "FAIL amiga_l2 key"; exit 1; }
@@ -47,6 +56,12 @@ grep -q 'PASS tb_l2 errors=0' /tmp/amiga_l2d12.log || { echo "FAIL amiga_l2 disk
 env $A12 FRAMES=14 IDE=1 MODE=ide OUT_SUFFIX=a12i sh "$here/run_l2.sh" > /tmp/amiga_l2i12.log 2>&1 || { tail -30 /tmp/amiga_l2i12.log; echo FAIL build ide a1200; exit 1; }
 grep -E "IDE|four words|FAIL|PASS" /tmp/amiga_l2i12.log
 grep -q 'PASS tb_l2 errors=0' /tmp/amiga_l2i12.log || { echo "FAIL amiga_l2 ide a1200"; exit 1; }
+env $A12 FRAMES=14 IDE=1 IDE2=1 MODE=ide2 OUT_SUFFIX=a12i2 sh "$here/run_l2.sh" > /tmp/amiga_l2i212.log 2>&1 || { tail -30 /tmp/amiga_l2i212.log; echo FAIL build ide2 a1200; exit 1; }
+grep -E "IDE|four words|FAIL|PASS|HD2" /tmp/amiga_l2i212.log
+grep -q 'PASS tb_l2 errors=0' /tmp/amiga_l2i212.log || { echo "FAIL amiga_l2 ide2 a1200"; exit 1; }
+env $A12 FRAMES=60 IDE=1 IDE2=2 MODE=ide3 OUT_SUFFIX=a12i3 sh "$here/run_l2.sh" > /tmp/amiga_l2i312.log 2>&1 || { tail -30 /tmp/amiga_l2i312.log; echo FAIL build ide3 a1200; exit 1; }
+grep -E "IDE|IDENTIFY|c4|MB write|K1|M2|Gayle|four words|FAIL|PASS|HD[012]|ok  : .*(channel|write|eject|sectors|K1|M1|RESET)" /tmp/amiga_l2i312.log
+grep -q 'PASS tb_l2 errors=0' /tmp/amiga_l2i312.log || { echo "FAIL amiga_l2 ide3 a1200"; exit 1; }
 fi
 if a500; then
 # T85 disk change: the ROM polls DF0 like trackdisk (select, read /CHNG, step when low, read again) while the bench mounts, ejects, mounts and

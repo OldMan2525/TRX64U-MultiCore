@@ -145,6 +145,7 @@ private:
     char tx_[DLG_TEXT_MAX + 1];
     int tx_n_;
     int sel_, first_;
+    void page_(int total, int dir);
     Bar bar_;
     uint32_t rev_;
     bool bar_dirty_;

@@ -1,7 +1,7 @@
 // T160 S2 / T164 WP11 / WP18: the "Volume" setting and the menu's SHIFT+ / SHIFT- keys. Every core gets the one generic item (apply = VOLUME_OP) from the application, the
 // A1200 included (its own VOL_CFG register and gain stage are gone, WP18): a step reaches CoreIo::master_volume with the byte of the table, the .cfg keeps the value
-// ("Volume=110%") and a new session writes it again; the ends clamp; the keys of both keyboards (the C64's '{' and '}', a USB keyboard's '+' and '_', the bare '-')
-// work on every page (the bare '+' and '-' not in the F3 Library, where they page: T180 D7); a core with own_volume gets no item and the keys do nothing.
+// ("Volume=110%") and a new session writes it again; the ends clamp; the keys of both keyboards (the C64's '{' and '}' = SHIFT+ and SHIFT-; a USB keyboard's SHIFT with the + / - key, by the report's modifier: T296 D2; the bare '+' and '-')
+// work on every page (the bare '+' and '-' not where a list pages: T180 D7, T296); a core with own_volume gets no item and the keys do nothing.
 #include <string>
 #include "check.h"
 #include "fakes.h"

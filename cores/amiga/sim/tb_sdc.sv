@@ -7,7 +7,8 @@ module tb_sdc;
     parameter HDFSECT = 0;
     parameter [31:0] HSIZE_REG = 32'd4194304;
     parameter [63:0] HSIZE_BYTES = 64'd4194304;
-    parameter [31:0] HLBA_LAST = 32'd8191;          // the last sector the image has
+    parameter [31:0] HSIZE2_REG = 32'd2097152;   // T295: HD2 (slot 6), a different size from HD0 (in the unit HDFSECT says)
+parameter [31:0] HLBA_LAST = 32'd8191;          // the last sector the image has
     reg sys_clk = 0, ui_clk = 0;
     always #15.86 sys_clk = ~sys_clk;
     always #6.667 ui_clk = ~ui_clk;
@@ -47,15 +48,15 @@ module tb_sdc;
     reg flush = 0;
     wire [7:0] mounted; wire [63:0] img_size; reg [7:0] sdc_rd = 0, sdc_wr = 0; reg [31:0] sdc_sector = 0;
     wire busy, done, bstrobe; wire [8:0] baddr; wire [7:0] bin; reg [7:0] bout = 0;
-    reg [3:0] adf_tgl = 0, adf_pres = 0; reg [1:0] hdf_tgl = 0, hdf_pres = 0;
-    wire dirty_wr; wire [9:0] dirty_val; wire mb_tgl, mb_we, mb_drv; wire [31:0] mb_lba; reg mb_done = 0;
+    reg [3:0] adf_tgl = 0, adf_pres = 0; reg [2:0] hdf_tgl = 0, hdf_pres = 0;
+    wire dirty_wr; wire [9:0] dirty_val; wire mb_tgl, mb_we; wire [1:0] mb_drv; wire [31:0] mb_lba; reg mb_done = 0;
     amiga_sdc #(.WIN_W(27'd0), .HDF_SECT(HDFSECT)) sdc (
         .sys_clk(sys_clk), .sys_rst(sys_rst), .ce28(ce28), .flush(flush),
         .sdc_img_mounted(mounted), .sdc_img_size(img_size), .sdc_rd(sdc_rd), .sdc_wr(sdc_wr), .sdc_sector(sdc_sector),
         .sdc_busy(busy), .sdc_done(done), .sdc_byte_in_strobe(bstrobe), .sdc_byte_addr(baddr), .sdc_byte_in_data(bin),
         .sdc_byte_out_data(bout),
         .adf_mount_tgl(adf_tgl), .adf_present(adf_pres), .hdf_mount_tgl(hdf_tgl), .hdf_present(hdf_pres),
-        .hdf_size0(HSIZE_REG), .hdf_size1(32'd0), .dirty_wr(dirty_wr), .dirty_val(dirty_val),
+        .hdf_size0(HSIZE_REG), .hdf_size1(32'd0), .hdf_size2(HSIZE2_REG), .dirty_wr(dirty_wr), .dirty_val(dirty_val),
         .mb_req_tgl(mb_tgl), .mb_req_we(mb_we), .mb_req_drv(mb_drv), .mb_req_lba(mb_lba), .mb_done_tgl(mb_done),
         .busy_o(),
         .ui_clk(ui_clk), .ui_rst(ui_rst_m | ~calib), .b_valid(b_valid), .b_we(b_we), .b_addr(b_addr), .b_data(b_data),
@@ -113,6 +114,7 @@ module tb_sdc;
     // events captured
     reg [63:0] last_size;
     always @(posedge sys_clk) if (|mounted) last_size <= img_size;
+    reg seen6 = 0; always @(posedge sys_clk) if (mounted[6]) seen6 <= 1'b1;
     // announcements counted by their rising edge, per drive bit
     reg [7:0] mounted_d = 0; integer nev1 = 0, nev4 = 0;
     always @(posedge sys_clk) begin mounted_d <= mounted; if (mounted[1] && !mounted_d[1]) nev1 <= nev1 + 1; if (mounted[4] && !mounted_d[4]) nev4 <= nev4 + 1; end
@@ -209,6 +211,46 @@ module tb_sdc;
         join
         bad = 0; for (i = 0; i < 512; i = i + 1) if (got[i] !== (8'h5A ^ i[7:0])) bad = bad + 1;
         check(ngot == 512 && bad == 0, "HDF read of the last sector: 512 bytes from the staging sector");
+        // T295: the third hard disk, slot 6: announced with its own size, its mailbox requests carry drive 2
+        hdf_pres[2] = 1; hdf_tgl[2] = ~hdf_tgl[2];
+        #3000; check(last_size == (HDFSECT ? {32'd0, HSIZE2_REG} * 64'd512 : {32'd0, HSIZE2_REG}), "mount of HD2 announced with its size");
+        check(seen6, "mount of HD2 announced on slot 6");
+        fork
+            do_read(6, 11);
+            begin : app_side4
+                @(mb_tgl);
+                #1000;
+                check(mb_we == 0 && mb_drv == 2 && mb_lba == 11, "mailbox: read request drive 2 lba 11");
+                for (i = 0; i < 512; i = i + 1) poke8(24'hC80000 + i, 8'h3C ^ i);
+                mb_done = ~mb_done;
+            end
+        join
+        bad = 0; for (i = 0; i < 512; i = i + 1) if (got[i] !== (8'h3C ^ i[7:0])) bad = bad + 1;
+        check(ngot == 512 && bad == 0, "HD2 read through the mailbox: 512 bytes from the staging sector");
+        fork
+            do_write(6, 21);
+            begin : app_side5
+                @(mb_tgl);
+                #1000;
+                check(mb_we == 1 && mb_drv == 2 && mb_lba == 21, "mailbox: write request drive 2 lba 21");
+                bad = 0; for (i = 0; i < 512; i = i + 1) if (mem8(24'hC80000 + i) !== ((i * 5 + 9) & 8'hFF)) bad = bad + 1;
+                check(bad == 0, "HD2: the staging sector holds the written data when the request is posted");
+                mb_done = ~mb_done;
+            end
+        join
+        // HD0 and HD1 still answer as drives 0 and 1 after HD2 was used
+        fork
+            do_read(5, 3);
+            begin : app_side6
+                @(mb_tgl);
+                #1000;
+                check(mb_we == 0 && mb_drv == 1 && mb_lba == 3, "mailbox: read request drive 1 lba 3 after HD2");
+                for (i = 0; i < 512; i = i + 1) poke8(24'hC80000 + i, 8'hD2 ^ i);
+                mb_done = ~mb_done;
+            end
+        join
+        bad = 0; for (i = 0; i < 512; i = i + 1) if (got[i] !== (8'hD2 ^ i[7:0])) bad = bad + 1;
+        check(ngot == 512 && bad == 0, "HD1 read after HD2: 512 bytes");
         #5000;
         $display("PASS tb_sdc errors=%0d", errors);
         $finish;

@@ -11,6 +11,7 @@
 #include "c64scpu_regs.h"
 #include "c64scpu_prg.h"
 #include "cbm1541.h"
+#include "d1541_drive.h"
 #include "cbm1541_desc.h"
 #include "cbm_run.h"
 #include "cores.h"
@@ -297,6 +298,9 @@ static int c64scpu_init(CoreCtx *c, char *, int)
 {
     cbm_run_clear(&scpu_state(c)->run);                 // a reset ends a typed start that was still waiting for READY
     c->io->mode_reset(true);
+    if (c->drive) {
+        ((CbmDrive *)c->drive)->machine_reset();        // T170 F1 (#278): drive A resets with the machine, also when the menu holds both (a reset from the menu)
+    }
     return 0;
 }
 

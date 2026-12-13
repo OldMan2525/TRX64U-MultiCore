@@ -13,11 +13,13 @@
 
 // Index 0 is "from the screen"; index 1 + VID_HDMI_* the resolutions (the labels are what the file shows).
 static const char *mode_items[] = { "From the screen", "576p / 480p", "1280 x 720", "1920 x 1080", "800 x 600", "1024 x 768", "1280 x 1024" };
-static const char *sys_items[] = { "PAL 50 Hz", "NTSC 60 Hz" };
+// T294 D7: the index is VID_SYS_*. The host picture runs the 50 Hz or the 60 Hz family of it (hv_load_default); the cores take it as their System Mode
+// (hostshare.h), so the setup wizard can store PAL 60 Hz here.
+static const char *sys_items[] = { "PAL 50 Hz", "NTSC 60 Hz", "PAL 60 Hz", "NTSC 50 Hz" };
 
 static struct t_cfg_definition video_config[] = {
     { CFG_HOST_VIDEO_MODE,   CFG_TYPE_ENUM, "Mode",   "%s", mode_items, 0, 6, 0 },
-    { CFG_HOST_VIDEO_SYSTEM, CFG_TYPE_ENUM, "System", "%s", sys_items,  0, 1, 0 },
+    { CFG_HOST_VIDEO_SYSTEM, CFG_TYPE_ENUM, "System", "%s", sys_items,  0, 3, 0 },
     { CFG_TYPE_END,          CFG_TYPE_END,  "",       "",   NULL,       0, 0, 0 }
 };
 
@@ -39,7 +41,11 @@ public:
     {
         if (cfg) {
             cfg->set_value(CFG_HOST_VIDEO_MODE, hdmi + 1);
-            cfg->set_value(CFG_HOST_VIDEO_SYSTEM, sys == VID_SYS_NTSC60 ? 1 : 0);
+            int cur = cfg->get_value(CFG_HOST_VIDEO_SYSTEM);
+            bool cur60 = cur == VID_SYS_NTSC60 || cur == VID_SYS_PAL60, sys60 = sys == VID_SYS_NTSC60 || sys == VID_SYS_PAL60;
+            if (cur60 != sys60) {                                    // T294 D7: a stored value of the family the picture runs stays (PAL 60 Hz under the 60 Hz family)
+                cfg->set_value(CFG_HOST_VIDEO_SYSTEM, sys);
+            }
             cfg->write();
         }
     }

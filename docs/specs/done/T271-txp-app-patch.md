@@ -318,3 +318,8 @@ Decided with Alex, 2026-12-02 ("Ja"):
   prefix; the host reads at most 4 `bits` entries and 40 manifest values; `author` is optional for the host, required by the packer;
   `esp_tested` is shown only in the ESP32 question.
 - **DONE (2026-12-07):** every scenario has its proof (S1, S2, S5, S7, S8 app tests; S3, S4, S6 board), the open choices are D22.
+
+- **2026-12-13, changed by T297 D14 (Alex: "once a bitstream or the app code is hashed, it is not needed again"):** a start no longer reads and hashes the patch's
+  application (`hc_patch_prepare`, `host_core_txp.cc`). S7 changes: a patch damaged after it was registered is offered and started as it is; when the flash already
+  holds that patch's pair (the stamp names the application's SHA-256 from the manifest) it boots from the flash, and when the pair has to be copied the staging checks
+  the patch's application against that SHA-256 while it reads it (`legacy_stage`), so a damaged file is refused then. `test_txp_host` S7 asserts the start goes on.

@@ -198,9 +198,9 @@ int main()
     CHECK(nw > 30 && nr > 50);
     CHECK(amiga_desc.fbwin == 0 && amiga_desc.sector_media && amiga_desc.window_media && amiga_desc.mouse);
 
-    // what the old application gave the A500 is in the record: four drives with the dirty log, two hard disks, the mouse, Kickstart 1.3, 512K/OCS
+    // what the old application gave the A500 is in the record: four drives with the dirty log, three hard disks (T295), the mouse, Kickstart 1.3, 512K/OCS
     CHECK_EQ(amiga_desc.window_media->nslots, 4);
-    CHECK_EQ(amiga_desc.sector_media->nunits, 2);
+    CHECK_EQ(amiga_desc.sector_media->nunits, 3);
     CHECK_EQ(amiga_desc.romset->want, KS_VER_13);
     CHECK_STR(amiga_desc.cor_name, "Amiga (OCS/ECS, 68000)");
     CHECK_EQ(amiga_desc.settings[4].nvalues, 2);                               // OCS, ECS: no AGA on a 68000 machine

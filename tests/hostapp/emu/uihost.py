@@ -34,7 +34,7 @@ subprocess.run([sys.executable, '-I', os.path.join(HERE, '..', '..', '..', 'tool
 shutil.copy(flash, os.path.join(work, 'flash.bin'))
 CTRL, HTTP = 16900 + os.getpid() % 500, 18600 + os.getpid() % 500
 log = open(os.path.join(out, 'emu.log'), 'w')
-p = subprocess.Popen(['nice', '-n', '15', emu, 'run', '--board', 'c64u', '--trx-io=on', '--icap', '--cor-dir', os.path.join(work, 'cors'), '--core-dir', os.path.join(work, 'profiles'),
+p = subprocess.Popen(['nice', '-n', '15', emu, 'run', '--board', 'c64u', '--caps', '24E40226', '--trx-io=on', '--icap', '--cor-dir', os.path.join(work, 'cors'), '--core-dir', os.path.join(work, 'profiles'),
                       '--firmware', app, '--roms', roms, '--flash', os.path.join(work, 'flash.bin'), '--usb-dir', stick, '--usb-dir-work', os.path.join(work, 'usbwork'),
                       '--headless', '--speed', 'max', '--net', 'user', '--hostfwd', 'tcp:127.0.0.1:%d:80' % HTTP, '--control', '127.0.0.1:%d' % CTRL, '--max-seconds', '500'],
                      stdout=log, stderr=log, cwd=work)
@@ -133,7 +133,7 @@ try:
     # ---- navigate by intent (the same screen as the key script) ----------------------------------------------------------------------------------
     st, a = intent(do='open', target='settings'); check(a.get('r') == 'taken', 'open settings taken')
     s = wait_for(lambda s: s.get('screen') == 'settings', 'the settings screen'); png('02-settings-by-intent')
-    ids = [it['id'] for it in s['items']]; check(len(ids) == len(set(ids)) and 'settings.direct' in ids and 'settings.ftp' in ids, 'settings items with ids: %s' % ids)
+    ids = [it['id'] for it in s['items']]; check(len(ids) == len(set(ids)) and 'settings.boot' in ids and 'settings.ftp' in ids, 'settings items with ids: %s' % ids)
     before = {it['id']: it for it in s['items']}
     ctl('key f1'); ctl('wait 600'); ctl('key f8'); ctl('wait 600'); png('02b-settings-by-keyscript')
     s2 = state(); check(s2['screen'] == 'settings' and [i['id'] for i in s2['items']] == ids, 'the key script gives the same screen and the same ids')
@@ -143,8 +143,9 @@ try:
     s = wait_for(lambda s: {i['id']: i for i in s['items']}['settings.ftp'].get('on') != ftp0, 'FTP to change'); png('03-settings-ftp-changed')
     st, a = intent(do='activate', item='settings.ftp'); s = wait_for(lambda s: {i['id']: i for i in s['items']}['settings.ftp'].get('on') == ftp0, 'FTP activate toggles back')
     check(True, 'activate toggles FTP back')
-    st, a = intent(do='set', item='settings.auto', value='on'); print('  auto:', a)
-    st, a = intent(do='set', item='settings.direct', value='bogus'); check(a.get('r') == 'refused', 'a value the model does not take is refused with its word (%s)' % a.get('why'))
+    st, a = intent(do='set', item='settings.boot', value='last'); check(a.get('r') == 'taken', 'set settings.boot last: %s' % a.get('r'))
+    st, a = intent(do='set', item='settings.boot', value='auto'); check(a.get('r') == 'taken', 'set settings.boot auto: %s' % a.get('r'))
+    st, a = intent(do='set', item='settings.boot', value='bogus'); check(a.get('r') == 'refused', 'a value the model does not take is refused with its word (%s)' % a.get('why'))
     # ---- the file browser, rows with ids --------------------------------------------------------------------------------------------------------------
     st, a = intent(do='open', target='browse:/'); check(a.get('r') == 'taken', 'open browse:/ taken')
     s = wait_for(lambda s: s.get('screen') == 'browse' and s.get('path') == '/', 'the media level'); png('04-browse-media')
@@ -254,8 +255,8 @@ try:
     sk.close()
     # ---- the board's own key and the API give the same screen; the T106 forms still work -------------------------------------------------------------
     ctl('key f7'); ctl('wait 600'); s = state(); check(s['screen'] == 'net', 'the key script reaches the network page too'); png('13-network-rest-row')
-    st, b = rest('POST', '/v1/countdown', b'seconds=7', token=False); print('  T106 form /v1/countdown:', st)
-    check(st in (200, 202, 400, 404, 409), 'the old POST form is still routed')
+    st, b = rest('POST', '/v1/countdown', b'seconds=7', token=False); print('  form /v1/countdown:', st)
+    check(st == 404, 'the countdown form is gone with the setting (T290 D8)')
     # ---- start the DFX core by intent: the partial is found, as with the key script -----------------------------------------------------------------------------
     st, a = intent(do='open', target='browse:/USB0/cores'); s = wait_for(lambda s: s.get('screen') == 'browse' and s.get('path', '').lower().endswith('cores'), 'cores again')
     fid = ids_by_title(s).get('vc20.cor'); st, a = intent(do='op', item='browse.add', target=fid)

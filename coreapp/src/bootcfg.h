@@ -1,10 +1,10 @@
-// The boot menu file Flash:/boot.cfg (T84): countdown, default entry and the cores the user added.
+// The boot menu file Flash:/boot.cfg (T84): the boot behaviour, default entry and the cores the user added.
 //
-//   countdown=5            seconds before the default starts by itself; 0 = never
-//   autostart_s=5          T139: the seconds the countdown has when it is on, kept while it is off (countdown=0). A file without the
-//                          line gets the countdown's seconds (or 5 while it is 0); countdown > 0 always wins over a stale value.
-//   direct=1               T135: the default starts at power-on without the menu (a held C= or port-1 fire, or a return from a core, shows
-//                          it); 0 = the menu with the countdown. Absent = 1.
+//   direct=1               T290 D8: 1 for the boot behaviours Auto and Last, 0 for Menu. This is all boot.cfg says about the behaviour: the file is rewritten by core
+//                          applications through their own BootCfg (libguard.cc), and one built before T290 D8 drops lines it does not know. boot= and last= live in
+//                          Flash:/trx/boot.state (bootstate_*), a file only the host writes. Without boot.state (the first start after the update, or after a
+//                          downgrade and an upgrade), or when it contradicts direct= (a host from before changed the row), direct= decides: 1 = Auto, 0 = Menu.
+//   countdown=0            kept for an older host and an old core application; always written as 0, never read.
 //   default=0              index of the default entry, -1 = none
 //   video=<system>,<hdmi>,<av>  the picture: system 0 PAL / 1 NTSC, hdmi 0 576p/480p, 1 720p, 2 1080p,
 //                          3 800x600, 4 1024x768, 5 1280x1024. Missing or -1 = ask the screen (T105). av (T265 P4, D9; T259 P5): the A/V port,
@@ -16,8 +16,8 @@
 //   Taken when the entry was added, after the one full check (T101 S10, T115 section 7). A start compares the directory
 //   entry (size, mtime: FAT date<<16 | time) and the package header (startcheck.h) with these and reads no more of the file;
 //   an entry without mtime (older boot.cfg) gets the full check once at the next start.
-//   core=...|<header digest hex>|<default config>   T198 D8: the seventh field is the entry's default config (a name in <core folder>/configs/); the countdown and the
-//   direct boot start the entry with it, RETURN on the row still starts plain. Written only when there is one; an older host reads the line without it.
+//   core=...|<header digest hex>|<default config>   T198 D8: the seventh field is the entry's default config (a name in <core folder>/configs/); Auto
+//   starts the entry with it, and (T290 D8) RETURN on its row. Written only when there is one; an older host reads the line without it.
 #ifndef HOST_BOOTCFG_H
 #define HOST_BOOTCFG_H
 
@@ -25,8 +25,10 @@
 #include <string.h>
 #define BOOT_MAX 32                       // T223 D1 (Alex, 2026-11-15): 32 entries; the boot ROM does not read boot.cfg
 #define BOOT_TEXT_MAX (BOOT_MAX * 260 + 128)  // the biggest boot.cfg the host writes: its own text buffers are this size (FsIf::load fails for a file that does not fit its buffer)
-#define BOOT_COUNTDOWN_DEFAULT 5          // Alex, T84 D4a: the default starts by itself after 5 s
-#define BOOT_AUTOSTART_MAX 60
+#define BOOT_AUTO 0                       // T290 D8: boot behaviour: the default entry starts at power-on
+#define BOOT_LAST 1                       //   the core started last starts
+#define BOOT_MENU 2                       //   the boot menu comes up
+#define BOOT_BEHAVIOURS 3
 #define BOOT_NAME_MAX 47                  // BootEntry::name without its terminator
 
 struct BootEntry {
@@ -40,9 +42,9 @@ struct BootEntry {
 };
 
 struct BootCfg {
-    int countdown;            // 0 = the menu does not start the default by itself
-    int autostart_s;          // T139: 1..60, what countdown becomes when autostart is switched on again
-    int direct;               // T135 D4/D7: 1 = start the default at power-on without the menu
+    int boot;                 // T290 D8: BOOT_AUTO, BOOT_LAST or BOOT_MENU
+    char last_path[96];       // T290 D8: the core started last (an entry's path), "" = none yet
+    char last_cfg[CONFIG_NAME_MAX + 1];   // the config it started with ("@<file>" a patch), "" = none
     int def;
     int vid_sys;              // -1 = not chosen
     int vid_hdmi;             // -1 = not chosen: the screen is asked
@@ -94,6 +96,15 @@ static inline int bootcfg_text_av(const char *text)
     return bootcfg_av_field(c2 && (!nl || c2 < nl) ? c2 : 0);
 }
 int  bootcfg_format(const BootCfg *c, char *out, int max);   // length, -1 if it does not fit
+// T290 D8: Flash:/trx/boot.state, written only by the host, only when its text changes: `boot=auto|last|menu` and `last=<path>|<config>` (the line only when a core was recorded).
+//   with_last false: without the `last=` line (the menu picture's key does not change when a core starts).
+#define BOOTSTATE_DIR  "/Flash/trx"
+#define BOOTSTATE_FILE "boot.state"
+#define BOOTSTATE_PATH BOOTSTATE_DIR "/" BOOTSTATE_FILE
+#define BOOTSTATE_MAX  256
+int  bootstate_format(const BootCfg *c, char *out, int max, bool with_last);
+// Applies the text of boot.state to a BootCfg parsed from boot.cfg: the behaviour when it agrees with direct= (menu against not menu), the last record whenever it parses.
+void bootstate_apply(BootCfg *c, const char *text);
 bool bootcfg_add(BootCfg *c, const char *name, const char *path, const char *hash, unsigned size = 0, unsigned mtime = 0, unsigned hdr = 0);
 void bootcfg_remove(BootCfg *c, int i);
 // T139: a new display name for entry i; order, default and everything else of the entry stay. False (nothing changed) for a bad index, an
@@ -101,8 +112,14 @@ void bootcfg_remove(BootCfg *c, int i);
 bool bootcfg_rename(BootCfg *c, int i, const char *name);
 // T198 D8: the default config of entry i ("" = none). False (nothing changed) for a bad index or a name config_name_ok refuses.
 bool bootcfg_set_defcfg(BootCfg *c, int i, const char *name);
-// T139: autostart on/off; secs (1..60, clamped; 0 = keep autostart_s) is what the countdown runs for. Off is countdown=0.
-void bootcfg_autostart(BootCfg *c, bool on, int secs);
+// T290 D8: the boot behaviour; a value out of range is ignored (false).
+bool bootcfg_set_boot(BootCfg *c, int boot);
+static inline const char *bootcfg_boot_name(int boot) { return boot == BOOT_LAST ? "Last" : boot == BOOT_MENU ? "Menu" : "Auto"; }   // inline: the web page and the bug report name it and link no bootcfg.cc
+// T290 D8: record the core started last. True when the record changed (the caller writes boot.cfg then, and only then); an equal record, an
+// empty or a '|'-carrying path, or a path that is no entry changes nothing.
+bool bootcfg_set_last(BootCfg *c, const char *path, const char *cfgname);
+// T290 D8: the entry the last record names, -1 when none was recorded or no entry has that path.
+int  bootcfg_last_index(const BootCfg *c);
 void bootcfg_move(BootCfg *c, int i, int dir);               // dir -1 up, +1 down; default follows
 
 #endif

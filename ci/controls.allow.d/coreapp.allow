@@ -1,7 +1,7 @@
 tests/coreapp/run.sh : noflash_.*|board_bootcfg|board_cfg_dir|cart_flash_banks   # flash - nothing but the standalone core's two registered files (<folder>.cfg, boot.cfg) and the host's boot.cfg may be written to /flash; boot config and bank geometry of the flash
 tests/coreapp/run.sh : wb_.*|longnames_side   # flash - write-back of a cartridge's flash writes (EF3/S6 program, erase, EEPROM) to the .crt and the .bak side file
 tests/coreapp/run.sh : mwb_.*|wbm_.*   # persistence - media write-back before reset, eject, replace and return to the host
-tests/coreapp/run.sh : set_writes_all|set_loses_value|set_reset_keeps|set_case|scale_store|pad_cfgkeys|pad_wiz_not_saved|pad_wiz_saved_lie|rs_setop|home_not_stored   # persistence - settings written to the .cfg and read back
+tests/coreapp/run.sh : set_writes_all|set_loses_value|set_reset_keeps|set_case|scale_store|pad_cfgkeys|pad_wiz_not_saved|pad_wiz_saved_lie|rs_setop|home_not_stored|set_fallback_wipe|fallback_pic_override|fallback_pic_label   # persistence - settings written to the .cfg and read back
 tests/coreapp/run.sh : mnt_not_stored|mnt_off_acts|mnt_off_keys_stay|mnt_eject_not_stored|mnt_set_writeback|mme_.*   # persistence - the mounted media stored in the .cfg and restored
 tests/coreapp/run.sh : a2d_no_flush|a2d_flush_ignored|a2d_sync_ignored|a2d_kept_dropped|a2d_kept_retry|a2d_saving|a2d_hdd_sync_ignored   # persistence - Apple II disk write-back
 tests/coreapp/run.sh : cpc_disk_take|cpc_disk_idle|cpc_disk_maxdirty|cpc_disk_short|cpc_disk_eject|cpc_disk_retry|cpc_disk_mountflush|cpc_disk_marks|cpc_unsynced_forgotten|cpc_mount_poll|cpc_disk_flushinit|cpc_hook_engine   # persistence - CPC disk write-back

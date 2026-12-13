@@ -21,4 +21,11 @@ CartInfo cart_probe(const uint8_t *head, uint32_t file_size);
 // The sum of a .car's data bytes, as the header stores it (big endian, 4 bytes at offset 8).
 uint32_t cart_checksum(const uint8_t *data, uint32_t n);
 
+// CAR types 3 and 45: the 16 KB of the file (in) as the six 4 KB banks the core holds (out, 24 KB).
+void cart_oss_banks(int car_type, const uint8_t *in, uint8_t *out);
+
+// CAR type 85: the 8 KB EEPROM ends the file, behind the 512 KB of cartridge; the core reads it at 1 MB, and 512 KB to 1 MB is zero.
+#define CART_CORINA_EEPROM_FROM  0x80000u
+#define CART_CORINA_EEPROM_TO    0x100000u
+
 #endif

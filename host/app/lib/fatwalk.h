@@ -41,6 +41,10 @@ fat_result_t fat_contiguous(const FatGeo *g, fat_read_t rd, void *ctx, uint32_t 
 // The bytes a file of `size` bytes takes when it lies in one run of clusters: whole clusters.
 uint32_t fat_run_bytes(const FatGeo *g, uint32_t size);
 
+// The longest run of free clusters (FAT entry 0) in the data area, in clusters; *run gets it. A read-only walk of the FAT: the number a file that needs ONE
+// run (f_expand) can use, not the sum of the free clusters.
+fat_result_t fat_largest_free(const FatGeo *g, fat_read_t rd, void *ctx, uint32_t *run);
+
 // The text for a start that is refused because the flash drive has no free run of `size` bytes in one piece (f_expand: FR_DENIED).
 void fat_no_run_text(char *out, unsigned max, const FatGeo *g, uint32_t size);
 

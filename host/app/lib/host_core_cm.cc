@@ -7,13 +7,14 @@
 #include <stdio.h>
 #include <string.h>
 
-#define CM_LINES 200
+#define CM_LINES 200     // the page holds at most 198 lines: 64 cores, the orphans (CM_ORPHANS), the duplicates and the notes
 
 namespace {
 
 struct CmLine {
     char t[HC_CM_LINE];
     uint8_t tone;
+    uint8_t entry;                      // a core, a file or a duplicate (the position counts these, not the headings)
 };
 CmReport g_rep;
 CmLine g_lines[CM_LINES];
@@ -24,10 +25,32 @@ uint8_t g_msg_tone;
 void cm_add(int tone, const char *fmt, const char *a = "", const char *b = "", const char *c = "")
 {
     if (g_nlines >= CM_LINES) {
+        g_rep.truncated = true;
         return;
     }
     snprintf(g_lines[g_nlines].t, HC_CM_LINE, fmt, a, b, c);
+    g_lines[g_nlines].entry = 0;
     g_lines[g_nlines++].tone = (uint8_t)tone;
+}
+
+void cm_entry(int tone, const char *t)
+{
+    int before = g_nlines;
+    cm_add(tone, "%s", t);
+    if (g_nlines > before) {
+        g_lines[before].entry = 1;
+    }
+}
+
+// The file name as a column holds it: at most 17 characters, a longer one cut with "..." (a column is the same width on every row).
+void cm_file(char *out, int cap, const char *file)
+{
+    if (strlen(file) > 17 && cap > 17) {
+        memcpy(out, file, 14);                           // by hand: the RISC-V image's printf ignores a precision
+        memcpy(out + 14, "...", 4);
+    } else {
+        snprintf(out, cap, "%s", file);
+    }
 }
 
 void lines_build(void)
@@ -42,30 +65,36 @@ void lines_build(void)
             if (g_rep.orph[i].deletable) {
                 ui_size_text(sz, sizeof(sz), g_rep.orph[i].size);
                 snprintf(t, sizeof(t), "%s%s   %s", g_rep.orph[i].path, g_rep.orph[i].dir ? "/" : "", g_rep.orph[i].dir ? "folder" : sz);
-                cm_add(HCT_INK, "%s", t);
+                cm_entry(HCT_INK, t);
             }
         }
         return;
     }
+    if (g_rep.cores_found > g_rep.ncores) {
+        snprintf(t, sizeof(t), "%d of %d cores read - delete is off", g_rep.ncores, g_rep.cores_found);
+        cm_add(HCT_BAD, "%s", t);
+    } else if (g_rep.incomplete) {
+        cm_add(HCT_BAD, "A folder was too large to read: delete is off.");
+    }
     cm_add(HCT_HOST, "Cores (%s)", g_rep.ncores ? "folder beside the .cor, its ROM files, its saves" : "none found in cores/ of any medium");
     for (int i = 0; i < g_rep.ncores; i++) {
         const CmCore &c = g_rep.core[i];
-        char rom[100];
+        char rom[100], f[24];
+        cm_file(f, sizeof(f), c.file);
         if (!c.folder) {
-            snprintf(rom, sizeof(rom), "no folder yet (made at the first start)");
-            snprintf(t, sizeof(t), "%-5s %-22s %s", c.medium, c.file, rom);
-            cm_add(HCT_MUTED, "%s", t);
+            snprintf(t, sizeof(t), "%s %s\tno folder yet", c.medium, f);
+            cm_entry(HCT_MUTED, t);
             continue;
         }
         if (c.need == 0) {
-            snprintf(rom, sizeof(rom), "ROMs: none needed   saves %d", c.saves);
+            snprintf(rom, sizeof(rom), "no ROMs\tsaves %d", c.saves);
         } else if (c.have == c.need) {
-            snprintf(rom, sizeof(rom), "ROMs %d/%d   saves %d", c.have, c.need, c.saves);
+            snprintf(rom, sizeof(rom), "ROMs %d/%d\tsaves %d", c.have, c.need, c.saves);
         } else {
-            snprintf(rom, sizeof(rom), "ROMs %d/%d, missing %s   saves %d", c.have, c.need, c.missing, c.saves);
+            snprintf(rom, sizeof(rom), "ROMs %d/%d\tsaves %d\tmissing %s", c.have, c.need, c.saves, c.missing);
         }
-        snprintf(t, sizeof(t), "%-5s %-22s %s", c.medium, c.file, rom);
-        cm_add(c.have == c.need ? HCT_OK : HCT_WARN, "%s", t);
+        snprintf(t, sizeof(t), "%s %s\t%s", c.medium, f, rom);
+        cm_entry(c.have == c.need ? HCT_OK : HCT_WARN, t);
     }
     int kept = 0;
     for (int i = 0; i < g_rep.norph; i++) {
@@ -82,7 +111,7 @@ void lines_build(void)
                 ui_size_text(s2, sizeof(s2), o.size);
             }
             snprintf(t, sizeof(t), "%s %s%s  %s  (%s)", o.deletable ? "goes" : "kept", o.path, o.dir ? "/" : "", s2, o.why);
-            cm_add(o.deletable ? HCT_INK : HCT_MUTED, "%s", t);
+            cm_entry(o.deletable ? HCT_INK : HCT_MUTED, t);
         }
     } else {
         cm_add(HCT_HOST, "Belong to no core: nothing");
@@ -93,7 +122,7 @@ void lines_build(void)
             const CmDup &d = g_rep.dup[i];
             ui_size_text(sz, sizeof(sz), d.size);
             snprintf(t, sizeof(t), "%s  %s  in %d places: %s", d.name, sz, d.n, d.where[0]);
-            cm_add(HCT_INK, "%s", t);
+            cm_entry(HCT_INK, t);
             for (int k = 1; k < 3 && k < d.n; k++) {
                 snprintf(t, sizeof(t), "    and %s%s", d.where[k], k == 2 && d.n > 3 ? " ..." : "");
                 cm_add(HCT_MUTED, "%s", t);
@@ -121,6 +150,69 @@ const char *hc_cm_line(int i, int *tone)
     }
     return g_lines[i].t;
 }
+void hc_cm_pos(char *out, int cap, int top, int rows)
+{
+    int total = 0, first = 0, last = 0;
+    for (int i = 0; i < g_nlines; i++) {
+        if (!g_lines[i].entry) {
+            continue;
+        }
+        total++;
+        if (i >= top && i < top + rows) {
+            if (!first) {
+                first = total;
+            }
+            last = total;
+        }
+    }
+    if (!total || !first) {
+        snprintf(out, cap, "%s", "");
+    } else {
+        snprintf(out, cap, "%d-%d of %d", first, last, total);
+    }
+}
+
+const char *hc_cm_cell(const char *line, int col, char *out, int cap)
+{
+    const char *s = line;
+    for (int i = 0; i < col; i++) {
+        s = strchr(s, '\t');
+        if (!s) {
+            return 0;
+        }
+        s++;
+    }
+    const char *e = col >= 3 ? 0 : strchr(s, '\t');          // the fourth cell takes the rest
+    int n = e ? (int)(e - s) : (int)strlen(s);
+    if (n >= cap) {
+        n = cap - 1;
+    }
+    memcpy(out, s, n);
+    out[n] = 0;
+    for (int i = 0; i < n; i++) {
+        if (out[i] == '\t') {
+            out[i] = ' ';
+        }
+    }
+    return out;
+}
+
+const char *hc_cm_flat(int i, int *tone, char *out, int cap)
+{
+    const char *l = hc_cm_line(i, tone);
+    int n = 0;
+    for (; *l && n + 2 < cap; l++) {
+        if (*l == '\t') {
+            out[n++] = ' ';
+            out[n++] = ' ';
+        } else {
+            out[n++] = *l;
+        }
+    }
+    out[n] = 0;
+    return out;
+}
+
 int hc_cm_ndelete(void) { return g_rep.ndelete; }
 const char *hc_cm_msg(int *tone)
 {
@@ -143,7 +235,11 @@ const char *hc_cm_foot(void)
     switch (hc_nav().cm_mode) {
     case HCM_ASK1: return hc_foot(HCF_CM_ASK1);
     case HCM_ASK2: return hc_foot(HCF_CM_ASK2);
-    default: return g_rep.ndelete ? hc_foot(HCF_CM_LIST) : hc_foot(HCF_CM_EMPTY);
+    default: {
+        const char *base = g_rep.ndelete ? hc_foot(HCF_CM_LIST) : hc_foot(HCF_CM_EMPTY);
+        static char buf[320];                                                      // T296: a page of lines longer than its window names its paging keys
+        return g_nlines > hc_nav_cores_rows() ? hc_foot_page(buf, sizeof(buf), base, HCX_CORES) : base;
+    }
     }
 }
 
@@ -154,10 +250,10 @@ void hc_cm_head(char *h, int cap, int *tone)
         snprintf(h, cap, "Delete these %d entries? Press Y. RETURN or any other key is No.", g_rep.ndelete);
         *tone = HCT_WARN;
     } else if (hc_nav().cm_mode == HCM_ASK2) {
-        snprintf(h, cap, "Really delete %d entries? This cannot be undone. Press Y once more; any other key is No.", g_rep.ndelete);
+        snprintf(h, cap, "Really delete %d entries? No undo. Y again; other key is No.", g_rep.ndelete);
         *tone = HCT_BAD;
     } else {
-        snprintf(h, cap, "%s", "Every core keeps its settings, ROM files and saves in a folder of its own beside its .cor.");
+        snprintf(h, cap, "%s", "Each core keeps its ROMs and saves in a folder beside its .cor.");
     }
 }
 
@@ -206,7 +302,7 @@ void hc_cm_ask_sync(const HcCmEnv &e)
         snprintf(h, sizeof(h), "Delete these %d entries? Press Y. RETURN or any other key is No.", g_rep.ndelete);
         e.ask(e.ctx, h, 'y', KEY_ESCAPE);
     } else if (hc_nav().cm_mode == HCM_ASK2) {
-        snprintf(h, sizeof(h), "Really delete %d entries? This cannot be undone. Press Y once more; any other key is No.", g_rep.ndelete);
+        snprintf(h, sizeof(h), "Really delete %d entries? No undo. Y again; other key is No.", g_rep.ndelete);
         e.ask(e.ctx, h, 'y', KEY_ESCAPE);
     } else {
         e.ask(e.ctx, "", 0, 0);
@@ -225,6 +321,11 @@ static void key_inner(const HcCmEnv &e, int act)
         n.cm_top = n.cm_top < maxtop ? n.cm_top + 1 : maxtop;
         return;
     }
+    if (act == HCA_LIST_PAGE_DOWN || act == HCA_LIST_PAGE_UP) {              // T296: a page of the lines (the page has a window and no cursor: the window moves by the rows it shows)
+        int rows = hc_nav_cores_rows() > 0 ? hc_nav_cores_rows() : 1;
+        n.cm_top = act == HCA_LIST_PAGE_DOWN ? (n.cm_top + rows < maxtop ? n.cm_top + rows : maxtop) : (n.cm_top > rows ? n.cm_top - rows : 0);
+        return;
+    }
     if (n.cm_mode == HCM_LIST) {
         if (act == HCA_BACK) {
             hc_cm_close();
@@ -234,7 +335,7 @@ static void key_inner(const HcCmEnv &e, int act)
             lines_build();
         } else if (act == HCA_CORES_DELETE) {
             g_msg_tone = HCT_MUTED;
-            snprintf(g_msg, sizeof(g_msg), "Nothing belongs to no core: nothing to delete.");
+            snprintf(g_msg, sizeof(g_msg), g_rep.incomplete ? "The scan was incomplete: nothing is offered for deletion." : "Nothing belongs to no core: nothing to delete.");
         }
         return;
     }

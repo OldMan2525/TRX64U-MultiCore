@@ -63,7 +63,7 @@ P="$out/t254"
   printf 'key down\nwait 3000\nkey a\nwait 4000\nkey down\nwait 3000\nkey a\nwait 8000\n'   # T254 D7: A on f_swap.cfw and g_swap.cor (no version line yet)
   printf 'key f1\nwait 2500\npng %s-9-menu.png\nquit\n' "$P"; } > "$w/flow.ctl"
 cp "$kit/flash.bin" "$out/flash.bin"
-( cd "$w" && nice -n 15 timeout 600 "$UE2EMU" run --board c64u --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
+( cd "$w" && nice -n 15 timeout 600 "$UE2EMU" run --board c64u --caps 24E40226 --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
     --roms "$kit/roms" --flash "$out/flash.bin" --usb-dir "$w/stick" --usb-dir-work "$w/usbwork" --headless --speed max ${EMU_SCREEN:+--screen $EMU_SCREEN} --script "$w/flow.ctl" \
     --max-seconds 500 > "$out/t254.log" 2>&1 )
 rc=$?
@@ -75,7 +75,8 @@ python3 -I - "$out/flash.bin" "$ROOT/tests/updater" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[2])
 from fatread import Fat
-f = Fat(open(sys.argv[1], "rb").read()[0x580000:])
+from fatread import flash_volume
+_, f = flash_volume(open(sys.argv[1], "rb").read())
 e = f.find("boot.cfg")
 sys.stdout.write(f.read(e).decode() if e else "NO BOOT.CFG\n")
 PY
@@ -111,7 +112,7 @@ row="$(ls "$w/stick/cores" | LC_ALL=C sort | grep -n '^f_swap\.cfw$' | cut -d: -
   for ((i = 1; i < row; i++)); do printf 'key down\nwait 500\n'; done
   printf 'key down\nwait 3000\nkey a\nwait 4000\nkey down\nwait 3000\nkey a\nwait 8000\n'   # A on f_swap.cfw, then on g_swap.cor
   printf 'key f1\nwait 2500\npng %s-10-renamed.png\nquit\n' "$P"; } > "$w/flow2.ctl"
-( cd "$w" && nice -n 15 timeout 600 "$UE2EMU" run --board c64u --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
+( cd "$w" && nice -n 15 timeout 600 "$UE2EMU" run --board c64u --caps 24E40226 --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
     --roms "$kit/roms" --flash "$out/flash.bin" --usb-dir "$w/stick" --usb-dir-work "$w/usbwork2" --headless --speed max ${EMU_SCREEN:+--screen $EMU_SCREEN} --script "$w/flow2.ctl" \
     --max-seconds 500 > "$out/t254-2.log" 2>&1 )
 rc=$?

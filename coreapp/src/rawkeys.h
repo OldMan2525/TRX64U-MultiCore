@@ -33,6 +33,10 @@ void rawkeys_configure(const RawKeySpec *spec);
 void rawkeys_reset();
 // The USB driver's hook: the combined boot-protocol report (modifiers, reserved, six usages). USB task. A copy goes into a ring; never blocks.
 void rawkeys_usb_report(const uint8_t report[8]);
+// T296 D2: the modifier byte of the latest USB report (bit 1 left SHIFT, bit 5 right SHIFT: mask 0x22), and the number of key presses seen so far with whether SHIFT was held at the latest one.
+// The menu asks both: a tap too short for the menu task to see still counts (menuctl.cc). Kept for every core, raw keys or not.
+uint8_t rawkeys_usb_mods();
+uint32_t rawkeys_usb_press(bool *shift);
 // The core menu opens (true: release what is down, drop reports and events) or closes (false: the keys held now are the baseline).
 void rawkeys_menu(CoreCtx *c, bool open);
 // The poll's side: take the reports, queue their events, write as many as the register has room for. Returns true when it wrote.

@@ -13,7 +13,9 @@
 # (with RESTORE; the menu button when the core has no hotkey) and the stand-ins of the ROM files it needs. The host menu's own flows walk vc20.cor and run only
 # when the round's core is the VIC-20.
 # <images dir>: hostapp_emu.elf (ci/trxapps.sh: the host app built with HOSTAPP_EMU_FLASH) and coreapp.elf. <out dir>: the run's log, flash image and PNGs
-# (host-start.png, core-menu.png, host-back.png; the T187 picture flow: host-home, host-f8-list, host-picture-page, host-picture-applied). The kit (ROMs, flash.bin, the cores' .cor files) is found as ci/lib.sh ue2emu_kit says (ci/emu_kit.sh, tools/ue2emu_kit.sh); the profiles come from this tree;
+# (host-start.png, core-menu.png, host-back.png; the T187 picture flow: host-home, host-f8-list, host-picture-page, host-picture-applied; the T294 first start:
+# t294-first, t294-first-esc, t294-second; the T294 walk: t294-walk-1 .. t294-walk-7). The kit (ROMs, flash.bin, the cores' .cor files) is found as ci/lib.sh ue2emu_kit says (ci/emu_kit.sh, tools/ue2emu_kit.sh);
+# every flow but the T294 first start and the T294 walk runs its flash.bin as an installed host (installed_flash); the profiles come from this tree;
 # the emulator is ci/ue2emu.sh (local binary or the UE2EMU_IMAGE container). Prints PASS/FAIL lines; 
 # Exit 0 = PASS, 1 = FAIL, 77 = nothing to run with (no images, kit or emulator: said out loud).
 set -uo pipefail
@@ -59,9 +61,18 @@ cor_under_test() {   # cor_under_test OUT.cor
 elf_under_test() {   # elf_under_test PROFILE_DIR: the app's ELF under the name the profile reads
     if [ -n "$own" ]; then cp "$img/$own.elf" "$1/coreapp.elf"; else cp "$img/coreapp.elf" "$1/"; fi
 }
+# T294 D20: the flows run an installed host. The kit's flash is a new installation (no /Flash/trx/host.cfg): its first start writes [Setup] Wizard=new and opens
+# the setup wizard over the menu, and the wizard takes every key a flow sends. installed_flash copies the kit's flash and puts into it the host.cfg an installed host
+# keeps after its first start: the section [Setup] with Wizard=none, as hostcfg_save writes it (tests/updater/fatwrite.py, into the volume the firmware mounts on
+# this machine; an erased one is formatted first, as the firmware does at boot). With the file there, the other stores read their defaults instead of the take-over
+# from the flash page; no flow checks one of their values (the take-over from the erased flash of ci/emu_kit.sh gave the defaults too). Only the flows "T294 first
+# start" and "T294 walk" run the kit's flash as it is.
+installed_flash() {   # installed_flash OUT.bin
+    cp "$kit/flash.bin" "$1" && python3 -I "$ROOT/tests/updater/fatwrite.py" section "$1" trx/host.cfg Setup Wizard=none > /dev/null
+}
 FAIL=0
 
-# nav: past the countdown, F3, USB0, into cores (the list is .., <core>/, <core>.cor), the .cor, S = start; back: the hotkey's modifier with RESTORE (or the menu button), F8 System (first focus Restart core), one down to Return to host menu (T187 D8)
+# nav: the start picture, F3, USB0, into cores (the list is .., <core>/, <core>.cor), the .cor, S = start; back: the hotkey's modifier with RESTORE (or the menu button), F8 System (first focus Restart core), one down to Return to host menu (T187 D8)
 nav() { printf 'wait 15000\npng %s/host-start.png\nkey space\nwait 800\nkey f3\nwait 1500\nkey down\nwait 500\nkey down\nwait 500\nkey return\nwait 2000\n' "$out"
         printf 'key down\nwait 500\nkey return\nwait 2000\nkey down\nwait 500\nkey down\nwait 500\nkey s\nwait %s\n' "$start_ms"; }
 back() { if [ -n "$hold" ]; then printf 'hold %s\nwait 300\nrestore\nwait 300\nrelease %s\n' "$hold" "$hold"; else printf 'rocker up\n'; fi   # rocker: the menu button (run.cc)
@@ -82,8 +93,8 @@ run_flow() {   # run_flow NAME WITH_COR(1|0): the whole flow; the log is $out/NA
     # zero-filled stand-ins (no ROM goes into a kit): the core application finds its ROM files, releases the machine and its hotkey opens the menu
     python3 -I "$ROOT/tools/ue2emu_core.py" roms "$core" "$w/stick/cores/$core/roms" > /dev/null || return 1
     { nav; back; } > "$w/flow.ctl"
-    cp "$kit/flash.bin" "$out/$name-flash.bin"
-    ( cd "$w" && nice -n 15 timeout 420 "$UE2EMU" run --board c64u --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
+    installed_flash "$out/$name-flash.bin" || return 1
+    ( cd "$w" && nice -n 15 timeout 420 "$UE2EMU" run --board c64u --caps 24E40226 --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
         --roms "$kit/roms" --flash "$out/$name-flash.bin" --usb-dir "$w/stick" --usb-dir-work "$w/usbwork" --headless --speed max --script "$w/flow.ctl" \
         --max-seconds 380 > "$out/$name.log" 2>&1 )
     local rc=$?
@@ -112,7 +123,7 @@ else echo "FAIL host->$core->menu->host: $why (see $out/flow.log)"; FAIL=1; fi
 # the CI container and its /tmp go away with the job: a failed flow shows the end of its log here (runs 2119/2150 failed without it)
 [ "${FAIL:-0}" = 1 ] && [ -f "$out/flow.log" ] && { echo "--- last 60 lines of $out/flow.log"; tail -n 60 "$out/flow.log" | cut -c1-200; echo "---"; }
 if [ "$core" != vc20 ]; then
-    echo "SKIPPED out loud: the host menu's flows (T187 picture, T221 versions, T198 configs, T223 32 entries, T211 page keys) walk vc20.cor; the host menu lane runs them"
+    echo "SKIPPED out loud: the host menu's flows (T187 picture, T221 versions, T198 configs, T223 32 entries, T211 page keys, T294 first start, T294 walk) walk vc20.cor or need no core; the host menu lane runs them"
     [ $FAIL = 0 ] && echo "tests/hostapp/emu_host: the round of $core passed" || { echo "tests/hostapp/emu_host: FAILED"; exit 1; }
     exit 0
 fi
@@ -128,8 +139,8 @@ run_pic() {
     rm -rf "$w"; mkdir -p "$w/cors" "$w/profiles" "$w/stick/cores"
     cp "$kit/cors/vc20.cor" "$w/stick/cores/"   # the entry the home screen shows: A on the .cor in the browser adds it to the boot menu
     pic_flow > "$w/flow.ctl"
-    cp "$kit/flash.bin" "$out/pic-flash.bin"
-    ( cd "$w" && nice -n 15 timeout 300 "$UE2EMU" run --board c64u --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
+    installed_flash "$out/pic-flash.bin" || return 1
+    ( cd "$w" && nice -n 15 timeout 300 "$UE2EMU" run --board c64u --caps 24E40226 --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
         --roms "$kit/roms" --flash "$out/pic-flash.bin" --usb-dir "$w/stick" --usb-dir-work "$w/usbwork" --headless --speed max ${EMU_SCREEN:+--screen $EMU_SCREEN} --script "$w/flow.ctl" \
         --max-seconds 280 > "$out/pic.log" 2>&1 )
     local rc=$?
@@ -181,8 +192,8 @@ run_cfg_flow() {
     for n in Alpha Bravo Charlie; do printf '# T198 emulator flow\n' > "$w/stick/cores/vc20/configs/$n.cfg"; done
     for n in 01 02 03 04 05 06 07 08 09 10; do printf '# T198 emulator flow\n' > "$w/stick/cores/vc20x/configs/Config $n.cfg"; done
     cfg_nav > "$w/flow.ctl"
-    cp "$kit/flash.bin" "$out/cfg-flash.bin"
-    ( cd "$w" && nice -n 15 timeout 420 "$UE2EMU" run --board c64u --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
+    installed_flash "$out/cfg-flash.bin" || return 1
+    ( cd "$w" && nice -n 15 timeout 420 "$UE2EMU" run --board c64u --caps 24E40226 --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
         --roms "$kit/roms" --flash "$out/cfg-flash.bin" --usb-dir "$w/stick" --usb-dir-work "$w/usbwork" --headless --speed max --script "$w/flow.ctl" \
         --max-seconds 380 > "$out/cfg.log" 2>&1 )
     local rc=$?
@@ -210,8 +221,8 @@ app = b"\x5a" * 4096
 open(d + "/update_old.txu", "wb").write(X.pack(app=struct.pack("<III", 0x30000, len(app), 0x30000) + app, version="0.1.0-dev+0123abcd", commit="0123abcd0123abc"))
 PY
     semver_flow > "$w/flow.ctl"
-    cp "$kit/flash.bin" "$out/semver-flash.bin"
-    ( cd "$w" && nice -n 15 timeout 300 "$UE2EMU" run --board c64u --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
+    installed_flash "$out/semver-flash.bin" || return 1
+    ( cd "$w" && nice -n 15 timeout 300 "$UE2EMU" run --board c64u --caps 24E40226 --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
         --roms "$kit/roms" --flash "$out/semver-flash.bin" --usb-dir "$w/stick" --usb-dir-work "$w/usbwork" --headless --speed max ${EMU_SCREEN:+--screen $EMU_SCREEN} --script "$w/flow.ctl" \
         --max-seconds 280 > "$out/semver.log" 2>&1 )
     local rc=$?
@@ -249,8 +260,8 @@ run_m32_flow() {
     rm -rf "$w"; mkdir -p "$w/cors" "$w/profiles" "$w/stick/cores"
     for ((i = 1; i <= 33; i++)); do cp "$kit/cors/vc20.cor" "$w/stick/cores/$(printf 'c%02d' $i).cor"; done
     m32_nav > "$w/flow.ctl"
-    cp "$kit/flash.bin" "$out/m32-flash.bin"
-    ( cd "$w" && nice -n 15 timeout 1700 "$UE2EMU" run --board c64u --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
+    installed_flash "$out/m32-flash.bin" || return 1
+    ( cd "$w" && nice -n 15 timeout 1700 "$UE2EMU" run --board c64u --caps 24E40226 --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
         --roms "$kit/roms" --flash "$out/m32-flash.bin" --usb-dir "$w/stick" --usb-dir-work "$w/usbwork" --headless --speed max --script "$w/flow.ctl" \
         --max-seconds 1600 > "$out/m32.log" 2>&1 )
     local rc=$?
@@ -258,7 +269,8 @@ run_m32_flow() {
 import sys
 sys.path.insert(0, sys.argv[2])
 from fatread import Fat
-f = Fat(open(sys.argv[1], "rb").read()[0x580000:])
+from fatread import flash_volume
+_, f = flash_volume(open(sys.argv[1], "rb").read())
 e = f.find("boot.cfg")
 sys.stdout.write(f.read(e).decode() if e else "NO BOOT.CFG\n")
 PY
@@ -281,8 +293,8 @@ run_page() {
     rm -rf "$w"; mkdir -p "$w/cors" "$w/profiles" "$w/stick/many"
     for n in $(seq -w 1 80); do printf 'x\n' > "$w/stick/many/file$n.txt"; done
     page_nav > "$w/flow.ctl"
-    cp "$kit/flash.bin" "$out/page-flash.bin"
-    ( cd "$w" && nice -n 15 timeout 300 "$UE2EMU" run --board c64u --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
+    installed_flash "$out/page-flash.bin" || return 1
+    ( cd "$w" && nice -n 15 timeout 300 "$UE2EMU" run --board c64u --caps 24E40226 --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
         --roms "$kit/roms" --flash "$out/page-flash.bin" --usb-dir "$w/stick" --usb-dir-work "$w/usbwork" --usb-keyboard --headless --speed max --script "$w/flow.ctl" \
         --max-seconds 280 > "$out/page.log" 2>&1 )
     local rc=$?
@@ -318,8 +330,8 @@ run_core_page() {
     head -c 8192 /dev/zero > "$w/stick/cores/vc20/roms/basic.bin"; head -c 8192 /dev/zero > "$w/stick/cores/vc20/roms/kernal.bin"; head -c 4096 /dev/zero > "$w/stick/cores/vc20/roms/char.bin"
     for n in $(seq -w 1 80); do printf 'x\n' > "$w/stick/many/file$n.txt"; done
     core_page_nav > "$w/flow.ctl"
-    cp "$kit/flash.bin" "$out/cpage-flash.bin"
-    ( cd "$w" && nice -n 15 timeout 420 "$UE2EMU" run --board c64u --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
+    installed_flash "$out/cpage-flash.bin" || return 1
+    ( cd "$w" && nice -n 15 timeout 420 "$UE2EMU" run --board c64u --caps 24E40226 --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
         --roms "$kit/roms" --flash "$out/cpage-flash.bin" --usb-dir "$w/stick" --usb-dir-work "$w/usbwork" --usb-keyboard --headless --speed max --script "$w/flow.ctl" \
         --max-seconds 380 > "$out/cpage.log" 2>&1 )
     local rc=$?
@@ -339,5 +351,89 @@ else
     if [ -z "$bad" ]; then echo "PASS T211 core page keys: F3 navigates, Page Down pages the core browser list, Page Up goes back, F1 navigates (PNGs in $out)"
     else echo "FAIL T211 core page keys:$bad (see $out/cpage.log)"; FAIL=1; fi
 fi
+
+# ---- T294 D20 (S20): the first start of a new installation --------------------------------------------------------------------------------------------
+# The first run starts from the kit's flash as it is (no /Flash/trx/host.cfg: a new installation): page 1 of the setup wizard is over the boot menu (PNG), RUN/STOP
+# (the wizard's ESC) ends it ("[host] setup: ended" is the wizard's console line) and the boot menu shows (PNG). The flash after it holds host.cfg with [Setup]
+# Wizard=none (read back with tests/updater/fatread.py from the volume the firmware mounts). The second run starts from that flash: the host reads [Setup] from the
+# file, no wizard (PNG; its RUN/STOP finds no wizard to end), and host.cfg still says Wizard=none.
+t294_first_nav() { printf 'wait 15000\npng %s/t294-first.png\nkey runstop\nwait 1500\npng %s/t294-first-esc.png\nquit\n' "$out" "$out"; }
+t294_second_nav() { printf 'wait 15000\npng %s/t294-second.png\nkey runstop\nwait 1500\nquit\n' "$out"; }
+run_t294() {   # run_t294 NAME NAV: one run of the host on $out/t294-flash.bin (the next run starts from what it wrote); the log is $out/NAME.log
+    local w="$out/work-$1"
+    rm -rf "$w"; mkdir -p "$w/cors" "$w/profiles" "$w/stick"
+    "$2" > "$w/flow.ctl"
+    ( cd "$w" && nice -n 15 timeout 300 "$UE2EMU" run --board c64u --caps 24E40226 --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
+        --roms "$kit/roms" --flash "$out/t294-flash.bin" --usb-dir "$w/stick" --usb-dir-work "$w/usbwork" --headless --speed max ${EMU_SCREEN:+--screen $EMU_SCREEN} --script "$w/flow.ctl" \
+        --max-seconds 280 > "$out/$1.log" 2>&1 )
+    local rc=$?
+    rm -rf "$w"
+    return $rc
+}
+t294_mark() {   # t294_mark: [Setup] Wizard of the host.cfg in $out/t294-flash.bin, or "no /flash volume" / "no host.cfg" / "no Wizard item"
+    python3 -I - "$out/t294-flash.bin" "$ROOT/tests/updater" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[2])
+from fatread import mounted_volume
+try:
+    _, f = mounted_volume(open(sys.argv[1], "rb").read())
+except ValueError:
+    print("no /flash volume")
+    sys.exit(0)
+e = f.find("trx/host.cfg")
+sec, val = None, "no Wizard item" if e else "no host.cfg"
+for line in (f.read(e).decode("latin1").splitlines() if e else []):
+    if line.startswith("["):
+        sec = line.rstrip("\r ")[1:-1].lower()
+    elif sec == "setup" and line.split("=", 1)[0].lower() == "wizard":
+        val = line.split("=", 1)[1]
+print(val)
+PY
+}
+cp "$kit/flash.bin" "$out/t294-flash.bin"
+run_t294 t294-first t294_first_nav; rc=$?
+bad=""
+if [ $rc -ne 0 ]; then bad=" the first run: the emulator exited $rc (see $out/t294-first.log)"
+else
+    grep -aqF "host.cfg: 'Setup' is not in the file, the file is new" "$out/t294-first.log" || bad="$bad the kit's flash is no new installation (host.cfg there)"
+    grep -aqF '[host] setup: ended' "$out/t294-first.log" || bad="$bad RUN/STOP ended no wizard at the first start"
+    for n in t294-first t294-first-esc; do [ -s "$out/$n.png" ] || bad="$bad $n(missing)"; done
+    [ -z "$bad" ] && same t294-first t294-first-esc && bad="$bad RUN/STOP did not change the screen"
+    m="$(t294_mark)"; [ "$m" = none ] || bad="$bad host.cfg after the first start: Wizard '$m', not none"
+fi
+if [ -z "$bad" ]; then
+    run_t294 t294-second t294_second_nav; rc=$?
+    if [ $rc -ne 0 ]; then bad=" the second run: the emulator exited $rc (see $out/t294-second.log)"
+    else
+        grep -aqF "host.cfg: 'Setup' read from the file" "$out/t294-second.log" || bad="$bad the second start did not read [Setup] from host.cfg"
+        ! grep -aqF '[host] setup: ended' "$out/t294-second.log" || bad="$bad the wizard was open at the second start"
+        [ -s "$out/t294-second.png" ] || bad="$bad t294-second(missing)"
+        [ -z "$bad" ] && same t294-first t294-second && bad="$bad the second start shows page 1 of the wizard"
+        m="$(t294_mark)"; [ "$m" = none ] || bad="$bad host.cfg after the second start: Wizard '$m', not none"
+    fi
+fi
+rm -f "$out/t294-flash.bin"
+if [ -z "$bad" ]; then echo "PASS T294 first start: the wizard's page 1 at the first start of a new installation, RUN/STOP ends it, host.cfg says Wizard=none, no wizard at the second start (PNGs $out/t294-first*.png, $out/t294-second.png)"
+else echo "FAIL T294 first start:$bad"; FAIL=1; fi
+
+# ---- T294 board test 2026-12-12: every page of the wizard on the real image ----------------------------------------------------------------------------------
+# The board showed the rows of page 5 (Boot menu and configs) as garbage, the same bytes in every row, and the panel redrawn without end; the menu simulator
+# (native) never did. A new installation (the kit's flash) with 24 cores on the stick (copies of the kit's .cor, as a card full of cores): page 1, then RETURN
+# page by page to the Done page, a picture of each (t294-walk-1 .. t294-walk-7). The rows are text a person reads: the pictures are the evidence.
+t294_walk_nav() { printf 'wait 15000\npng %s/t294-walk-1.png\n' "$out"; for i in 2 3 4 5 6 7; do printf 'key return\nwait 4000\npng %s/t294-walk-%s.png\n' "$out" "$i"; done; printf 'quit\n'; }
+w="$out/work-t294-walk"; rm -rf "$w"; mkdir -p "$w/cors" "$w/profiles" "$w/stick/cores"
+for i in $(seq -w 1 24); do cp "$kit/cors/$core.cor" "$w/stick/cores/${core}_$i.cor"; done   # copies, not links: the kit is cached and the walk makes folders
+cp "$kit/flash.bin" "$out/t294-flash.bin"
+t294_walk_nav > "$w/flow.ctl"
+( cd "$w" && nice -n 15 timeout 300 "$UE2EMU" run --board c64u --caps 24E40226 --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
+    --roms "$kit/roms" --flash "$out/t294-flash.bin" --usb-dir "$w/stick" --usb-dir-work "$w/usbwork" --headless --speed max ${EMU_SCREEN:+--screen $EMU_SCREEN} --script "$w/flow.ctl" \
+    --max-seconds 280 > "$out/t294-walk.log" 2>&1 ); rc=$?
+rm -rf "$w" "$out/t294-flash.bin"
+bad=""
+[ $rc -eq 0 ] || bad=" the emulator exited $rc (see $out/t294-walk.log)"
+for i in 1 2 3 4 5 6 7; do [ -s "$out/t294-walk-$i.png" ] || bad="$bad t294-walk-$i(missing)"; done
+[ -z "$bad" ] && same t294-walk-1 t294-walk-2 && bad="$bad RETURN on page 1 did not change the page"
+if [ -z "$bad" ]; then echo "PASS T294 walk: every page of the wizard pictured (PNGs $out/t294-walk-*.png; the rows are read off the pictures)"
+else echo "FAIL T294 walk:$bad"; FAIL=1; fi
 
 [ $FAIL = 0 ] && echo "tests/hostapp/emu_host: all scenarios passed" || { echo "tests/hostapp/emu_host: FAILED"; exit 1; }

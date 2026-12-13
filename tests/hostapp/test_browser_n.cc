@@ -73,7 +73,7 @@ static void run(int nfake, uint32_t heap, bool cursor_keys)
         CHECK(steps == nsel - 1, "cursor DOWN walked %d of %d", steps, nsel - 1);
     } else {
         for (int i = 0; i < total_rows + 2; i++) {
-            int r = hc_nav_act(HCX_BROWSE, HCA_BROWSE_PAGE_DOWN);
+            int r = hc_nav_act(HCX_BROWSE, HCA_LIST_PAGE_DOWN);
             int sel = hc_nav().bsel;
             if (sel == last) break;
             last = sel;
@@ -113,7 +113,7 @@ static void run(int nfake, uint32_t heap, bool cursor_keys)
     if (cursor_keys) {
         for (int i = 0; i < total_rows + 5; i++) if (hc_nav_act(HCX_BROWSE, HCA_CURSOR_UP) == HCN_NONE) break;
     } else {
-        for (int i = 0; i < total_rows + 2; i++) if (hc_nav_act(HCX_BROWSE, HCA_BROWSE_PAGE_UP) == HCN_NONE && hc_nav().bsel == 0) break;
+        for (int i = 0; i < total_rows + 2; i++) if (hc_nav_act(HCX_BROWSE, HCA_LIST_PAGE_UP) == HCN_NONE && hc_nav().bsel == 0) break;
     }
     CHECK(hc_nav().bsel == 0 && !strcmp(hc_nav().bl[0].name, ".."), "back at the parent row");
 }

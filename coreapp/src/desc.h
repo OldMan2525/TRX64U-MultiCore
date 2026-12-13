@@ -297,7 +297,7 @@ struct CoreDesc {
     bool poll_when_frozen;
     // what the start screen says when no program is loaded yet (the NES waits for a .nes)
     const char *needs_program;            // null: the machine boots by itself
-    const char *program_ext;              // file extension the first-start file picker shows
+    const char *program_ext;              // the file type of the program: a hooks core takes the [mount] slot whose [[media]] entry lists it as its program slot (boot.cc program_sync); no file picker reads it
     // the core's contributor: registers the operations and states the names above refer to (null: the core needs none)
     void (*register_ops)(OpRegistry &r);
     // what the machine has, by name (T104.1 Q10): "sio", "iec", "drive_a", "cartridge", "iec_trace" (the core has the serial bus trace page, T170: the report reads it). A library whose capability is not in this list is

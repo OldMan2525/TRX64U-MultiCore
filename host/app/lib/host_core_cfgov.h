@@ -1,5 +1,5 @@
 // The config overlay of the host (T198 D2/D9/D11/D13/D14, S2-S6, S9, S12, S15): RIGHT on a core row of the boot menu or on a .cor in the File Browser opens a modal list
-// "<core> - start with": "Plain start" first, then the core's configs (<core folder>/configs/*.cfg, and media/*.mnt of before T198 through configlist.h). The state is here;
+// "<core> - start with": "No config" first, then the core's configs (<core folder>/configs/*.cfg, and media/*.mnt of before T198 through configlist.h). The state is here;
 // the screen draws it as the pick list it already has (hc_cfgov_pick) and the keys come through the key map (context HCX_CFG). No LVGL, no FreeRTOS. The host lists,
 // starts, renames, deletes and marks the default; it never creates a config (spec section 4).
 #ifndef HOST_HOSTCORE_CFGOV_H
@@ -26,7 +26,7 @@ struct HcCfgOv {
     uint8_t prow[HC_TXP_ROWS];                           // the patch's index in the registry
     bool pgrey[HC_TXP_ROWS];                             // D5: it no longer fits: greyed with its reason, neither starts nor is the default
     char pwhy[HC_TXP_ROWS][64];
-    int cur;                                             // 0 = "Plain start", 1..l.n = config cur-1, then the np patches, then (not for a foreign firmware) "Boot safe graphics mode" (T224 D1)
+    int cur;                                             // 0 = "No config", 1..l.n = config cur-1, then the np patches, then (not for a foreign firmware) "Boot safe graphics mode" (T224 D1)
     int top;                                             // first visible row
     int ask;                                             // 1: delete is armed (the second DEL deletes)
     char msg[96];
@@ -52,15 +52,17 @@ void hc_cfgov_close(void);
 const HcCfgOv &hc_cfgov(void);
 bool hc_cfgov_is_open(void);
 
+bool hc_cfgov_paged(void);                                // more rows than the overlay shows
+void hc_cfgov_page(int dir);                              // T296: a page of rows; the window follows
 void hc_cfgov_move(int dir);                              // UP / DOWN; the window follows
-const char *hc_cfgov_cur_name(void);                     // "" on "Plain start" and on the safe row; "@<file>" on a patch row (the name a start and the default take, T271)
+const char *hc_cfgov_cur_name(void);                     // "" on "No config" and on the safe row; "@<file>" on a patch row (the name a start and the default take, T271)
 bool hc_cfgov_on_patch(void);                            // T271: the cursor is on a patch row
 void hc_cfgov_say(const char *msg, int tone);            // the overlay's message line
 bool hc_cfgov_patch_grey(void);                          // ... and it does not fit the entry's firmware any more
 bool hc_cfgov_on_safe(void);                             // T224 D1: the cursor is on the last row, "Boot safe graphics mode"
-// D: the config under the cursor becomes the default of the entry (again: no default); on "Plain start": no default. HCR_*-like: true when changed.
+// D: the config under the cursor becomes the default of the entry (again: no default); on "No config": no default. HCR_*-like: true when changed.
 bool hc_cfgov_default(void);
-// DEL: the first call arms, the second deletes the config under the cursor. Returns 1 armed, 2 deleted, 0 nothing (Plain start, or it failed: msg says why).
+// DEL: the first call arms, the second deletes the config under the cursor. Returns 1 armed, 2 deleted, 0 nothing (No config, or it failed: msg says why).
 int hc_cfgov_delete(void);
 // The rename of the config under the cursor; false and msg when it cannot be done.
 bool hc_cfgov_rename(const char *to);

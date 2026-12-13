@@ -1,7 +1,7 @@
 // The sector-server media kind (T104 5.1, 5.2 `media_slot: sectors`): the core has a hard disk it does not hold in memory. It posts one
 // request at a time into a mailbox (unit, read or write, LBA) and the base answers with 512 bytes through a staging sector in the DDR2
 // window. Nothing of the file is parsed or loaded: an HDF of any size is served by offset, so offsets and sizes are 64 bit (an exFAT
-// image can be larger than 4 GiB, T104.1 D16). The Amiga's HD0/HD1 are two of these.
+// image can be larger than 4 GiB, T104.1 D16). The Amiga's HD0, HD1 and HD2 are three of these.
 //
 // The size is announced to the core in a register that holds sectors when the core's FEATURES bit says so and bytes otherwise: the
 // encoding is read from the core at mount, never written in the record (the Amiga core of run 35 counts bytes, the later ones sectors).
@@ -11,7 +11,7 @@
 
 #include "ctx.h"
 
-#define SEC_UNITS_MAX 2
+#define SEC_UNITS_MAX 3
 #define SEC_BYTES 512
 
 struct SectorMediaSpec {
@@ -20,7 +20,7 @@ struct SectorMediaSpec {
     uint16_t mount_reg, mount_step;       // unit u: mount_reg + u * mount_step (b0 present); the size register is 4 bytes above it
     uint16_t feat_reg;                    // FEATURES
     uint8_t feat_sectors;                 // its bit: the size register is in sectors
-    uint16_t mbox_status;                 // b0 pending, b1 write, b2 unit
+    uint16_t mbox_status;                 // b0 pending, b1 write, b2 unit (b3:2 when the core has more than 2 units: T295, three Amiga hard disks; with up to 2 units the unit is b2 only and b3 is not read; it is echoed back to the core through done_tag_mask like the other bits that mask keeps)
     uint16_t mbox_lba;                    // 4 bytes, little endian
     uint16_t mbox_done;                   // any write answers the request
     uint32_t stage_off;                   // the staging sector: DDR2 window offset

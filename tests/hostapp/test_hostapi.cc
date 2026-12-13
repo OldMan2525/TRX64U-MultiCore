@@ -24,19 +24,20 @@ static bool g_ui = false;
 // ---- the fake model ---------------------------------------------------------------------------------------------------------------------
 struct Fake : HostModel {
     int v = HVW_MENU, md = HMODE_NORMAL;
-    bool wifi = false, cores = false, pic = false;
+    bool wifi = false, cores = false, pic = false, find = false;
     std::vector<std::string> entries{ "Amiga 1200", "VIC-20", "VIC-20" };      // two entries share a name: the ids must still differ
     std::vector<std::string> files{ "..", "cores", "a.cor", "b.cfw", "x.txu" };
     int esel = 1, fsel = 2;
     std::vector<std::string> log;                                              // what the model was asked to do, in order
     std::vector<int> keys;                                                     // keys pushed to the model
     std::string path = "/SD";
-    bool direct = false;
+    std::string boot = "Auto";                         // T290 D8: the one boot behaviour field
     int view() override { return v; }
     int mode() override { return md; }
     bool wifi_page() override { return wifi; }
     bool cores_page() override { return cores; }
     bool picture_pending() override { return pic; }
+    bool find_open() override { return find; }
     bool key(int k) override { keys.push_back(k); return true; }
     int rows(const char *s) override { return !strcmp(s, "entry") ? (int)entries.size() : !strcmp(s, "file") ? (int)files.size() : !strcmp(s, "cmline") ? 2 : 0; }
     bool row(const char *s, int i, HRow *r) override {
@@ -72,8 +73,7 @@ struct Fake : HostModel {
         f->visible = true;
         f->enabled = true;
         std::string key = k;
-        if (key == "settings.secs") f->visible = false;                          // autostart is off in this state
-        if (key == "settings.direct") { snprintf(f->value, sizeof(f->value), "%s", direct ? "on" : "off"); f->on = direct; }
+        if (key == "settings.boot") { snprintf(f->value, sizeof(f->value), "%s", boot.c_str()); }
         else snprintf(f->value, sizeof(f->value), "v:%s", k);
         return true;
     }
@@ -81,7 +81,7 @@ struct Fake : HostModel {
     int field_set(const char *k, const char *val, char *why, int n) override {
         log.push_back(std::string("set ") + k + "=" + val);
         if (!strcmp(val, "bad")) { snprintf(why, n, "refused by the model"); return 1; }
-        if (!strcmp(k, "settings.direct")) direct = !strcmp(val, "on");
+        if (!strcmp(k, "settings.boot")) boot = val;
         return 0;
     }
     int field_step(const char *k, int dir, char *, int) override { log.push_back(std::string("step ") + k + " " + std::to_string(dir)); return 0; }
@@ -91,7 +91,7 @@ struct Fake : HostModel {
         if (!strcmp(what, "bpath")) { snprintf(out, n, "%s", path.c_str()); return true; }
         if (!strcmp(what, "footer")) { snprintf(out, n, "UP/DOWN select"); return true; }
         if (!strcmp(what, "note")) { snprintf(out, n, "ready"); return true; }
-        if (!strcmp(what, "cursor") && v == HVW_SET) { snprintf(out, n, "settings.direct"); return true; }
+        if (!strcmp(what, "cursor") && v == HVW_SET) { snprintf(out, n, "settings.boot"); return true; }
         return false;
     }
     int browse_goto(const char *p, char *why, int n) override {
@@ -400,7 +400,7 @@ static void coverage_snapshot()
             if (strcmp(d.items[i].page, pg.id)) continue;
             char id[64];
             hd_item_id(d.items[i], id, sizeof(id));
-            bool visible = strcmp(d.items[i].field, "settings.secs");              // the fake hides the delay
+            bool visible = true;
             bool in = has(s, (std::string("\"id\":\"") + id + "\"").c_str());
             if (visible != in) printf("  item %s on %s: visible=%d in snapshot=%d\n", id, pg.id, visible, in);
             CHECK(visible == in);
@@ -482,24 +482,26 @@ static void behaviour()
     // the settings: set by id, by field key, by short name; a refusal carries the model's word
     drain_keys();
     M.v = HVW_SET;
-    r = submit("{\"do\":\"set\",\"item\":\"settings.direct\",\"value\":\"on\"}");
+    r = submit("{\"do\":\"set\",\"item\":\"settings.boot\",\"value\":\"last\"}");
     CHECK_S(reply_r(r), "taken");
-    CHECK(M.direct);
-    r = submit("{\"do\":\"set\",\"key\":\"direct\",\"value\":\"off\"}");
+    CHECK(M.boot == "last");
+    r = submit("{\"do\":\"set\",\"key\":\"boot\",\"value\":\"menu\"}");
     CHECK_S(reply_r(r), "taken");
-    CHECK(!M.direct);
-    r = submit("{\"do\":\"set\",\"item\":\"settings.direct\",\"value\":\"bad\"}");
+    CHECK(M.boot == "menu");
+    r = submit("{\"do\":\"set\",\"item\":\"settings.direct\",\"value\":\"on\"}");     // T290 D8: the old fields are gone
+    CHECK_S(reply_r(r), "gone");
+    r = submit("{\"do\":\"set\",\"item\":\"settings.boot\",\"value\":\"bad\"}");
     CHECK_S(reply_r(r), "refused");
     CHECK_S(r.why, "refused by the model");
     r = submit("{\"do\":\"set\",\"item\":\"nothing.like.it\",\"value\":\"1\"}");
     CHECK_S(reply_r(r), "gone");
     r = submit("{\"do\":\"set\",\"item\":\"settings.wifi\",\"value\":\"1\"}");     // a button has no value
     CHECK_S(reply_r(r), "refused");
-    r = submit("{\"do\":\"activate\",\"item\":\"settings.direct\"}");              // activating a toggle steps the field after the page's own navigation
+    r = submit("{\"do\":\"activate\",\"item\":\"settings.boot\"}");              // activating a choice steps the field after the page's own navigation
     CHECK_S(reply_r(r), "taken");
     pump();
     popped();
-    CHECK(!M.log.empty() && M.log.back() == "step settings.direct 1");
+    CHECK(!M.log.empty() && M.log.back() == "step settings.boot 1");
 
     // the confirmation gate (T192 D21): the question is the screen's own arm. Asking arms through the model (no key is queued); no / back / the timeout drop the arm by its
     // token; yes confirms by it. The service's question closes exactly once, whoever ended the arm.
@@ -771,6 +773,17 @@ static void behaviour()
     g_in_flow = false;
     CHECK_S(std::string(hostapi_service()->dom->keys_owner()), "menu");
 
+    // T192.4 M3: while the search overlay is open the keys are its own: an op (a global one and "back" too) and an open are refused with the owner, not lost
+    M.find = true;
+    CHECK_S(std::string(hostapi_service()->dom->keys_owner()), "search");
+    r = submit("{\"do\":\"op\",\"item\":\"entry.default\",\"target\":\"@V1@\"}");
+    CHECK_S(reply_r(r), "blocked");
+    CHECK(has(r.why, "search"));
+    r = submit("{\"do\":\"op\",\"item\":\"back\"}");
+    CHECK_S(reply_r(r), "blocked");
+    M.find = false;
+    CHECK_S(std::string(hostapi_service()->dom->keys_owner()), "menu");
+
     // L4: a flow that was asked to cancel ends as cancelled, and the abort key reaches it
     drain_keys();
     g_in_flow = true;
@@ -833,7 +846,7 @@ static void behaviour()
     CHECK_S(reply_r(r), "taken");
     ks = popped();
     CHECK(ks.size() == 4 && ks[0] == KEY_CLEAR && ks[1] == 'x' && ks[2] == 'y' && ks[3] == KEY_RETURN);
-    r = submit("{\"do\":\"set\",\"item\":\"settings.direct\",\"value\":\"on\"}");
+    r = submit("{\"do\":\"set\",\"item\":\"settings.boot\",\"value\":\"last\"}");
     CHECK_S(reply_r(r), "blocked");                                                 // a dialog owns the keys: no setting meanwhile
     hostapi_entry_end();
     g_in_flow = false;

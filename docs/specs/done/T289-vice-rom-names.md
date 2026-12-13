@@ -1,6 +1,6 @@
 # T289 — Every Commodore core finds its ROMs under VICE's file names
 
-**Status:** BUILDING (2026-12-08, Alex).
+**Status:** DONE (2026-12-09: S1 on the board, S2 unit tests, S3 rule in `CLAUDE.md`).
 **Repo:** TRX64U-MultiCore: the ROM name lists of the core apps (`cores/<core>/app/desc.toml`, the `RomSpec` tables in
 `cores/<core>/app/lib/*.cc`, the shared 1541 list `coreapp/cores/cbm1541_desc.h`), the host's ROM table
 (`host/app/lib/romreq_table.inc`), the manual (`docs/manual/12-roms.md`).
@@ -58,3 +58,6 @@ Parts:
 - 2026-12-08: `char names[200]` of the `gen_romreq.cc` copies raised to 320 (the PET Editor row outgrew it). One `vice_name` assertion per new name in `test_c128.cc`, `test_c64scpu.cc`, `test_cbm1541.cc` (vc20), `test_c264.cc`.
 - Left out: VIC-20 `kernal.901486-02.bin` (early NTSC KERNAL), C128 international kernals (`kernalde` etc. and `kernal-325172-01`, `kernal-318034-01`), Plus/4 `kernal-318004-01.bin`/`kernal-318005-05.bin` (NTSC/old), PET `edit-4-80-b-50Hz.901474-04_.bin`, `edit-4-40-b-50Hz.ts.bin`, `edit-4-b-noCRTC.901474-02.bin`, `hre-*`.
 - 2026-12-08: run 47997035699 red at `c64scpu_keywalk`: the missing-ROM notice on F1 lists the names, so it now ends "... or scpu64 is missing"; compared probe by probe with integration, only this text differs (56 lines). Golden `keywalk_c64scpu.txt` regenerated. Then on the Mac: the full groups c64scpu, c128, c264, pet, vc20, shared, cross, the `*_romreq` units of the ten other cores and `tests/hostapp` (70 units), all rc 0.
+- 2026-12-09: S1 passed on Alex's board (board test page, `t289_s1`): only `dos1571-310654-05.bin` as the 1571 ROM in
+  `/SD/cores/c128/roms/` (`1571.rom` renamed away for the test, renamed back afterwards), Home showed the 1571 and drive 8 loaded.
+  Integration package 4d4f1a5d. S2: the units above, CI green on integration. S3: `CLAUDE.md` § ROM names.

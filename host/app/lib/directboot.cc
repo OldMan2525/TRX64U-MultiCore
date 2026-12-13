@@ -1,9 +1,13 @@
 #include "directboot.h"
+#include "bootcfg.h"
 
 DbReason directboot_decide(const DirectIn &in)
 {
+    if (in.fast_failed) {
+        return DB_FASTFAIL;
+    }
     if (!in.cfg_loaded) {
-        // issue #69: a held key is a request for the menu even when boot.cfg could not be read in time; else the countdown starts once it is read
+        // issue #69: a held key is a request for the menu even when boot.cfg could not be read in time; else the start is decided once it is read
         return in.key_cbm ? DB_KEY_CBM : in.key_fire ? DB_KEY_FIRE : DB_NOCFG;
     }
     if (in.marker) {
@@ -15,11 +19,14 @@ DbReason directboot_decide(const DirectIn &in)
     if (in.key_fire) {
         return DB_KEY_FIRE;
     }
-    if (!in.direct) {
+    if (in.boot == BOOT_MENU) {
         return DB_OFF;
     }
-    if (in.n <= 0 || in.def < 0 || in.def >= in.n) {
-        return DB_NODEFAULT;
+    if (in.setup_due) {
+        return DB_SETUP;                         // T294 D6: after an install the default is the old firmware's backup: the first start shows the menu and the wizard instead
+    }
+    if (in.n <= 0 || in.target < 0 || in.target >= in.n) {
+        return in.boot == BOOT_LAST ? DB_NOLAST : DB_NODEFAULT;
     }
     switch (in.dstate) {
     case DD_OK: return in.ask ? DB_ASK : DB_START;
@@ -27,6 +34,11 @@ DbReason directboot_decide(const DirectIn &in)
     case DD_CHANGED: return DB_CHANGED;
     default: return DB_REFUSED;
     }
+}
+
+bool directboot_setup_due(bool (*due)(void), bool (*mark)(void))
+{
+    return due && mark && due() && mark();
 }
 
 bool directboot_needs_file(const DirectIn &in)
@@ -37,24 +49,28 @@ bool directboot_needs_file(const DirectIn &in)
     return r == DB_START || r == DB_ASK;
 }
 
-bool directboot_stops_countdown(DbReason r)
+bool directboot_has_note(DbReason r)
 {
-    return r != DB_START && r != DB_OFF && r != DB_NOCFG;
+    return r == DB_NOCFG || r == DB_NODEFAULT || r == DB_NOLAST || r == DB_MISSING || r == DB_CHANGED || r == DB_REFUSED || r == DB_FASTFAIL;
 }
 
-const char *directboot_text(DbReason r)
+const char *directboot_text(DbReason r, int boot)
 {
+    bool last = boot == BOOT_LAST;
     switch (r) {
     case DB_RETURN: return "Menu requested by the core";
     case DB_KEY_CBM: return "Menu: C= was held";
     case DB_KEY_FIRE: return "Menu: fire on port 1 was held";
-    case DB_OFF: return "Direct boot is off";
-    case DB_NOCFG: return "boot.cfg could not be read";
+    case DB_OFF: return "Boot behaviour: Menu";
+    case DB_NOCFG: return "boot.cfg could not be read - menu";
     case DB_NODEFAULT: return "No auto core is set";
-    case DB_MISSING: return "Auto core: file missing";
-    case DB_CHANGED: return "Auto core: file changed (press R to check it)";
-    case DB_REFUSED: return "Auto core: refused (see its badge)";
-    case DB_ASK: return "Auto core: ESP32 question due, the menu asks it and starts the core";
+    case DB_NOLAST: return "Last core: none yet or no longer in the menu";
+    case DB_MISSING: return last ? "Last core: file missing" : "Auto core: file missing";
+    case DB_CHANGED: return last ? "Last core: file changed (press R to check it)" : "Auto core: file changed (press R to check it)";
+    case DB_REFUSED: return last ? "Last core: refused (see its badge)" : "Auto core: refused (see its badge)";
+    case DB_ASK: return last ? "Last core: ESP32 question due, the menu asks it and starts the core" : "Auto core: ESP32 question due, the menu asks it and starts the core";
+    case DB_FASTFAIL: return "Fast start failed - menu";
+    case DB_SETUP: return "First start: the setup wizard";
     default: return "";
     }
 }

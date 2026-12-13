@@ -32,7 +32,7 @@ flash (W25Q128). Nothing written."
 
 1.3.5 Optional: a network cable, for the web page and FTP.
 
-1.3.6 Optional: a USB-Blaster. You need it only for the way back by cable (14.5). You do not need it to install.
+1.3.6 Optional: a USB-Blaster. You need it only for the way back by cable (14.6). You do not need it to install.
 
 1.3.7 The ROMs of the machines you want to use. The firmware contains no ROM (chapter 12).
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Decode the BLING_KEYB edge recorder of c64_basic (0x300000, register 11)
-as UART, 8N1, LSB first; the recorder keeps the first 1024 changes after
-loading the bitstream.
+"""Decode the BLING_KEYB edge recorder (0x300000, register 11) as UART, 8N1,
+LSB first; the recorder keeps the first 1024 changes after loading the
+bitstream. Only a large core's copy of the host top has it (cores/<id>/mono);
+the host's own (host/top.v) was removed with T290 5.13.
 
     ~/.cache/1541ultimate-tools/jtag-venv/bin/python tools/bling_uart.py [baud]
 """

@@ -1,6 +1,7 @@
 # T173 — A Game Boy and a Game Boy Color cartridge play on the C64U as a core, with battery saves
 
-**Status:** PROPOSED (2026-11-05, Alex). Study only: nothing is vendored, nothing is built. Every "proposed, coordinator" is the coordinator's
+**Status:** NOT IN MULTICORE (2026-12-13, Alex: "Auf keinen Fall die Gameboy Cores rein in die liste" - never into the MultiCore core list; the cores live in
+`Jondalar/TRX64U-MC-GameBoy`). Before: PROPOSED (2026-11-05, Alex). Study only: nothing is vendored, nothing is built. Every "proposed, coordinator" is the coordinator's
 proposal, not a decision of Alex's; §3a lists what blocks.
 **Repo:** TRX64U-MultiCore — a new core `cores/gameboy/` (gateware, `core.toml`, glue), its core application `coreapp/cores/gameboy.cc`, a
 vendor script and a generator script in `tools/`, benches in `cores/gameboy/sim/`.

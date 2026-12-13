@@ -107,7 +107,7 @@ the `.cor` is the vendor and the version of the old firmware without dots (for e
 updater cannot read the version, the name is `backup<date>.cor` (`backup20261113.cor`; `backup.cor` with no date) and the entry shows `Backup <date>`. `nnn` counts up from 000, so a new backup never replaces an older one. After each file the updater reads it back and compares it.
 
 2.4.6 The updater writes `Flash:/boot.cfg` (the boot menu, 8.9). The old `boot.cfg` of an earlier install is kept as `boot.cfg.bak`. The new
-file holds: countdown 5, direct boot on, the backup `.cor` as the default (entry 1), and one entry for every copied core, up to 32 entries. If more cores were copied, it shows `n core(s) not added: the menu holds 32.` If it cannot
+file holds: `direct=1` (the boot behaviour `Auto`, 8.2; the installer writes no `boot.state`), the backup `.cor` as the default (entry 1), and one entry for every copied core, up to 32 entries. If more cores were copied, it shows `n core(s) not added: the menu holds 32.` If it cannot
 write `boot.cfg`, it asks `Flash:/boot.cfg cannot be written. The cores stay on the medium. Go on anyway?`
 
 2.4.7 If the backup cannot be written, the updater shows `The backup could not be written. Nothing is written to the flash.` and returns to
@@ -137,8 +137,10 @@ switches the board off.
 
 2.6.1 Switch the power off, wait a few seconds, then switch it on.
 
-2.6.2 The host starts. Direct boot is on and the default entry is the backup of the old firmware (2.4.6). The board therefore starts the
-old firmware, as before the install, and the host menu does not show. At the first start the host writes the bitstream of the old firmware once into the flash drive (`/Flash/legacy`, 13.2.6); later starts only check that file. Without a backup `.cor` the default is the first core that the updater added.
+2.6.2 The host starts. At this first start of a new installation the host menu comes up with the setup wizard (3.2.4); an update of an installed
+host does not show it. The boot behaviour is `Auto` and the default
+entry is the backup of the old firmware (2.4.6). From the next power cycle on, the board therefore starts the old firmware, as before the install,
+and the host menu does not show. At its first start the host writes the bitstream of the old firmware once into the flash drive (`/Flash/legacy`, 13.2.6); later starts only check that file. Without a backup `.cor` the default is the first core that the updater added.
 
 2.6.3 To see the host menu: switch the power off. Hold **C=** (or the fire button of joystick port 1) and switch the power on. The rules
 are in 4.7.

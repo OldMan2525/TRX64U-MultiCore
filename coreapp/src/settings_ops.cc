@@ -2,6 +2,7 @@
 #include "regset.h"
 #include "ops_glue.h"
 #include "cfgfile.h"
+#include "picture.h"
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -194,19 +195,24 @@ static int op_load_file(CoreCtx *c, const OpArgs &a, OpOut &o)
     snprintf(o.msg, o.msglen, "%d setting(s) taken from %s", l.n, a.s(0));
     return l.n ? OPE_OK : OPE_FAILED;
 }
-// "Discard": what was changed since the .cfg was written goes; the file's values are read again and the live ones written into the machine
+// "Discard": what was changed since the .cfg was written goes; the file's values are read again and the live ones written into the machine. In the boot menu's
+// fallback start (T294 D8, review nit 1) the start's state comes back instead: the host's defaults, no medium, the overrides of picture_safe - not the .cfg
 static int op_discard(CoreCtx *c, const OpArgs &, OpOut &o)
 {
     if (!c->settings) {
         return OPE_FAILED;
     }
-    c->settings->load();
+    const bool fallback = c->settings->fallback();
+    c->settings->load(!fallback);
+    if (fallback) {
+        picture_safe(c);
+    }
     for (int i = 0; i < c->desc->nsettings; i++) {
         if (c->desc->settings[i].when == WHEN_LIVE) {
             regset_apply_setting(c, i);
         }
     }
-    snprintf(o.msg, o.msglen, "The changes are gone: the saved settings are back");
+    snprintf(o.msg, o.msglen, "%s", fallback ? "The changes are gone: the safe start's defaults are back" : "The changes are gone: the saved settings are back");
     return OPE_OK;
 }
 

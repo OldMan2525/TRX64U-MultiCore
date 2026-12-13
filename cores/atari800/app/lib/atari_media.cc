@@ -138,7 +138,19 @@ int a8_insert_cart(CoreCtx *c, const char *path, int, char *msg, int msglen)
     c->desc->init(c, msg, msglen);
     static uint8_t chunk[32768];
     uint32_t sum = 0;
-    for (uint32_t off = 0; off < ci.size; off += sizeof(chunk)) {
+    bool oss = ci.car_type == 3 || ci.car_type == 45;           // 16 KB become six banks
+    if (oss) {
+        static uint8_t banks[6 * 4096];
+        if (!f->read(ci.data_off, chunk, 16384)) {
+            c->fs->close(f);
+            snprintf(msg, msglen, "cannot read %s (the medium is gone?)", path);
+            return 1;
+        }
+        sum = cart_checksum(chunk, 16384);
+        cart_oss_banks(ci.car_type, chunk, banks);
+        c->io->ddr_write(A8_W_CART, banks, sizeof(banks));
+    }
+    for (uint32_t off = 0; !oss && off < ci.size; off += sizeof(chunk)) {
         uint32_t n = ci.size - off < sizeof(chunk) ? ci.size - off : sizeof(chunk);
         if (!f->read(ci.data_off + off, chunk, n)) {
             c->fs->close(f);
@@ -147,6 +159,18 @@ int a8_insert_cart(CoreCtx *c, const char *path, int, char *msg, int msglen)
         }
         sum += cart_checksum(chunk, n);
         c->io->ddr_write(A8_W_CART + off, chunk, n);
+    }
+    if (ci.car_type == 85) {                                    // the EEPROM moves to 1 MB, 512 KB to 1 MB is zero (MiSTer's loader does the same)
+        if (!f->read(ci.data_off + CART_CORINA_EEPROM_FROM, chunk, 8192)) {
+            c->fs->close(f);
+            snprintf(msg, msglen, "cannot read %s (the medium is gone?)", path);
+            return 1;
+        }
+        c->io->ddr_write(A8_W_CART + CART_CORINA_EEPROM_TO, chunk, 8192);
+        memset(chunk, 0, sizeof(chunk));
+        for (uint32_t off = CART_CORINA_EEPROM_FROM; off < CART_CORINA_EEPROM_TO; off += sizeof(chunk)) {
+            c->io->ddr_write(A8_W_CART + off, chunk, sizeof(chunk));
+        }
     }
     c->fs->close(f);
     if (ci.car_type) {

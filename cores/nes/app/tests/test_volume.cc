@@ -1,7 +1,7 @@
 // T160 S2 / T164 WP11 / WP18: the "Volume" setting and the menu's SHIFT+ / SHIFT- keys. Every core gets the one generic item (apply = VOLUME_OP) from the application, the
 // A1200 included (its own VOL_CFG register and gain stage are gone, WP18): a step reaches CoreIo::master_volume with the byte of the table, the .cfg keeps the value
-// ("Volume=110%") and a new session writes it again; the ends clamp; the keys of both keyboards (the C64's '{' and '}', a USB keyboard's '+' and '_', the bare '-')
-// work on every page (the bare '+' and '-' not in the F3 Library, where they page: T180 D7); a core with own_volume gets no item and the keys do nothing.
+// ("Volume=110%") and a new session writes it again; the ends clamp; the keys of both keyboards (the C64's '{' and '}' = SHIFT+ and SHIFT-; a USB keyboard's SHIFT with the + / - key, by the report's modifier: T296 D2; the bare '+' and '-')
+// work on every page (the bare '+' and '-' not where a list pages: T180 D7, T296); a core with own_volume gets no item and the keys do nothing.
 #include <string>
 #include "check.h"
 #include "fakes.h"
@@ -10,6 +10,7 @@
 #include "menuctl.h"
 #include "regset.h"
 #include "keyboard.h"
+#include "rawkeys.h"
 #include "volume.h"
 extern const CoreDesc nes_desc;          // cores.h lists the shared app's cores; the NES is its own app (cores/nes/app/lib)
 
@@ -98,7 +99,9 @@ int main()
         gm.key('+'); CHECK_EQ(lastv(g.io), -1);                       // this core opens on its F3 Library: there the bare '+' pages (T180 D7, tests/coreapp/test_f3.cc)
         gm.key(KEY_F1);                                               // on every other page the bare keys are the volume
         gm.key('+'); CHECK_EQ(lastv(g.io), 147);
-        gm.key('_'); CHECK_EQ(lastv(g.io), 141);
+        { uint8_t d[8] = { 0x02, 0, 0x2D, 0, 0, 0, 0, 0 }, u[8] = { 0 }; rawkeys_usb_report(d); gm.key('_'); rawkeys_usb_report(u); }   // T296 D2: USB SHIFT+- (the SHIFT of the report makes the volume key)
+        CHECK_EQ(lastv(g.io), 141);
+        g.io.t += 1000;                                               // the SHIFT of that press is long gone: '{' and '}' are the C64 keyboard's again
         for (int i = 0; i < 40; i++) gm.key('}');
         CHECK_EQ(lastv(g.io), 0);
         CHECK(std::string(gm.toast_text()).find("silent") != std::string::npos);

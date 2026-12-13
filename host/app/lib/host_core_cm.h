@@ -25,7 +25,10 @@ void hc_cm_close(void);
 void hc_cm_key(const HcCmEnv &e, int act);          // one intent of the page (UP / DOWN scroll, ESC closes, DEL asks, Y answers yes, anything else is No); the question for the service follows
 int hc_cm_lines(void);                              // the lines of the page now
 const char *hc_cm_line(int i, int *tone);           // line i and its HcTone
-void hc_cm_clamp_top(void);                         // the first visible line stays inside the list
+const char *hc_cm_flat(int i, int *tone, char *out, int cap);   // line i with its cells divided by two spaces (the service, the dumps: no TAB)
+void hc_cm_clamp_top(void);
+void hc_cm_pos(char *out, int cap, int top, int rows);   // "1-16 of 70": the entries (cores, files, duplicates; not the headings) the rows from `top` show, empty when there are none
+const char *hc_cm_cell(const char *line, int col, char *out, int cap);   // a line is cells divided by TAB; cell `col` into out (the fourth: the rest), 0 when the line has fewer                         // the first visible line stays inside the list
 int hc_cm_ndelete(void);                            // entries the cleanup would delete
 void hc_cm_head(char *out, int cap, int *tone);     // the head line: what it says now (the question while it asks), and its tone
 const char *hc_cm_foot(void);                       // the footer of the page now

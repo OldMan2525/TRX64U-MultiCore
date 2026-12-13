@@ -73,6 +73,9 @@ Parts:
 Open, one at a time:
 - **Q1** Which of the seven DFX cores move to large for 0.4.x, which leave the set (ddt_novic never routed, atari800 never on a
   board)?
+  Answered (Alex, 2026-12-11, translated): "They stay ICAP but have to move; open issues for 0.3.5, one per core": all six
+  remaining DFX cores move, planned for 0.3.5 - #317 atari800, #318 apple2, #319 ddt_novic, #320 coleco, #321 ti99, #322 defender
+  (T297 D2). Q2 (who ports the community cores) stays open.
 - **Q2** Community cores (coleco, defender and ti99, all by Rick, GitHub OldMan2525): do we port them, or does he?
 - **Q3** What the host keeps of the hardware it serves today through the contract (IEC bus, 1541 drive, DMA window, cw window,
   snoop): only what the menu needs, or more?

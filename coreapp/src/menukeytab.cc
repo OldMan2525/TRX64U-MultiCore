@@ -2,6 +2,7 @@
 // that know a `KEY_*`. A row is data; what an intent does is the controller's (navigation, dialogs, rows) or an operation's (the `op` of the row).
 #include "menuintent.h"
 #include "keyboard.h"
+#include "listwin.h"
 #include <string.h>
 
 #define ANY -1, -1
@@ -19,6 +20,9 @@
     ROW(stage, K(KEY_BREAK), intent, 0, 0, 0, 0), ROW(stage, K(KEY_F10), intent, 0, 0, 0, 0), ROW(stage, K(KEY_SCRLOCK), intent, 0, 0, 0, 0), ROW(stage, K(KEY_MENU), intent, 0, 0, 0, 0)
 
 static const KeyRow g_rows[] = {
+    // the search overlay owns every key while it is open (D3); its keys are find.h's
+    ROW(KS_FIND, ANY, MI_FIND_KEY, 0, 0, 0, 0),
+
     // the pad mapping wizard: RUN/STOP and ESC drop it, DEL and the left arrow ('`' in the key map) go back one, RETURN keeps the button
     ROW(KS_WIZARD, K(KEY_BREAK), MI_WIZ_CANCEL, 0, 0, 0, 0),
     ROW(KS_WIZARD, K(KEY_ESCAPE), MI_WIZ_CANCEL, 0, 0, 0, 0),
@@ -73,16 +77,15 @@ static const KeyRow g_rows[] = {
     ROW(KS_PICK, ANY, MI_RAW, 0, 0, 0, 0),
     ROW(KS_ENTRY, ANY, MI_RAW, 0, 0, 0, 0),
 
-    // the F3 browser: the bare + and - page the list; the volume there is SHIFT only
-    ROW(KS_PAGING, K('+'), MI_PAGE_BROWSER, 1, 0, 0, 0),
-    ROW(KS_PAGING, K('-'), MI_PAGE_BROWSER, -1, 0, 0, 0),
+    // T296: the bare + and - page every list (the same intent as Page Down / Page Up; listwin.h `listwin_key` for the raw pick handlers). With SHIFT resolve_from (menuctl.cc) skips this stage for them and
+    // the keys go on to the volume rows. Where no list pages, the bare keys fall through to the volume as well (T160).
+    ROW(KS_PAGING, K(LISTWIN_KEY_DOWN), MI_PAGE, 1, 0, 0, 0),
+    ROW(KS_PAGING, K(LISTWIN_KEY_UP), MI_PAGE, -1, 0, 0, 0),
 
-    // the volume keys: the C64 keyboard delivers SHIFT+ as '{' and SHIFT- as '}'; a USB keyboard SHIFT+= (and the keypad's +) as '+', SHIFT+- as '_', the bare - as '-'
-    ROW(KS_VOLUME, K('{'), MI_OP, 1, "volume.change", KF_ARG | KF_STATUS | KF_TOAST | KF_UNSUPPORTED_DECLINES, 0),
-    ROW(KS_VOLUME, K('+'), MI_OP, 1, "volume.change", KF_ARG | KF_STATUS | KF_TOAST | KF_UNSUPPORTED_DECLINES, 0),
-    ROW(KS_VOLUME, K('}'), MI_OP, -1, "volume.change", KF_ARG | KF_STATUS | KF_TOAST | KF_UNSUPPORTED_DECLINES, 0),
-    ROW(KS_VOLUME, K('_'), MI_OP, -1, "volume.change", KF_ARG | KF_STATUS | KF_TOAST | KF_UNSUPPORTED_DECLINES, 0),
-    ROW(KS_VOLUME, K('-'), MI_OP, -1, "volume.change", KF_ARG | KF_STATUS | KF_TOAST | KF_UNSUPPORTED_DECLINES, 0),
+    // the volume keys are logical (T296 D2, menu_volume_key): SHIFT with the key of + or - (C64 keyboard: the matrix key and SHIFT, which the keyboard driver delivers as '{' '}'; USB keyboard: the
+    // modifier of the report with the usage of the + / - key, the main row's or the keypad's), and the bare + / - on a page whose list does not page
+    ROW(KS_VOLUME, K(KEY_VOL_UP), MI_OP, 1, "volume.change", KF_ARG | KF_STATUS | KF_TOAST | KF_UNSUPPORTED_DECLINES, 0),
+    ROW(KS_VOLUME, K(KEY_VOL_DOWN), MI_OP, -1, "volume.change", KF_ARG | KF_STATUS | KF_TOAST | KF_UNSUPPORTED_DECLINES, 0),
 
     // the grammar of the menu: a function key picks an area, a number key picks a tab, cursor keys and RETURN are a complete alternative for every route
     F8KEYS(KS_MAIN, MI_AREA),
@@ -105,6 +108,7 @@ static const KeyRow g_rows[] = {
     ROW(KS_MAIN, K(KEY_CTRL_Z), MI_CTRL, 'Z', 0, 0, 0),             // T228 R21 (FW machine_hotkeys.h:29-38): C= Z reboot, C= B power cycle, C= K power off, in every menu
     ROW(KS_MAIN, K(KEY_CTRL_B), MI_CTRL, 'B', 0, 0, 0),
     ROW(KS_MAIN, K(KEY_CTRL_K), MI_CTRL, 'K', 0, 0, 0),
+    ROW(KS_MAIN, K(KEY_CBM_SPACE), MI_FIND_OPEN, 0, 0, 0, 0),         // T192.4: C= SPACE
     ROW(KS_MAIN, K(KEY_ESCAPE), MI_BACK, 0, 0, 0, 0),
     CLOSEKEYS(KS_MAIN, MI_CLOSE),
     ROW(KS_MAIN, K('/'), MI_SLASH, 0, 0, 0, 0),
@@ -112,6 +116,7 @@ static const KeyRow g_rows[] = {
 };
 
 static const bool g_swallow[KS_COUNT] = {
+    true,    // KS_FIND
     true,    // KS_WIZARD
     false,   // KS_ALIAS
     true,    // KS_VIEWER
@@ -130,8 +135,8 @@ static const bool g_swallow[KS_COUNT] = {
 
 static const char *const g_names[MI_COUNT] = {
     "none", "decline", "swallow", "as", "area", "tab", "move", "page", "left", "right", "del", "space", "return", "back", "close", "leave", "mark_all", "mark_none", "copy", "paste",
-    "slash", "char", "sheet_letter", "search_open", "page_browser", "op", "view_scroll", "view_close", "view_leave", "wiz_next", "wiz_back", "wiz_cancel",
-    "app_close", "app_back", "app_grid", "app_fkey", "app_termkey", "busy_cancel", "raw", "ctrl"
+    "slash", "char", "sheet_letter", "search_open", "op", "view_scroll", "view_close", "view_leave", "wiz_next", "wiz_back", "wiz_cancel",
+    "app_close", "app_back", "app_grid", "app_fkey", "app_termkey", "busy_cancel", "raw", "ctrl", "find_open", "find_key"
 };
 
 const KeyRow *menu_keymap(int *n)
@@ -178,10 +183,26 @@ int menu_intent_by_name(const char *name)
     return -1;
 }
 
+// The logical volume key (KEY_VOL_UP / KEY_VOL_DOWN) a key is, -1 when it is none (T296 D2: by the physical key and SHIFT, not by the character). `shift` is the USB keyboard's SHIFT for this key.
+// C64 keyboard: SHIFT+ and SHIFT- are '{' and '}' (keyboard_c64.cc), no USB SHIFT held. USB keyboard (one US usage map, keyboard_usb.cc): SHIFT with the + / - key of the main row ('_' for SHIFT+-,
+// '+' for SHIFT+=) or of the keypad ('+' and '-', the same with and without SHIFT: only the report's modifier tells). The bare '+' and '-' reach the volume only where no list pages (KS_PAGING is before
+// KS_VOLUME). The same characters from the other keyboard's SHIFT ('{' '}' with the USB SHIFT: the keys [ and ]; '_' without it: the C64's SHIFT+POUND) are no volume keys.
+int menu_volume_key(int k, bool shift)
+{
+    switch (k) {
+    case '+': return KEY_VOL_UP;
+    case '-': return KEY_VOL_DOWN;
+    case '{': return shift ? -1 : KEY_VOL_UP;
+    case '}': return shift ? -1 : KEY_VOL_DOWN;
+    case '_': return shift ? KEY_VOL_DOWN : -1;
+    default: return -1;
+    }
+}
+
 int menu_keymap_key_of(int intent, int arg)
 {
     for (unsigned i = 0; i < sizeof(g_rows) / sizeof(g_rows[0]); i++) {
-        if (g_rows[i].intent == intent && g_rows[i].arg == arg && g_rows[i].lo >= 0) {
+        if (g_rows[i].intent == intent && g_rows[i].arg == arg && g_rows[i].lo >= 0 && g_rows[i].stage != KS_PAGING) {   // the named key of a page is Page Down / Page Up, not the default + / -
             return g_rows[i].lo;
         }
     }

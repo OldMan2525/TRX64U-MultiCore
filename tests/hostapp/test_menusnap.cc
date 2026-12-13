@@ -89,8 +89,8 @@ int main()
     }
 
     // the key: boot.cfg, the mode and the build each change it
-    const char *cfg = "countdown=5\ndefault=0\ncore=/SD/a.cor|A|00\n";
-    const char *cfg_moved = "countdown=5\ndefault=0\ncore=/SD/b.cor|B|00\n";
+    const char *cfg = "default=0\ncore=/SD/a.cor|A|00\n";
+    const char *cfg_moved = "default=0\ncore=/SD/b.cor|B|00\n";
     uint32_t k0 = ms_key(cfg, strlen(cfg), 0, 2, "85acf2b");
     CHECK(k0 == ms_key(cfg, strlen(cfg), 0, 2, "85acf2b"));
     uint32_t k_cfg = ms_key(cfg_moved, strlen(cfg_moved), 0, 2, "85acf2b");
@@ -158,7 +158,7 @@ int main()
     CHECK(!ms_settle(&s, 11500, 12, true, MS_QUIET_MS));
     CHECK(!ms_settle(&s, 11900, 13, true, MS_QUIET_MS));       // a change in between
     CHECK(!ms_settle(&s, 13000, 13, true, MS_QUIET_MS));
-    CHECK(!ms_settle(&s, 14000, 13, false, MS_QUIET_MS));      // not eligible (countdown running, other view): no save
+    CHECK(!ms_settle(&s, 14000, 13, false, MS_QUIET_MS));      // not eligible (other view, a note): no save
     CHECK(ms_settle(&s, 14000, 13, true, MS_QUIET_MS));
     ms_settle_saved(&s);
     CHECK(!ms_settle(&s, 20000, 14, true, MS_QUIET_MS));

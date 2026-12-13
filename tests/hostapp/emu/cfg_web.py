@@ -35,7 +35,7 @@ class Emu:
         s = socket.socket(); s.bind(('127.0.0.1', 0)); self.http = s.getsockname()[1]; s.close()
         self.logpath = os.path.join(work, 'emu.log')
         self.log = open(self.logpath, 'w')
-        self.p = subprocess.Popen(['nice', '-n', '15', emu, 'run', '--board', 'c64u', '--trx-io=on', '--icap', '--cor-dir', os.path.join(work, 'cors'),
+        self.p = subprocess.Popen(['nice', '-n', '15', emu, 'run', '--board', 'c64u', '--caps', '24E40226', '--trx-io=on', '--icap', '--cor-dir', os.path.join(work, 'cors'),
                                    '--core-dir', os.path.join(work, 'profiles'), '--firmware', os.path.join(img, 'hostapp_emu.elf'), '--roms', os.path.join(kit, 'roms'),
                                    '--flash', os.path.join(work, 'flash.bin'), '--usb-dir', os.path.join(work, 'stick'), '--usb-dir-work', os.path.join(work, 'usbwork'),
                                    '--headless', '--speed', 'realtime', '--net', 'user', '--hostfwd', 'tcp:127.0.0.1:%d:80' % self.http,
@@ -127,7 +127,7 @@ def main():
         e.ctl('wait 6000'); e.key('space', 800)
         # the browser: F3, USB0, cores, vc20.cor (the list: .., vc20/, vc20.cor), A adds it (the bundle check takes its time)
         e.key('f3', 1500); e.key('down'); e.key('down'); e.key('return', 2000); e.key('down'); e.key('return', 2000)
-        e.key('down'); e.key('down'); e.key('a', 15000); e.key('f1', 1500); e.key('up', 500)   # any key stops the countdown (5 s of real time at 1 MIPS)
+        e.key('down'); e.key('down'); e.key('a', 15000); e.key('f1', 1500); e.key('up', 500)   # leave the browser for the menu
         st, b = e.rest('GET', '/v1/status')
         ent = [x for x in (json.loads(b).get('menu') or [])] if st == 200 else []
         if st == 200 and ent and ent[0].get('configs') == 3:

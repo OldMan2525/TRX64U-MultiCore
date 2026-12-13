@@ -14,6 +14,7 @@
 #include "d1541_fs.h"
 #include "disk_build.h"
 #include "menuctl.h"
+#include "medialabel.h"
 #include "keyboard.h"
 #include "partial.h"
 #include "vc20_regs.h"
@@ -67,8 +68,11 @@ struct DrvIo : CbmIo {
             last_take = t;
         }
     }
+    struct DrvReset { uint8_t v; bool held, stopped; };
+    std::vector<DrvReset> drv_resets;    // T170 F1: each write of the drive's reset register, with the machine's reset line and C64_STOP at that moment
     void drv_wr(uint32_t off, uint8_t v)
     {
+        if (off == 1) drv_resets.push_back({ v, in_reset, stopped });
         dm.wr(off, v);
         if (off == 4) events.push_back(v ? "disk_in" : "disk_out");
     }
@@ -1168,7 +1172,7 @@ int main()
         // ---- the name prompt of Create and Save ----
         r.io.stop(false);
         // T212 D5: Create and Save are rows of the drive's list on Home: Create with the drive empty, Save with a disk in it
-        auto drive_list = [&]() { m->key(KEY_F1); CHECK(pick("Drive A:")); m->key(KEY_RETURN); };
+        auto drive_list = [&]() { m->key(KEY_F1); CHECK(pick("Drive 8:")); m->key(KEY_RETURN); };
         auto drive_empty = [&]() { CHECK_EQ(r.op("drive.eject", { in_str("slot", "iec:drive_a") }), OPE_OK); };
         auto drive_full = [&]() { CHECK_EQ(r.op("drive.mount", { in_str("slot", "iec:drive_a"), in_str("path", "/usb0/games/t.d64"), in_str("mode", "rw") }), OPE_OK); };
         drive_empty();
@@ -2113,6 +2117,164 @@ int main()
         CHECK_STR(ops_state(&r.c, "drive.drive_a.path"), full255.c_str());  // ... and so is the path the Library's [A] mark is compared with
         CbmDrive *dr = (CbmDrive *)r.c.drive;
         CHECK(dr && dr->image_path() && full255 == dr->image_path());       // the path the mount was made from (the stored mounts' spec)
+    }
+
+    // ---- T170 F1 (#278): a reset from the menu resets drive A. The menu holds the machine with C64_STOP, so the drive's clock stands still and its gateware never takes
+    // the machine's reset: the hold of every reset pulses the drive's own reset (b0 of its reset register) while the machine is held and stopped, then gives the register back
+    // (6: resets with the machine, stands still in the menu). A drive that does not reset with the machine gets no pulse.
+    {
+        Rig r;
+        r.roms();
+        r.fs.put("/usb0/t.d64", Bytes(174848, 0));
+        CHECK(r.boot());
+        CHECK_EQ(r.mount("/usb0/t.d64"), OPE_OK);
+        char msg[160];
+        auto reset_in_menu = [&]() {
+            r.io.stop(true);                                  // Freeze::enter: the menu is open
+            r.io.drv_resets.clear();
+            int roms = r.io.dm.abs_writes;
+            CHECK(boot_cold_reset(&r.c, msg, sizeof(msg)) == 0);
+            CHECK_EQ(r.io.dm.abs_writes, roms);               // a plain reset: no ROM went into the drive again (that would reset it too)
+            r.io.stop(false);                                 // the menu closes
+            bool pulsed = false;
+            for (const DrvIo::DrvReset &w : r.io.drv_resets) {
+                if ((w.v & 1) && w.held && w.stopped) pulsed = true;
+            }
+            return pulsed;
+        };
+        CHECK(reset_in_menu());
+        CHECK(!r.io.drv_resets.empty() && r.io.drv_resets.back().v == 6);
+        ((CbmDrive *)r.c.drive)->set_reset_with_c64(false);
+        CHECK(!reset_in_menu());
+    }
+
+    // T292 S1/S2 (#272, D1): the drive's row on Home is named after the setting "Drive Bus ID"; a name without a setting in it, an unknown key and an open brace stay as written
+    {
+        Rig r;
+        MenuCtl *m = r.ctl();
+        m->open();
+        m->key(KEY_F1);
+        auto home_has = [&](const char *name) {
+            for (int i = 0; i < m->rows(); i++) {
+                char l[80], rt[80], sb[80]; bool act;
+                m->row(i, l, sizeof(l), rt, sizeof(rt), &act, sb, sizeof(sb));
+                if (!strcmp(l, name)) return true;
+            }
+            return false;
+        };
+        const int bus = r.st->find("Drive Bus ID");
+        CHECK(bus >= 0);
+        CHECK(home_has("Drive 8:"));                                         // S1: the default ID
+        CHECK(!home_has("Drive 9:"));
+        CHECK(r.st->set(bus, 1));
+        CHECK(home_has("Drive 9:"));                                         // S1: the change shows at once
+        CHECK(!home_has("Drive 8:"));
+        char out[40];
+        auto label = [&](const char *name) { MediaSlot ms = {}; ms.name = name; media_label(&r.c, ms, out, sizeof(out)); return std::string(out); };
+        CHECK_STR(label("Drive {Drive Bus ID}:").c_str(), "Drive 9:");
+        CHECK_STR(label("Drive A").c_str(), "Drive A");                      // S2: no braces
+        CHECK_STR(label("D1").c_str(), "D1");
+        CHECK_STR(label("Drive {No Such Setting}").c_str(), "Drive {No Such Setting}");
+        CHECK_STR(label("Drive {Drive Bus ID").c_str(), "Drive {Drive Bus ID");
+        CHECK_STR(label("{Drive Bus ID}{Drive Bus ID}").c_str(), "99");
+        CHECK_STR(label("").c_str(), "");
+        char small[5];
+        MediaSlot ms2 = {}; ms2.name = "Drive {Drive Bus ID}:";
+        media_label(&r.c, ms2, small, sizeof(small));
+        CHECK_STR(small, "Driv");                                            // cut to the buffer, terminated
+        media_label(0, ms2, out, sizeof(out));
+        CHECK_STR(out, "Drive {Drive Bus ID}:");                             // no core, no settings: as written
+        {   // a text setting inside the braces stays as written
+            static const char *const tv[] = { "T" };
+            static Setting txt[1];
+            memset(txt, 0, sizeof(txt));
+            txt[0].key = "Slot Tag"; txt[0].values = tv; txt[0].nvalues = 1; txt[0].kind = 1; txt[0].base = 8;
+            Settings ts(txt, 1, r.c.desc->store, r.c.fs, "", 0);
+            CoreCtx tc = r.c;
+            tc.settings = &ts;
+            MediaSlot mt = {}; mt.name = "Drive {Slot Tag}:";
+            media_label(&tc, mt, out, sizeof(out));
+            CHECK_STR(out, "Drive {Slot Tag}:");
+        }
+        // the drive page's title follows the bus ID while the page is open
+        r.st->set(bus, 0);
+        m->key(KEY_F1);
+        for (int i = 0; i < m->rows(); i++) {
+            char l[80], rt[80], sb[80]; bool act;
+            m->row(i, l, sizeof(l), rt, sizeof(rt), &act, sb, sizeof(sb));
+            if (!strcmp(l, "Drive 8:")) {
+                while (m->selected() > i) m->key(KEY_UP);
+                while (m->selected() < i) m->key(KEY_DOWN);
+                break;
+            }
+        }
+        m->key(KEY_RETURN);
+        CHECK_STR(m->tab_name(), "Drive 8");
+        CHECK(r.st->set(bus, 1));
+        CHECK_STR(m->tab_name(), "Drive 9");
+    }
+
+    // T292 D3: the Library's status after a mount names the drive the action fills, with the bus ID as Home shows it
+    {
+        Rig r;
+        r.roms();
+        CHECK(r.boot());
+        Disk dk(false);
+        dk.add("HELLO", 0x82, basic_prg(0x1001));
+        r.fs.put("/usb0/games/t.d64", dk.img);
+        MenuCtl *m = 0;
+        const int bus = r.st->find("Drive Bus ID");
+        auto left = [&](int i) { char l[80], rt[80], sb[80]; bool act; m->row(i, l, sizeof(l), rt, sizeof(rt), &act, sb, sizeof(sb)); return std::string(l); };
+        auto mount_via_library = [&](const char *action, const char *expect) {
+            m = r.ctl();                                                     // a new menu: the Library starts on the media level
+            m->open();
+            m->key(KEY_F3);
+            auto go_to = [&](const char *name) {
+                for (int i = 0; i < m->rows(); i++) {
+                    if (left(i) == name) {
+                        while (m->selected() > i) m->key(KEY_UP);
+                        while (m->selected() < i) m->key(KEY_DOWN);
+                        return true;
+                    }
+                }
+                printf("FAIL no row %s\n", name);
+                g_fails++;
+                return false;
+            };
+            if (strcmp(m->title(), "/usb0/games")) {                         // the menu reopens where it was left
+                CHECK(go_to("usb0/")); m->key(KEY_RETURN);
+                CHECK(go_to("games/")); m->key(KEY_RETURN);
+            }
+            CHECK(go_to("t.d64")); m->key(KEY_RETURN);
+            CHECK(go_to(action)); m->key(KEY_RETURN);
+            for (int i = 0; i < 20 && m->action_pending(); i++) m->tick();
+            if (strcmp(m->status(), expect)) { printf("FAIL status \"%s\" expected \"%s\"\n", m->status(), expect); g_fails++; }
+            CHECK(!m->status_bad());
+            r.io.stop(false);
+            CHECK_EQ(r.op("drive.eject", { in_str("slot", "iec:drive_a") }), OPE_OK);
+        };
+        mount_via_library("Mount Disk", "Mount Disk to Drive 8: t.d64");
+        mount_via_library("Mount Disk Read Only", "Mount Disk Read Only to Drive 8: t.d64");
+        CHECK(r.st->set(bus, 1));
+        mount_via_library("Mount Disk", "Mount Disk to Drive 9: t.d64");
+        char lb[80];
+        media_action_label(&r.c, "Run Disk", lb, sizeof(lb));
+        CHECK_STR(lb, "Run Disk");                                           // no slot takes this action
+        media_action_label(&r.c, "Mount Disk", lb, sizeof(lb));
+        CHECK_STR(lb, "Mount Disk to Drive 9");
+        CoreDesc d = *r.c.desc;                                              // a label that already names the slot ("Mount D1:" of the Atari) stays
+        static MediaSlot at = {};
+        at.name = "D1:"; at.mount = "Mount D1:";
+        d.media = &at; d.nmedia = 1;
+        CoreCtx ac = r.c; ac.desc = &d;
+        media_action_label(&ac, "Mount D1:", lb, sizeof(lb));
+        CHECK_STR(lb, "Mount D1:");
+        at.name = "Tape"; at.mount = "Insert tape";                         // a name that follows no setting: the label stays ("Insert tape", "Run")
+        media_action_label(&ac, "Insert tape and play", lb, sizeof(lb));
+        CHECK_STR(lb, "Insert tape and play");
+        at.name = "Cartridge"; at.mount = "Run";
+        media_action_label(&ac, "Run", lb, sizeof(lb));
+        CHECK_STR(lb, "Run");
     }
 
     DONE("cbm1541");

@@ -5,7 +5,7 @@ Feature: The Home page and the media rows of the Amiga 1200 (T153 S8 on the A120
     Given the menu is open
     Then the layout is "list"
     And the page has the items "Reset Amiga, Save as config..., Load config..."
-    And the page has the items "DF0, DF1, DF2, DF3, HD0, HD1"
+    And the page has the items "DF0, DF1, DF2, DF3, HD0, HD1, HD2"
 
   Scenario: an empty drive says so
     Given the menu is open

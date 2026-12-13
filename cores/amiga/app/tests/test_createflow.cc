@@ -369,7 +369,7 @@ static void check_progress()
     check_progress_for(&amiga_desc, "Create blank ADF", ".adf", ND_ADF, ND_ADF_BYTES);
 }
 
-// ---- T128: "Mount folder as HD0/HD1" - the folder browser, the size in GB with its suggestion, the job, the refusal ----------------------------
+// ---- T128: "Mount folder as HD0/HD1/HD2" - the folder browser, the size in GB with its suggestion, the job, the refusal ----------------------------
 static void check_mount_folder()
 {
     for (const CoreDesc *d : { &amiga_desc }) {
@@ -408,6 +408,15 @@ static void check_mount_folder()
         CHECK(!r.m->status_bad());
         CHECK_STR(sec_name(&r.c, 1), "other (folder)");
         CHECK_STR(sec_name(&r.c, 0), "hd (folder)");
+        // T295: HD2 takes a folder of its own (its registers are at +16)
+        r.fs.put("/usb1/third/d.txt", Bytes(10, 5));
+        r.to_prompt("Mount folder as HD2", "/usb1/third");
+        r.m->key(KEY_RETURN);
+        r.run_job();
+        CHECK(!r.m->status_bad());
+        CHECK_STR(sec_name(&r.c, 2), "third (folder)");
+        CHECK_EQ(r.io.regs[AM_HDF_MOUNT + 16] & 1, 1);
+        CHECK_STR(sec_name(&r.c, 1), "other (folder)");
         // more than the medium can back: refused with the reason, the unit stays as it was
         r.fs.free_space = 40ull << 20;
         r.to_prompt("Mount folder as HD1", "/usb0/games/hd");

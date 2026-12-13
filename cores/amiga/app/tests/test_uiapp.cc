@@ -14,6 +14,8 @@
 #include "rpc.h"
 #include "uiapp.h"
 #include "uic.h"
+#include "rawkeys.h"
+#include "volume.h"
 extern const CoreDesc amiga_desc;               // T239.5 D13: this file's cases are the Amiga 500's, built as its app (run.sh amigaapp, cores/amiga/app/lib)
 
 struct Host : MenuHost {
@@ -667,5 +669,52 @@ int main()
     CHECK(tok2.size() == 32 && tok2 != tok);
     http("GET", "/v1/info?t=" + tok2, "", "", &st_); CHECK_EQ(st_, 200);
     http("GET", "/v1/info?t=" + tok, "", "", &st_); CHECK_EQ(st_, 401);
+
+    // ---- T296 D2 on the board's path: uiapp_local_key (run.cc's getch loop) -> resolve_local -> the intent text (with the SHIFT) -> the service -> apply. MenuCtl::key() is not on this path. --------------
+    {
+        static CoreDesc vd;
+        static Setting vs[SETTINGS_MAX];
+        CHECK(!volume_extend(&amiga_desc, &vd, vs));
+        CoreCtx vc;
+        memset(&vc, 0, sizeof(vc));
+        FakeIo vio; FakeFs vfs;
+        vc.desc = &vd; vc.io = &vio; vc.fs = &vfs;
+        snprintf(vc.cor_path, sizeof(vc.cor_path), "/sd/cores/amiga1200.cor");
+        Settings vst(vd.settings, vd.nsettings, vd.store, &vfs, "/sd/cores/amiga1200/vol.cfg", 0);
+        vst.load();
+        vc.settings = &vst;
+        CTX = &vc;
+        uiapp_reset_for_test();
+        MenuCtl *keep = M;
+        M = new MenuCtl(&vc, &HOST);
+        g_ui = true; uiapp_init(&vc, &env, &PLAT); M->open(); g_open = true; M->key(KEY_F1); g_ui = false;       // F1: a page where no list pages
+        auto lastv = [&] { return vio.vol_log.empty() ? -1 : vio.vol_log.back().v; };
+        auto usb = [&](uint8_t mods, uint8_t usage, int ch) {                 // the USB keyboard: the report, then the character the driver makes of it, through the board's path
+            uint8_t d[8] = { mods, 0, usage, 0, 0, 0, 0, 0 }, u[8] = { 0 };
+            rawkeys_usb_report(d);
+            g_ui = true; uiapp_local_key(ch); g_ui = false;
+            rawkeys_usb_report(u);
+            vio.t += 1000;                                                  // the latch of that press has run out
+        };
+        usb(0x02, 0x2D, '_');                                               // SHIFT+- (US usage 0x2D): volume down
+        CHECK(lastv() >= 0 && lastv() < 128);
+        const int dn = lastv();
+        usb(0x02, 0x2E, '+');                                               // SHIFT+= : volume up
+        CHECK(lastv() > dn);
+        const int up1 = lastv();
+        usb(0x02, 0x2F, '{');                                               // SHIFT+[ : not a volume key
+        usb(0x02, 0x30, '}');                                               // SHIFT+] (the German + key): not a volume key
+        CHECK_EQ(lastv(), up1);
+        usb(0x00, 0x2E, '+');                                               // bare + on a page where no list pages: the volume (T160)
+        CHECK(lastv() > up1);
+        M->key(KEY_F3);                                                     // the Library (no files: its list does not page): the same
+        const int up2 = lastv();
+        usb(0x02, 0x2D, '_');
+        CHECK(lastv() < up2);
+        uiapp_reset_for_test();
+        delete M;
+        M = keep;
+        CTX = &c;
+    }
     DONE("uiapp");
 }

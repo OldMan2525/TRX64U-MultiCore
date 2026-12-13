@@ -366,6 +366,13 @@ int CbmDrive::reset(char *msg, int msglen)
     return set_power(want_power_, msg, msglen);
 }
 
+void CbmDrive::machine_reset()
+{
+    if (attached_ && powered_ && reset_with_c64_) {
+        drive_reset_regs(1);
+    }
+}
+
 int CbmDrive::put_rom(int type, const uint8_t *data, uint32_t n, char *msg, int msglen)
 {
     if (!attach(msg, msglen)) {

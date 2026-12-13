@@ -13,7 +13,7 @@
 // Write (wr_go, one clock, in the clock after the CPU's enable; w_p and wr_d registered by scpu_mem.v at that enable; `cq` still shows the line of the cycle that ended):
 // write-through. A hit replaces the byte in the line, every write also goes to the DDR2 as a byte write (job SW, one open at a time: `wbusy`). No write allocate.
 // flush (a pulse): all valid bits clear in 2^IW clocks; `flushing_o` is high meanwhile (scpu_mem.v: lookups miss, no fetch); a line that arrives for a fetch that was open at the flush is dropped.
-// `SCPU_MUT_NOFLUSH`: the flush is ignored (negative control for the ROM_CTRL flush of the bench). `SCPU_MUT_NOKILL`: the write-to-prefetched-line guard is off, `SCPU_MUT_NOPGOWR`: a prefetch may start in the clock of a CPU write `SCPU_MUT_NOINVDEFER`: the invalidate of a killed line drops a byte write to another line (controls of the mdust smc bench and of tb_scpu_cache.v). Next-line prefetch of program-stream lines (T208): see below.
+// `SCPU_MUT_NOFLUSH`: the flush is ignored (negative control for the ROM_CTRL flush of the bench). `SCPU_MUT_NOKILL`: the write-to-prefetched-line guard is off, `SCPU_MUT_NOPGOWR`: a prefetch may start in the clock of a CPU write `SCPU_MUT_NOINVDEFER`: the invalidate of a killed line drops a byte write to another line (controls of the mdust smc bench and of tb_scpu_cache.v). Next-line prefetch of program-stream lines (T208) and of data lines (T241 D6): see below.
 `timescale 1ns / 1ps
 module scpu_cache #(
     parameter IW = 11                           // index bits: 2^IW lines of 16 bytes (11: 32 KiB; tb_scpu_cache.v runs 9)
@@ -25,8 +25,8 @@ module scpu_cache #(
     input  wire         f_go,                   // start the fetch of line f_line
     input  wire         f_if,                   // ... for a program-stream fetch (vpa)
     input  wire [20:0]  f_line,
-    input  wire         rd_done,                // the CPU completed a cache read (for the hit counter)
-    input  wire         rd_if,                  // ... a program-stream read (one clock, with rd_ln = its line)
+    input  wire         rd_done,                // the CPU completed a cache read (one clock, with rd_ln = its line): the hit counter, and a data read when rd_if is 0
+    input  wire         rd_if,                  // ... a program-stream read
     input  wire [20:0]  rd_ln,
     input  wire         wr_go,
     input  wire [24:0]  w_p,
@@ -71,7 +71,11 @@ module scpu_cache #(
     reg          missed = 1'b0;                 // this lookup needed a fetch
 
     // Next-line prefetch (T208): `stream` is the line the program stream is in (set by a program-stream miss, advanced by a prefetch). When the CPU reads a program byte in that line
-    // the next line is fetched (pf_pend), as soon as the fetch engine is idle and no demand miss waits. A demand miss always goes first; a prefetch in flight holds a miss only until it ends.
+    // the next line is fetched (pf_pend), as soon as the fetch engine is idle and no demand miss waits. A prefetch starts only in a clock without f_go: a demand miss in the same clock goes
+    // first. But f_go is 0 in the two clocks after the CPU's enable (scpu_mem.v: need_rd waits for `settled`), so a waiting prefetch (pf_pend, dpf_pend; the read that sets one arrives in
+    // the first of these clocks, rd_done / rd_if) can start there, before the next cycle's lookup is known; a demand miss of that cycle then waits until its fill and `quiet` are over.
+    // Data reads have a stream of their own (T241 D6, #135 scpu6 bigr: a sweep over 32 KiB missed every line at about 0.33 PHI2 each): `dstream` is set by a data miss and advanced
+    // by its prefetch, a data read in that line asks for the next one (dpf_pend). The program stream's prefetch goes first when both wait. Same engine, same coherence guard (pf_cur).
     // Coherence: the CPU runs while the line is on its way, so a write to that line (wr_go, same p >> 4 as s_req_line) while the fetch is open or in the 3 clocks after its fill (`cq`
     // may still show the old line then and the write cannot update it) is remembered in kill_q: one clock later the line's index is invalidated (inval), and a fill still to come is
     // dropped (as a flush does). A demand fill never needs this: the CPU is held.
@@ -81,6 +85,9 @@ module scpu_cache #(
     reg  [20:0]  stream = 21'd0;
     reg          stream_v = 1'b0;
     reg          pf_pend = 1'b0;
+    reg  [20:0]  dstream = 21'd0;               // T241 D6: the data stream's line
+    reg          dstream_v = 1'b0;
+    reg          dpf_pend = 1'b0;
     reg          pf_cur = 1'b0;                 // the open (or last) fetch is a prefetch
     reg  [2:0]   rcnt = 3'd0;                   // clocks since the last fill ended
     reg          kill_q = 1'b0;
@@ -95,8 +102,11 @@ module scpu_cache #(
 `else
     wire         pg_wr = wr_go;
 `endif
-    wire         pgo = pf_pend && !f_go && !st_wait && !flushing && !wb && !pg_wr && quiet == 3'd0;      // !wr_go: a CPU write opens in this clock (wb is still 0); kill_q cannot see it against the line this fetch starts, so it goes first and the fetch follows the write (wb)
+    wire         pfree = !f_go && !st_wait && !flushing && !wb && !pg_wr && quiet == 3'd0;      // a prefetch may start. !wr_go: a CPU write opens in this clock (wb is still 0); kill_q cannot see it against the line this fetch starts, so it goes first and the fetch follows the write (wb)
+    wire         pgo = pf_pend && pfree;
+    wire         dpgo = dpf_pend && !pf_pend && pfree;
     wire [20:0]  stream_nx = stream + 21'd1;
+    wire [20:0]  dstream_nx = dstream + 21'd1;
 
 
     always @(posedge clk) begin
@@ -110,6 +120,7 @@ module scpu_cache #(
         kill_q <= (wr_go && pf_cur && (st_wait || rcnt != 3'd0) && w_p[24:4] == s_req_line) || (kill_q && wr_byte);
 `endif
         if (rd_if && stream_v && rd_ln == stream) pf_pend <= 1'b1;
+        if (rd_done && !rd_if && dstream_v && rd_ln == dstream) dpf_pend <= 1'b1;
         if (dgo) begin
             s_req_line <= f_line;
             s_req_tgl  <= ~s_req_tgl;
@@ -118,6 +129,7 @@ module scpu_cache #(
             pf_cur     <= 1'b0;
             n_miss     <= n_miss + 32'd1;
             if (f_if) begin stream <= f_line; stream_v <= 1'b1; pf_pend <= 1'b0; end
+            else begin dstream <= f_line; dstream_v <= 1'b1; dpf_pend <= 1'b0; end
         end else if (pgo) begin
             s_req_line <= stream_nx;
             s_req_tgl  <= ~s_req_tgl;
@@ -125,6 +137,13 @@ module scpu_cache #(
             pf_cur     <= 1'b1;
             stream     <= stream_nx;
             pf_pend    <= 1'b0;
+        end else if (dpgo) begin
+            s_req_line <= dstream_nx;
+            s_req_tgl  <= ~s_req_tgl;
+            st_wait    <= 1'b1;
+            pf_cur     <= 1'b1;
+            dstream    <= dstream_nx;
+            dpf_pend   <= 1'b0;
         end else if (st_wait && s_ev) begin
             st_wait <= 1'b0;
             quiet   <= 3'd4;

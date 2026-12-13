@@ -6,6 +6,7 @@
 #include "listgrow.h"
 #include "edid.h"
 #include "iectrace.h"
+#include "medialabel.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -79,7 +80,8 @@ static void put_media(BrOut *o, CoreCtx *c)
     OpRegistry *reg = ops_of(c);
     for (int i = 0; i < d->nmedia; i++) {
         const char *st = 0;
-        char copy[160];
+        char copy[160], mname[40];
+        media_label(c, d->media[i], mname, sizeof(mname));
         copy[0] = 0;
         if (reg && d->media[i].state && d->media[i].state[0]) {
             uint32_t rev;
@@ -89,7 +91,7 @@ static void put_media(BrOut *o, CoreCtx *c)
             }
         }
         if (!copy[0]) {
-            br_kv(o, d->media[i].name, "empty");
+            br_kv(o, mname, "empty");
             continue;
         }
         // D4 (Alex): the name and the size in bytes, no hash. The state text is the name; the size comes from the path the mount took.
@@ -98,9 +100,9 @@ static void put_media(BrOut *o, CoreCtx *c)
         bool dir = false;
         if (path && c->fs && c->fs->stat(path, &size, &dir) && !dir) {
             char sz[21];
-            br_kv(o, d->media[i].name, "%s, %s bytes (%s)", copy, u64_dec(size, sz), path);     // T251 D1
+            br_kv(o, mname, "%s, %s bytes (%s)", copy, u64_dec(size, sz), path);     // T251 D1
         } else {
-            br_kv(o, d->media[i].name, "%s, size not known", copy);
+            br_kv(o, mname, "%s, size not known", copy);
         }
     }
 }

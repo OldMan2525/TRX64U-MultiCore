@@ -6,7 +6,7 @@ Feature: F1 Home names the drive the emulation runs (T170 D9): the type as a chi
     Then I save the picture "t170-c128-home-empty"
 
   Scenario: Home with a disk mounted
-    When I move to "Drive A:"
+    When I move to "Drive 8:"
     And I press RETURN
     And I move to "Mount from Library..."
     And I press RETURN
@@ -19,7 +19,7 @@ Feature: F1 Home names the drive the emulation runs (T170 D9): the type as a chi
     Then I save the picture "t170-c128-home-mounted"
 
   Scenario: Home with the longest file name mounted
-    When I move to "Drive A:"
+    When I move to "Drive 8:"
     And I press RETURN
     And I move to "Replace from Library..."
     And I press RETURN

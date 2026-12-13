@@ -4,7 +4,7 @@
 #include "host_core_flow.h"
 #include <stdio.h>
 
-// T271 D2, D8: what the page says (the screen draws it, Y boots and N goes back; the question is hostui.cc's confirm_patch_esp, so the countdown and RETURN ask the same).
+// T271 D2, D8: what the page says (the screen draws it, Y boots and N goes back; the question is hostui.cc's confirm_patch_esp, so the direct boot and RETURN ask the same).
 void hc_patch_esp_page(HcPage *pg, const HcEspAsk &q)
 {
     hp_page(pg, HCT_WARN, "Boot anyway?");

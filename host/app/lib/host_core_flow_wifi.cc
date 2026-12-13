@@ -196,6 +196,8 @@ struct ChooseSub {
                     sel--;
                 } else if (k == KEY_DOWN && sel + 1 < WIFI_AUTH_N) {
                     sel++;
+                } else if (listwin_key(k)) {                           // T296: the default list keys
+                    listwin_page(&sel, &first, WIFI_AUTH_N, rows, listwin_key(k));
                 } else if (k == KEY_RETURN) {
                     result = sel;
                 } else if (k == KEY_ESCAPE || k == KEY_BREAK) {
@@ -397,10 +399,8 @@ struct ApListSub {
                     sel--;
                 } else if (k == KEY_DOWN && sel + 1 < n) {
                     sel++;
-                } else if (k == '+' && n) {
-                    sel = sel + rows < n ? sel + rows : n - 1;
-                } else if (k == '-' && n) {
-                    sel = sel - rows > 0 ? sel - rows : 0;
+                } else if (listwin_key(k) && n) {                       // T296: the default list keys: a page (listwin_page, as every list)
+                    listwin_page(&sel, &first, n, rows, listwin_key(k));
                 } else if (k == KEY_ESCAPE || k == KEY_BREAK) {
                     done = true;
                 } else if (k == KEY_RETURN && n > 0) {

@@ -22,7 +22,7 @@
 | Backup `.cor` | The old firmware as a large `.cor`, written by the installer. The boot menu shows the badge `backup`. **R** restores it (9.4) |
 | Backup (`TRXBK_<date>_nnn.BIN`) | The raw copy of the flash that the installer writes before it writes the flash (2.4.4) |
 | Restore bundle (`TRXBK_<date>_nnn.CFW`) | The installable package of the state before the install (14.3) |
-| Direct boot | The host starts the default entry at power-on without the menu (4.7, 8.2) |
+| Boot behaviour | What the power-on does: `Auto` starts the auto entry, `Last` the core started last, `Menu` brings up the menu (4.7, 8.2) |
 | Host key | The identity of the host bitstream. A partial `.cor` is routed against one host key (9.3.5) |
 | Kickstart | The Amiga's system ROM |
 | AGA | The Amiga's advanced graphics chipset (Amiga 1200) |

@@ -384,15 +384,36 @@ int browse_cursor(int act)
     return r;
 }
 
-// T180 D7: "+" moves the selection one page down, "-" one page up (a page = the rows the list shows), stopping at the ends.
+// T296: a page of a list whose selection and window are `*sel` and `*first`: HCN_NONE for an empty list
+int sel_page(int *sel, int *first, int n, int rows, int dir)
+{
+    if (n <= 0) {
+        return HCN_NONE;
+    }
+    int t = *sel;
+    listwin_page(&t, first, n, rows, dir);
+    if (t == *sel) {
+        return HCN_DONE;
+    }
+    *sel = t;
+    return HCN_DONE | HCN_SELMOVE;
+}
+
+// T296: the direction of a page intent, 0 for any other intent
+int page_dir(int act)
+{
+    return act == HCA_LIST_PAGE_DOWN ? 1 : (act == HCA_LIST_PAGE_UP ? -1 : 0);
+}
+
+// T180 D7, T296: a page moves the selection one page (the rows the list shows), stopping at the ends.
 int browse_page(int act)
 {
     HcNav &n = g_nav;
-    if ((act != HCA_BROWSE_PAGE_DOWN && act != HCA_BROWSE_PAGE_UP) || hc_browse_nrows() <= 0) {
+    if (!page_dir(act) || hc_browse_nrows() <= 0) {
         return HCN_NONE;
     }
     int t = n.bsel;
-    listwin_page(&t, &n.bfirst, hc_browse_nrows(), g_brows, act == HCA_BROWSE_PAGE_DOWN ? 1 : -1);
+    listwin_page(&t, &n.bfirst, hc_browse_nrows(), g_brows, page_dir(act));
     if (t >= n.bn) {                                  // the last line of a cut list is information, the cursor stops on the last entry
         t = n.bn ? n.bn - 1 : 0;
     }
@@ -414,18 +435,8 @@ int hc_nav_act(int ctx, int act)
     HcNav &n = g_nav;
     switch (ctx) {
     case HCX_MENU:
-        if (act == HCA_MENU_PAGE_DOWN || act == HCA_MENU_PAGE_UP) {      // T209 D7: "+" / "-" move the selection one page (the rows the menu shows), stopping at the ends
-            const int cnt = hc_cfg().n;
-            if (cnt <= 0) {
-                return HCN_NONE;
-            }
-            int t = n.sel;
-            listwin_page(&t, &n.mfirst, cnt, g_mrows, act == HCA_MENU_PAGE_DOWN ? 1 : -1);
-            if (t == n.sel) {
-                return HCN_DONE;
-            }
-            n.sel = t;
-            return HCN_DONE | HCN_SELMOVE;
+        if (page_dir(act)) {                                              // T209 D7: a page moves the selection one page (the rows the menu shows), stopping at the ends
+            return sel_page(&n.sel, &n.mfirst, hc_cfg().n, g_mrows, page_dir(act));
         }
         if (act == HCA_CURSOR_UP && n.sel > 0) {
             n.sel--;
@@ -437,6 +448,9 @@ int hc_nav_act(int ctx, int act)
         }
         return HCN_NONE;
     case HCX_EDIT:
+        if (page_dir(act)) {                                              // T296: Page Down / Page Up (+ and - move an entry here: the view's own keys)
+            return sel_page(&n.sel, &n.efirst, hc_cfg().n, g_erows, page_dir(act));
+        }
         if (act == HCA_CURSOR_UP && n.sel > 0) {
             n.sel--;
             return HCN_DONE | HCN_SELMOVE;
@@ -485,10 +499,24 @@ void hc_nav_clamp_ssel(int cnt)
     }
 }
 
+// T296: a page of a list that shows all its rows (the settings, the WiFi page): the selection goes to the end, or to the start
+static bool flat_page(int *sel, int cnt, int act)
+{
+    int first = 0;
+    if (cnt > 0 && (act == HCA_LIST_PAGE_DOWN || act == HCA_LIST_PAGE_UP)) {
+        listwin_page(sel, &first, cnt, cnt, act == HCA_LIST_PAGE_DOWN ? 1 : -1);
+        return true;
+    }
+    return false;
+}
+
 bool hc_nav_settings_act(int act, int cnt)
 {
     if (g_nav.ssel >= cnt) {
         g_nav.ssel = cnt - 1;
+    }
+    if (flat_page(&g_nav.ssel, cnt, act)) {
+        return true;
     }
     if (act == HCA_CURSOR_UP && g_nav.ssel > 0) {
         g_nav.ssel--;
@@ -503,6 +531,9 @@ bool hc_nav_settings_act(int act, int cnt)
 
 bool hc_nav_wifi_act(int act, int rows)
 {
+    if (flat_page(&g_nav.nsel, rows, act)) {
+        return true;
+    }
     if (act == HCA_CURSOR_UP && g_nav.nsel > 0) {
         g_nav.nsel--;
         return true;
@@ -607,6 +638,17 @@ int hc_nav_browse_first(int rows)
 {
     listwin_fix(g_nav.bsel, hc_browse_nrows(), rows, &g_nav.bfirst);
     return g_nav.bfirst;
+}
+
+HcWindows hc_nav_windows(void)
+{
+    HcWindows w = { g_nav.mfirst, g_nav.efirst, g_nav.bfirst };
+    return w;
+}
+
+bool hc_nav_windows_moved(const HcWindows &before)
+{
+    return g_nav.mfirst != before.m || g_nav.efirst != before.e || g_nav.bfirst != before.b;
 }
 
 bool hc_nav_window_follow(void)

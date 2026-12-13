@@ -154,7 +154,7 @@ C.IDCODE_XC7A50T = 0x0362C093
 putl("Usb0/cores/vc20.cor", core("VC-20 (PAL)", "0.1"))
 
 # T101 S10: the boot.cfg the start-up bench loads: 13 entries of an older boot.cfg (no stored check)
-put("Flash/boot.cfg", ("countdown=5\ndefault=0\n" + "".join("core=%s|%s||0\n" % (p, n) for p, n in [
+put("Flash/boot.cfg", ("default=0\n" + "".join("core=%s|%s||0\n" % (p, n) for p, n in [
     ("/Usb0/cores/vc20.cor", "VC-20 (PAL)"), ("/SD/cores/trx64.cor", "TRX64 Ultimate (C64)"), ("/Flash/cores/tiny.cor", "Tiny"),
     ("/Usb0/cores/c2.cor", "Future"), ("/Usb0/cores/gone.cor", "Gone")] + [("/Usb0/many/m%d.cor" % i, "Core number %d" % i) for i in range(1, 9)])).encode())
 
@@ -247,6 +247,7 @@ def patch(name, ver, base_ver, bits, esp="1.14"):
 put_x(txp_root, "Usb0/fw/c64u-1.2.1.ue2", ue2([G50, G100]))
 put_x(txp_root, "Usb0/fw/c64u-1.3.0.ue2", ue2([G50b, G100b]))
 put_x(txp_root, "Usb0/cores/vc20.cor", core("VC-20 (PAL)", "0.1", icon=icon))
+put_x(txp_root, "Usb0/appfw/prkl-1.2.1s2p30.ue2", ue2([]))     # T292 P2: a vendor-style file with an application and no bitstream: P makes a patch of it
 put_x(txp_root, "SD/patches/Prkl_1.2.1s2p12.txp", patch("prkl", "1.2.1s2p12", "1.2.1", [G50, G100]))
 put_x(txp_root, "SD/patches/Prkl_1.2.1s2p19.txp", patch("prkl", "1.2.1s2p19", "1.2.1", [G50, G100]))
 put_x(txp_root, "SD/patches/Prkl_1.3.0s1p01.txp", patch("prkl", "1.3.0s1p01", "1.3.0", [G50b, G100b]))
@@ -262,9 +263,79 @@ def fwentry(base, rel, name, bitfile, defcfg=""):
     st = os.stat(os.path.join(base, rel))
     return "core=/%s|%s|%s|%d|%d|00000000%s\n" % (rel, name, hashlib.sha256(bitfile).hexdigest(), len(data), int(st.st_mtime), "|" + defcfg if defcfg else "")
 
-put_x(txp_root, "Flash/boot.cfg", ("countdown=5\ndefault=1\n" + "core=/Usb0/cores/vc20.cor|VC-20 (PAL)||0\n" +
+put_x(txp_root, "Flash/boot.cfg", ("default=1\n" + "core=/Usb0/cores/vc20.cor|VC-20 (PAL)||0\n" +
       fwentry(txp_root, "Usb0/fw/c64u-1.2.1.ue2", "C64 Ultimate 1.2.1", G50, "@Prkl_1.2.1s2p19.txp") +
       fwentry(txp_root, "Usb0/fw/c64u-1.3.0.ue2", "C64 Ultimate 1.3.0", G50b, "@Prkl_1.2.1s2p12.txp")).encode())
 put_x(nosd_root, "Usb0/inbox/Prkl_1.2.1s2p20.txp", patch("prkl", "1.2.1s2p20", "1.2.1", [G50, G100]))
 put_x(nosd_root, "Usb0/fw/c64u-1.2.1.ue2", ue2([G50, G100]))
-put_x(nosd_root, "Flash/boot.cfg", ("countdown=0\ndefault=-1\n" + fwentry(nosd_root, "Usb0/fw/c64u-1.2.1.ue2", "C64 Ultimate 1.2.1", G50)).encode())
+put_x(nosd_root, "Flash/boot.cfg", ("default=-1\n" + fwentry(nosd_root, "Usb0/fw/c64u-1.2.1.ue2", "C64 Ultimate 1.2.1", G50)).encode())
+
+# T292 P3 (#288): the Cores and ROMs page over a card with 30 cores (a folder and a .cfg each: 90 entries, past the old 64 of the listing), and over a card whose cores folder is
+# bigger than the page reads (300 files): the page says so and offers nothing for deletion.
+for tag, ncore, nfile in (("_cm30", 30, 0), ("_cmbig", 8, 300)):
+    for i in range(ncore):
+        put_x(root + tag, "SD/cores/core%02d.cor" % i, core("Core %02d" % i, "1.0"))
+        put_x(root + tag, "SD/cores/core%02d.cfg" % i, b"x\n")
+        put_x(root + tag, "SD/cores/core%02d/core%02d.cfg" % (i, i), b"x\n")
+    put_x(root + tag, "SD/cores/zz-notes.txt", b"belongs to no core\n")
+    for i in range(nfile):
+        put_x(root + tag, "SD/cores/x%03d.txt" % i, b"x\n")
+    put_x(root + tag, "Flash/boot.cfg", b"default=-1\n")
+
+# T296 S5: the config overlay over a core with more configs than the overlay shows (20; HC_CFGOV_ROWS = 8): the boot menu's one entry, RIGHT opens the overlay, + and - page it
+cfgpg = root + "_cfgpg"
+put_x(cfgpg, "SD/cores/big.cor", core("Big core", "1.0"))
+for i in range(20):
+    put_x(cfgpg, "SD/cores/big/configs/cfg%02d.cfg" % i, b"x\n")
+put_x(cfgpg, "Flash/boot.cfg", b"default=0\ncore=/SD/cores/big.cor|Big core||0\n")
+
+# T296 B2: the boot menu editor over 20 entries (more than its window shows): Page Down / Page Up move its window
+edpg = root + "_edpg"
+text = "default=0\n"
+for i in range(20):
+    put_x(edpg, "SD/cores/e%02d.cor" % i, core("Entry core %02d" % i, "1.0"))
+    text += "core=/SD/cores/e%02d.cor|Entry %02d||0\n" % (i, i)
+put_x(edpg, "Flash/boot.cfg", text.encode())
+
+# T294: the setup wizard's tree (<root>_wiz). Every core with a description (cores/<id>/app/desc.toml) as a .cor with its real record 6, so the ROM page reads
+# each core's ROM rows (a list longer than the page; the cores that need ROM files miss them, there are none) and the picture page finds the cores with System Mode.
+# Every core has its folder but two (the folder step names them); the C128's .cfg holds its own System Mode PAL (the picture page says "its own"). Two EDIDs for the
+# menu simulator's --edid: edid60.bin names only 60 Hz modes (the picture page is shown), edid50.bin names 576p50 too (it is not).
+import re
+import descrec
+wiz = root + "_wiz"
+put_x(wiz, "Flash/boot.cfg", b"default=0\ncore=/SD/cores/c128.cor|Commodore 128||0\n")
+for cid in sorted(os.listdir(cores)):
+    d = os.path.join(cores, cid, "app", "desc.toml")
+    if not os.path.exists(d):
+        continue
+    text = open(d).read()
+    try:
+        rec = descrec.compile_text(text, d)
+    except Exception:
+        continue                                                   # a description the compiler refuses outside its lane: not in this tree
+    m = re.search(r'^name = "([^"]+)"', text, re.M)
+    put_x(wiz, "SD/cores/%s.cor" % cid, C.pack(m.group(1) if m else cid, "1.0", bit, app, 0x30000, 0x30010, HOST, contract=C.CONTRACT, desc=rec))
+    if cid in ("coleco", "ti99"):
+        continue                                                   # no folder yet: added by hand after the install
+    for sub in ("roms", "saves", "configs"):
+        os.makedirs(os.path.join(wiz, "SD/cores", cid, sub), exist_ok=True)
+put_x(wiz, "SD/cores/c128/c128.cfg", b"[C128 Settings]\nSystem Mode=PAL\n")
+def edid(vics):
+    """An EDID of 256 bytes: the base block (a header, no detailed timing) and a CEA extension whose video data block names the VICs."""
+    b = bytearray(128)
+    b[0:8] = b"\x00\xff\xff\xff\xff\xff\xff\x00"
+    b[18], b[19] = 1, 3
+    for i in range(8):
+        b[38 + 2 * i] = b[39 + 2 * i] = 0x01
+    b[126] = 1
+    b[127] = (0x100 - sum(b[:127]) % 256) % 256
+    e = bytearray(128)
+    e[0], e[1] = 0x02, 0x03
+    blk = bytes([0x40 | len(vics)]) + bytes(vics)
+    e[4:4 + len(blk)] = blk
+    e[2] = 4 + len(blk)
+    e[127] = (0x100 - sum(e[:127]) % 256) % 256
+    return bytes(b + e)
+put_x(wiz, "edid60.bin", edid([2, 4, 16]))                          # 480p, 720p60, 1080p60
+put_x(wiz, "edid50.bin", edid([2, 4, 16, 17, 19, 31]))              # ... and 576p50, 720p50, 1080p50

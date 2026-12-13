@@ -11,7 +11,9 @@
 #include "fileops.h"
 
 #define CM_PATH 120
-#define CM_CORES 24
+#define CM_CORES 64
+#define CM_DIR 256            // entries read of a medium's cores/ folder (a core is a .cor, a folder, often a .cfg and an icon)
+#define CM_SUB 64             // entries read of any folder below it
 #define CM_ORPHANS 80
 #define CM_DUPS 16
 #define CM_FILES 160          // ROM files looked at for duplicates
@@ -31,6 +33,13 @@ struct CmFs {
     // The ROM needs a core states in record 6 of its .cor (T239.3 P1-6): true and *out filled (cm_rows_from_record) when the .cor carries a record with the
     // core's data sections, false when it has none or it cannot be read - then the table of the descriptors compiled into the application is asked by the core's name.
     virtual bool core_roms(const char *cor_path, CmRows *out) { (void)cor_path; (void)out; return false; }
+    // T294 D2: the choice setting `key` of the .cor's record 6 has `value` among its values: true, the record's settings store in `store` and the label of the
+    // setting's default in `def` (cm_setting_from_record). False when the record has no such setting, has none of the core's data sections, or cannot be read.
+    virtual bool core_setting(const char *cor_path, const char *key, const char *value, char *store, int scap, char *def, int dcap)
+    {
+        (void)cor_path; (void)key; (void)value; (void)store; (void)scap; (void)def; (void)dcap;
+        return false;
+    }
     // T239.6 S10: called before each step of the scan with what is being done ("Reading cores", "Comparing ROM files"), the step (from 1), the steps of the phase and the file;
     // true ends the scan (ESC on the board). The default does nothing, so a view that does not show the scan is not asked.
     virtual bool progress(const char *what, int done, int total, const char *file) { (void)what; (void)done; (void)total; (void)file; return false; }
@@ -65,6 +74,10 @@ struct CmRows {
 // an extension). True when the record has the core's data sections (then *out is its answer, possibly with no rows), false for a record without them or one the reader refuses.
 bool cm_rows_from_record(const uint8_t *rec, uint32_t n, CmRows *out);
 
+// T294 D2: the core setting `key` of a description record (section 4, the core's own settings) is a choice whose values hold `value`: true, the store of the record's
+// core section in `store` and the default's label in `def`. False for a record without the core's data sections or without such a setting.
+bool cm_setting_from_record(const uint8_t *rec, uint32_t n, const char *key, const char *value, char *store, int scap, char *def, int dcap);
+
 struct CmCore {
     char medium[12];          // "SD"
     char file[56];            // "apple2.cor"
@@ -95,16 +108,42 @@ struct CmDup {
 
 struct CmReport {
     int ncores, norph, ndups;
+    int cores_found;          // the .cor files the folders hold (ncores of them are read: CM_CORES at most)
     CmCore core[CM_CORES];
     CmOrphan orph[CM_ORPHANS];
     CmDup dup[CM_DUPS];
     int ndelete;              // deletable entries
     uint64_t delete_bytes;
     bool truncated;           // a list was longer than the report holds
+    bool incomplete;          // a folder or the core list was not read to its end: nothing is offered for deletion
 };
 
 // Reads every medium's cores/ folder (not /Flash: Gideon's firmware keeps its ROMs there). Fills *rep. False when CmFs::progress ended it (*rep is then partial: not to be shown).
 bool cm_scan(CmFs &list, FoFs &fs, CmReport *rep);
+
+// T294 D5: the cores of every medium's cores/ folder with their ROM state, for the setup wizard: what cm_scan reads per core, without the orphans and the
+// hashing. `missing` holds the missing rows, a line each: "<role>\t<count of accepted names>\t<name>|<name>|...". Every row's role and first name are there
+// (as many rows as CM_MISS holds); the other names follow, row by row, while they fit. cm_miss_text makes the text a person reads of it.
+#define CM_MISS 240
+struct CmRomCore {
+    char medium[12];
+    char file[56];
+    char name[48];            // the manifest's name, "" when the .cor could not be read
+    bool folder;              // <core>/ exists beside the .cor
+    uint8_t need, have;
+    char missing[CM_MISS];
+};
+struct CmRomList {
+    int n, found;             // the cores read (at most CM_CORES) and the .cor files there are
+    CmRomCore core[CM_CORES];
+};
+// False when CmFs::progress ended it (what was read so far is in *out; `found` counts every .cor there is all the same). `again` (T294 D15, second review):
+// *out holds a list read before; a core of the same medium and file keeps the name read then, so a read at every entry to the page opens each .cor once.
+bool cm_rom_list(CmFs &list, CmRomList *out, bool again = false);
+// The text of CmRomCore::missing: "BASIC: basic-4.bin (+2 more names); Editor: edit-4.bin, edit4 or e.bin". Every role with its first name always; then, in order,
+// a row shows all its names, and after that a row that shows one says how many more it takes, while the text stays within `budget` characters (0: no limit).
+// Its length; out is cut at cap.
+int cm_miss_text(const char *missing, char *out, int cap, int budget);
 
 // The ROM files of one core against the table: need/have and the text of what is missing. entries = the files of <core>/roms/.
 void cm_rom_status(const char *core_name, const CmEntry *entries, int n, int *need, int *have, char *missing, int missing_len);

@@ -140,6 +140,10 @@ void hc_nav_focus(int src, int i);                               // 0 entry (the
 int hc_nav_menu_first(int total);
 int hc_nav_edit_first(int total);
 int hc_nav_browse_first(int rows);                              // the browser's window follows its cursor (T209 D3); rows = the rows the panel shows
+// T296: where the three lists' windows (boot menu, editor, File Browser) start; a page key moves its window itself (listwin_page), so a key that changed any of them is a refill of the rows, not a restyle.
+struct HcWindows { int m, e, b; };
+HcWindows hc_nav_windows(void);
+bool hc_nav_windows_moved(const HcWindows &before);
 bool hc_nav_window_follow(void);                                 // after a key: the window of the menu / editor follows the cursor; true when it scrolled
 
 // ---- the browser -----------------------------------------------------------------------------------------------------------------------------

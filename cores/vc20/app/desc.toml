@@ -197,7 +197,7 @@ name = "Program"
 state = "vc20.program"
 
 [[media]]
-name = "Drive A:"
+name = "Drive {Drive Bus ID}:"
 state = "drive.drive_a.image"
 eject_op = "drive.eject"
 eject_bind = [ { arg = "slot", str = "iec:drive_a" } ]

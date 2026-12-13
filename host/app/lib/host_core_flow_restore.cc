@@ -245,7 +245,7 @@ bool RestoreJob::run()
     if (!srcp) {
         RS_REFUSE(title, "The file cannot be read.", "", "");
     }
-    pr = fw_probe(*srcp, CFW_IDCODE_XC7A50T, &fw_pkg);
+    pr = fw_probe(*srcp, cfw_host_idcode(), &fw_pkg);
     if (pr == FW_ERR_IO) {
         RS_REFUSE(title, "The file cannot be read.", "", "");
     }

@@ -3,6 +3,7 @@
 // tests/hostapp/mktxutest.py (tools/txu_pack.py, the real writer).
 //   test_txu <dir of mktxutest.py>
 #include "txu.h"
+#include "cfw.h"
 #include "flash.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -199,6 +200,20 @@ static void t_stage()
     CHECK(l.r == TXU_OK && !l.staged && strstr(l.st.why, "header length"));
     l = open_txu("idcode100t.txu");
     CHECK(l.r == TXU_OK && !l.staged && strstr(l.st.why, "for this FPGA"));
+    // T239.4.4 S7: the host part comes from the capability bits: no supported part (type 0, 1) refuses the host part and says so, a 100T host refuses a 50T bitstream
+    static uint32_t caps;
+    cfw_set_caps_source([]() -> uint32_t { return caps; });
+    for (uint32_t type = 0; type < 4; type++) {
+        if (type == 2) continue;
+        caps = type << 28;
+        l = open_txu("both.txu");
+        CHECK(l.r == TXU_OK && !l.staged && l.img.sealed != FW_SEALED);
+        CHECK(strstr(l.st.why, type == 3 ? "not a bitstream for this FPGA" : "not a supported part"));
+    }
+    caps = 2u << 28;
+    l = open_txu("both.txu");
+    CHECK(l.staged && l.st.ok && l.img.sealed == FW_SEALED);
+    cfw_set_caps_source(0);
     l = open_txu("keymismatch.txu");
     CHECK(l.r == TXU_OK && !l.staged && strstr(l.st.why, "host key"));
     l = open_txu("badrecord.txu");

@@ -94,8 +94,8 @@ static WebSnapshot snap(void)
     snprintf(s.media, sizeof(s.media), "Usb1, Sd");
     s.vid_sys = VID_SYS_PAL50;
     s.vid_hdmi = VID_HDMI_1080P;
-    s.countdown = 5; s.autostart_s = 5; s.direct = 1; s.def = 0;
-    snprintf(s.cfgtext, sizeof(s.cfgtext), "countdown=5\nautostart_s=5\ndirect=1\ndefault=0\nvideo=0,2\n");
+    s.boot = BOOT_LAST; s.def = 0;
+    snprintf(s.cfgtext, sizeof(s.cfgtext), "boot=last\ncountdown=0\ndirect=1\ndefault=0\nvideo=0,2\n");
     s.n = 2;
     snprintf(s.name[0], WEB_NAME_MAX, "TRX64 Ultimate");
     snprintf(s.path[0], WEB_PATH_MAX, "/SD/cores/trx64.cor");
@@ -131,7 +131,7 @@ int main()
         CHECK(has(t, "Board: C64 Ultimate"));
         CHECK(has(t, "Date: 2026-10-30 14:05:10"));
         CHECK(has(t, "== Settings =="));
-        CHECK(has(t, "countdown=5") && has(t, "video=0,2"));
+        CHECK(has(t, "boot=last") && has(t, "video=0,2") && has(t, "Boot behaviour: Last") && !has(t, "Direct boot") && !has(t, "Autostart"));
         CHECK(has(t, "== Boot menu"));
         CHECK(has(t, "0 (auto) TRX64 Ultimate | /SD/cores/trx64.cor | ok"));
         CHECK(has(t, "size 1234567, sha256 ab12cd34ef56"));

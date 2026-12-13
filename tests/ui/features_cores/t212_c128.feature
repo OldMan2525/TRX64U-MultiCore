@@ -4,7 +4,7 @@ Feature: Pictures of the T212 areas of the c128 core: F1 with its drive list (em
   Scenario: F1 and the list of an empty drive
     Given the menu is open
     Then I save the picture "t212-c128-f1-home"
-    When I move to "Drive A:"
+    When I move to "Drive 8:"
     And I press RETURN
     Then I save the picture "t212-c128-f1-drive-empty"
 
@@ -22,13 +22,13 @@ Feature: Pictures of the T212 areas of the c128 core: F1 with its drive list (em
 
   Scenario: the mounted drive's list
     Given the menu is open on F1
-    When I move to "Drive A:"
+    When I move to "Drive 8:"
     And I press RETURN
     Then I save the picture "t212-c128-f1-drive-mounted"
 
   Scenario: Eject from the drive list: Home with the toast
     Given the menu is open on F1
-    When I move to "Drive A:"
+    When I move to "Drive 8:"
     And I press RETURN
     And I move to "Eject"
     And I press RETURN

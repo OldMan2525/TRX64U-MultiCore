@@ -4,8 +4,9 @@ Writes a 512 KB image (hex words, one per line, for $readmemh) and prints the ex
 The program: switch the overlay off, build a Copper list and a bitplane in chip RAM, start the display
 (1 bitplane, lores, COLOR00 dark blue, COLOR01 yellow, stripes), then count VBLANK interrupts' worth of
 CIA timer ticks into chip RAM $0100 so the bench can see the CPU alive.   gen_testrom.py out.hex"""
-import struct, sys
+import os, struct, sys
 MODE = sys.argv[2] if len(sys.argv) > 2 else 'basic'
+RESET_DELAY = int(os.environ.get('RESET_DELAY', '40'))   # dbra loops between the command on channel 1 and the 68000 RESET (ide3)
 
 code = bytearray()
 def w(x): code.extend(struct.pack(">H", x & 0xFFFF))
@@ -217,7 +218,7 @@ if MODE == 'disk':
     w(0x0800); w(1)                    # btst #1,d0   (DSKBLK)
     w(0x67F4)                          # beq.s pl
     move_w_abs(0xD15C, 0x106)
-if MODE == 'ide':
+if MODE in ('ide', 'ide2', 'ide3'):
     # wait ~90 ms (the RDB is parsed through the mailbox meanwhile), then READ SECTORS cyl 0 head 0 sector 6 (= LBA 5) by PIO
     w(0x303C); w(0xFFFF)               # move.w #$FFFF,d0
     w(0x51C8); w(0xFFFE)               # dbra d0,*
@@ -234,6 +235,94 @@ if MODE == 'ide':
     for _ in range(4):
         w(0x30F9); l(0xDA0000)         # move.w $DA0000,(a0)+
     move_w_abs(0xD15D, 0x108)
+if MODE in ('ide2', 'ide3'):
+    # T295: the same through Gayle's second channel ($DA1000, HD2 = channel 1 master): cylinder 1, head 0, sector 3 (HD2's geometry in the bench's RDB is
+    # 48 cylinders, 2 heads, 16 sectors: LBA (1 * 2 + 0) * 16 + 2 = 34; with HD0's geometry it would be 130), four words to $210, flag $D15E at $10A
+    move_b_abs(0xA0, 0xDA1018)         # drive 0 of the channel, head 0
+    move_b_abs(0x01, 0xDA1010)         # cylinder low
+    move_b_abs(0x00, 0xDA1014)         # cylinder high
+    move_b_abs(0x03, 0xDA100C)         # sector 3
+    move_b_abs(0x01, 0xDA1008)         # sector count 1
+    move_b_abs(0x20, 0xDA101C)         # READ SECTORS
+    w(0x1039); l(0xDA101C)             # move.b status,d0
+    w(0x0800); w(3)                    # btst #3,d0   (DRQ)
+    w(0x67F4)                          # beq.s back to the move.b
+    w(0x207C); l(0x210)                # movea.l #$210,a0
+    for _ in range(4):
+        w(0x30F9); l(0xDA1000)         # move.w $DA1000,(a0)+
+    move_w_abs(0xD15E, 0x10A)
+if MODE == 'ide3':
+    # T295 review: HD0, HD1 and HD2 mounted in one burst. ide_cmd = the task file and the command of a channel; the rest polls DRQ, reads or writes the data port
+    def ide_cmd(ch, drv, head, cyl, sec, cnt, cmd):
+        b = 0xDA0000 + 0x1000 * ch
+        move_b_abs(0xA0 | (drv << 4) | head, b + 0x18)
+        move_b_abs(cyl & 0xFF, b + 0x10)
+        move_b_abs(cyl >> 8, b + 0x14)
+        move_b_abs(sec, b + 0x0C)
+        move_b_abs(cnt, b + 0x08)
+        move_b_abs(cmd, b + 0x1C)
+    def wait_drq(ch):
+        w(0x1039); l(0xDA001C + 0x1000 * ch)   # move.b status,d0
+        w(0x0800); w(3)                        # btst #3,d0
+        w(0x67F4)                              # beq.s back to the move.b
+    def read_words(ch, buf, n):
+        w(0x207C); l(buf)                      # movea.l #buf,a0
+        w(0x303C); w(n - 1)                    # move.w #n-1,d0
+        lp = len(code)
+        w(0x30F9); l(0xDA0000 + 0x1000 * ch)   # move.w port,(a0)+
+        w(0x51C8); w((lp - len(code)) & 0xFFFF)
+    def write_words(ch, base):
+        w(0x323C); w(base)                     # move.w #base,d1
+        w(0x303C); w(255)
+        lp = len(code)
+        w(0x33C1); l(0xDA0000 + 0x1000 * ch)   # move.w d1,port
+        w(0x5241)                              # addq.w #1,d1
+        w(0x51C8); w((lp - len(code)) & 0xFFFF)
+    def delay():
+        w(0x303C); w(0x3FFF); w(0x51C8); w(0xFFFE)
+    # HD1 (channel 0, drive 1): cylinder 1, head 1, sector 2, one sector, four words to $220, flag $D15F at $10C
+    ide_cmd(0, 1, 1, 1, 2, 1, 0x20); wait_drq(0); read_words(0, 0x220, 4); move_w_abs(0xD15F, 0x10C)
+    # IDENTIFY on channel 1: 256 words to $40000, flag $D160 at $10E
+    ide_cmd(1, 0, 0, 0, 1, 1, 0xEC); wait_drq(1); read_words(1, 0x40000, 256); move_w_abs(0xD160, 0x10E)
+    # READ MULTIPLE (c4), 20 sectors from cylinder 0, head 0, sector 15 of HD2 (16 sectors per track, 2 heads): the engine's block of 16, then 4 more
+    ide_cmd(1, 0, 0, 0, 15, 20, 0xC4); wait_drq(1); read_words(1, 0x50000, 4096); wait_drq(1); read_words(1, 0x52000, 1024)
+    move_w_abs(0xD161, 0x110)
+    # write one sector on channel 1: cylinder 0, head 1, sector 2 (HD2 LBA 17), words $A500 + k
+    ide_cmd(1, 0, 1, 0, 2, 1, 0x30); wait_drq(1); write_words(1, 0xA500); delay(); move_w_abs(0xD162, 0x112)
+    # both channels: write one sector on channel 0 (HD0 LBA 4, words $C300 + k); after its DRQ, before the data, a read is posted on channel 1 (HD2 LBA 34, four words to $60000)
+    ide_cmd(0, 0, 0, 0, 5, 1, 0x30); wait_drq(0)
+    ide_cmd(1, 0, 0, 1, 3, 1, 0x20)
+    write_words(0, 0xC300); delay()
+    wait_drq(1); read_words(1, 0x60000, 4); move_w_abs(0xD163, 0x114)
+    # T295 D10 K1: a hard disk is mounted while a write is running. The bench ejects HD1 when it sees the flag at $116, and mounts it again
+    # while the first sector of the next write reaches the mailbox (a) and, slowed, while the Amiga is filling the buffer of the one after (b).
+    # c5 (write multiple) of 2 sectors on HD0 at cylinder 0, head 0, sector 10 (LBA 9, 10), 512 words $C300 + k per sector; flag $D165 at $118 when done
+    move_w_abs(0xD164, 0x116); delay(); delay()
+    ide_cmd(0, 0, 0, 0, 10, 2, 0xC5); wait_drq(0); write_words(0, 0xC300); write_words(0, 0xC300); delay(); delay(); move_w_abs(0xD165, 0x118)
+    # (b): HD1 ejected again by the bench at flag $D165; c5 of 2 sectors at sector 13 (LBA 12, 13); flag $D166 at $11A when the drive has answered DRQ, before the data;
+    # the bench mounts HD1 on that flag; flag $D167 at $11C when done
+    delay(); delay()
+    ide_cmd(0, 0, 0, 0, 13, 2, 0xC5); wait_drq(0); move_w_abs(0xD166, 0x11A); write_words(0, 0xC300); write_words(0, 0xC300); delay(); delay(); delay(); move_w_abs(0xD167, 0x11C)
+    # (c) T295 D11 M-A (i): HD1 ejected by the bench at flag $D167; c5 of 2 sectors at sector 17 (LBA 16, 17); flag $D16B at $124 after DRQ, before the data; the bench mounts HD1
+    # on that flag and answers its probe at normal speed (the presence pass of HD1 runs while the Amiga's write is open); flag $D16C at $126 when done
+    delay(); delay()
+    ide_cmd(0, 0, 0, 0, 17, 2, 0xC5); wait_drq(0); move_w_abs(0xD16B, 0x124); write_words(0, 0xC300); write_words(0, 0xC300); delay(); delay(); delay(); move_w_abs(0xD16C, 0x126)
+    # T295 D10 M1: the 68000 RESET instruction while the engine is busy with a read multiple on channel 1 (HD2), which ends with DRQ and not the last
+    # block; then a command on channel 0 (HD0, LBA 5, four words to $230, flag $D168 at $11E) must still be served
+    ide_cmd(1, 0, 0, 0, 1, 20, 0xC4)
+    w(0x303C); w(RESET_DELAY); w(0x51C8); w(0xFFFE)    # move.w #n,d0 ; dbra d0,*
+    w(0x4E70)                                          # RESET
+    move_b_abs(0x02, 0xBFE001)                         # the RESET set OVL again (ROM at 0): chip RAM at 0 as at the start
+    delay(); delay()
+    ide_cmd(0, 0, 0, 0, 6, 1, 0x20); wait_drq(0); read_words(0, 0x230, 4); move_w_abs(0xD168, 0x11E)
+    # T295 D11 M-A (ii): HD1 ejected by the bench at flag $D168; a read of one sector of HD0 (LBA 5); flag $D169 at $120 after DRQ, before the words;
+    # the bench mounts HD1 on that flag; two delays so the probe, the parse and the presence pass run; then 256 words to $70000; flag $D16A at $122
+    delay(); delay()
+    ide_cmd(0, 0, 0, 0, 6, 1, 0x20); wait_drq(0); move_w_abs(0xD169, 0x120); delay(); delay(); read_words(0, 0x70000, 256); move_w_abs(0xD16A, 0x122)
+    # T295 D11 B1: c5 of 2 sectors on HD0 at sector 22 (LBA 21, 22), after L3's mount has settled; the bench raises a floppy read request in the clock the first sector's
+    # payload is complete (the service then streams a floppy sector while the engine waits in WRITE_SECTOR); flag $D16D at $128 when done
+    delay(); delay(); delay()
+    ide_cmd(0, 0, 0, 0, 22, 2, 0xC5); wait_drq(0); write_words(0, 0xC300); write_words(0, 0xC300); delay(); delay(); delay(); move_w_abs(0xD16D, 0x128)
 # bitplane at $2000: 40 bytes x 256 lines of stripes
 w(0x207C); l(0x2000)                   # movea.l #$2000,a0
 w(0x303C); w(256 * 20 - 1)             # move.w #n,d0

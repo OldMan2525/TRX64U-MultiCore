@@ -629,6 +629,132 @@ bool fw_write_record(Flash *fl, uint32_t len, uint32_t crc, FwWriteResult *res)
     return true;
 }
 
+// ---- T290: the fast-start record -------------------------------------------------------------------------------------------------
+#define FSR_HALF 0x800u
+
+bool fw_read_faststart(Flash *fl, uint8_t *buf, uint32_t cap)
+{
+    if (cap < FSR_MAX) {
+        return false;
+    }
+    for (uint32_t off = 0; off < FSR_MAX; off += FW_PAGE) {
+        if (!fl->read_page((int)((FSR_ADDR + off) / FW_PAGE), rd_buf)) {
+            return false;
+        }
+        memcpy(buf + off, rd_buf, FSR_MAX - off < FW_PAGE ? FSR_MAX - off : FW_PAGE);
+    }
+    return true;
+}
+
+// the sector with the record place erased and the first half as it was: the first half is read into `keep` first, its pages that are not blank are programmed back
+static bool faststart_erase(Wr &w, uint8_t *keep)
+{
+    for (uint32_t off = 0; off < FSR_HALF; off += FW_PAGE) {
+        if (!w.fl->read_page((int)((FSR_SECTOR + off) / FW_PAGE), keep + off)) {
+            w.r->why = "the flash could not be read";
+            return false;
+        }
+    }
+    if (!erase_sector_at(w, FSR_SECTOR, FWP_APP)) {
+        return false;
+    }
+    for (uint32_t off = 0; off < FSR_HALF; off += FW_PAGE) {
+        bool blank = true;
+        for (uint32_t i = 0; i < FW_PAGE; i++) {
+            blank = blank && keep[off + i] == 0xFF;
+        }
+        if (!blank && !program_page(w, FSR_SECTOR, keep, FSR_HALF, off / FW_PAGE, FWP_APP)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool faststart_blank(Flash *fl, bool *blank)
+{
+    *blank = true;
+    for (uint32_t off = 0; off < FSR_HALF; off += FW_PAGE) {
+        if (!fl->read_page((int)((FSR_ADDR + off) / FW_PAGE), rd_buf)) {
+            return false;
+        }
+        for (uint32_t i = 0; i < FW_PAGE; i++) {
+            *blank = *blank && rd_buf[i] == 0xFF;
+        }
+    }
+    return true;
+}
+
+bool fw_write_faststart(Flash *fl, const uint8_t *rec, uint32_t len, FwWriteResult *res)
+{
+    memset(res, 0, sizeof(*res));
+    res->why = "";
+    if (!rec || len < FSR_HDR || len > FSR_HALF) {
+        res->why = "the fast-start record does not fit its place";
+        return false;
+    }
+    const char *type, *cwhy;
+    if (!fw_flash_check(fl, &type, &cwhy)) {
+        res->why = cwhy;
+        return false;
+    }
+    uint32_t bad;
+    if (region_equals(fl, FSR_ADDR, rec, len, &bad)) {
+        res->ok = true;                                          // already there: the used word of a one-shot is not rewritten by this
+        return true;
+    }
+    Wr w = { fl, res, 0, 0 };
+    bool blank;
+    if (!faststart_blank(fl, &blank)) {
+        res->why = "the flash could not be read";
+        return false;
+    }
+    if (!blank) {
+        static uint8_t keep[FSR_HALF] __attribute__((aligned(4)));
+        if (!faststart_erase(w, keep)) {
+            return false;
+        }
+    }
+    const uint32_t pages = (len + FW_PAGE - 1) / FW_PAGE;
+    for (uint32_t i = pages; i-- > 0;) {                         // the first page (magic, CRC) is the last thing written
+        if (!program_page(w, FSR_ADDR, rec, len, i, FWP_APP)) {
+            return false;
+        }
+    }
+    if (!region_equals(fl, FSR_ADDR, rec, len, &bad)) {
+        res->phase = FWP_READBACK; res->sector = bad; res->why = "the flash does not hold what was written";
+        return false;
+    }
+    res->ok = true;
+    return true;
+}
+
+bool fw_clear_faststart(Flash *fl, FwWriteResult *res)
+{
+    memset(res, 0, sizeof(*res));
+    res->why = "";
+    const char *type, *cwhy;
+    if (!fw_flash_check(fl, &type, &cwhy)) {
+        res->why = cwhy;
+        return false;
+    }
+    bool blank;
+    if (!faststart_blank(fl, &blank)) {
+        res->why = "the flash could not be read";
+        return false;
+    }
+    if (blank) {
+        res->ok = true;
+        return true;
+    }
+    Wr w = { fl, res, 0, 0 };
+    static uint8_t keep[FSR_HALF] __attribute__((aligned(4)));
+    if (!faststart_erase(w, keep)) {
+        return false;
+    }
+    res->ok = true;
+    return true;
+}
+
 bool fw_recovery_equals(Flash *fl, const uint8_t *img, uint32_t len)
 {
     uint32_t bad;

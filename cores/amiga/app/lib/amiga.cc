@@ -1,6 +1,6 @@
 // The Amiga 500 (amiga) descriptor (T104 5.5; the Amiga 1200 has its own app since T213.3: cores/amiga1200/app/lib/amiga1200.cc). Everything the
 // machines do is a record the base serves - the Kickstart as a rom_set (romset.h), DF0-DF3 as window slots with a dirty log (winslot.h),
-// HD0/HD1 as a sector server (sectors.h), the mouse as a sink (mousesink.h), the settings as bits of register bytes (regset.h). What is in
+// HD0, HD1 and HD2 as a sector server (sectors.h), the mouse as a sink (mousesink.h), the settings as bits of register bytes (regset.h). What is in
 // this file is the machine's register map and values; the only code is the hold/release sequence and the names of the state values.
 #include "hk_defaults.h"
 #include "ctx.h"
@@ -88,30 +88,31 @@ static const WindowMediaSpec floppies = {
     AM_DLOG_STATUS, AM_DLOG_TRACK, AM_DLOG_DRIVE, AM_DLOG_POP, 1000, 5000,
 };
 static const SectorMediaSpec hard_disks = {
-    "HD", 2, AM_HDF_MOUNT, 8, AM_FEAT, 0x01, AM_MBOX_STATUS, AM_MBOX_LBA, AM_MBOX_DONE, AM_W_STAGE, 1000,
+    "HD", 3, AM_HDF_MOUNT, 8, AM_FEAT, 0x01, AM_MBOX_STATUS, AM_MBOX_LBA, AM_MBOX_DONE, AM_W_STAGE, 1000,
 };
 static const RawKeySpec rawkeys = { AM_RAWKEY, amk_hid, (uint8_t)sizeof(amk_hid), amk_mod, AMK_CAPS_USAGE, AMK_CAPS_CODE };   // T141
 static const MouseSinkSpec mouse = { AM_MOUSE_DX, AM_MOUSE_DY, AM_MOUSE_BTN, 4000, 127, 2, MOUSE_COUNTERS };
 
 static const OpBind df0[] = { B_INT("slot", 0) }, df1[] = { B_INT("slot", 1) }, df2[] = { B_INT("slot", 2) }, df3[] = { B_INT("slot", 3) };
-static const OpBind hd0[] = { B_INT("unit", 0) }, hd1[] = { B_INT("unit", 1) };
+static const OpBind hd0[] = { B_INT("unit", 0) }, hd1[] = { B_INT("unit", 1) }, hd2[] = { B_INT("unit", 2) };
 static const OpBind mdf0[] = { B_FILE("path"), B_INT("slot", 0) }, mdf1[] = { B_FILE("path"), B_INT("slot", 1) },
                     mdf2[] = { B_FILE("path"), B_INT("slot", 2) }, mdf3[] = { B_FILE("path"), B_INT("slot", 3) };
-static const OpBind mhd0[] = { B_FILE("path"), B_INT("unit", 0) }, mhd1[] = { B_FILE("path"), B_INT("unit", 1) };
+static const OpBind mhd0[] = { B_FILE("path"), B_INT("unit", 0) }, mhd1[] = { B_FILE("path"), B_INT("unit", 1) }, mhd2[] = { B_FILE("path"), B_INT("unit", 2) };
 
 static const OpBind new_adf[] = { B_TEXT("path"), B_STR("format", "adf"), B_STR("name", "") };
 // T128: a folder as a hard disk. The menu asks for the folder (the browser of a Create task), then for the size in GB; the text it hands over is "<folder>/<GB>".
-static const OpBind mfold0[] = { B_TEXT("path"), B_INT("unit", 0) }, mfold1[] = { B_TEXT("path"), B_INT("unit", 1) };
+static const OpBind mfold0[] = { B_TEXT("path"), B_INT("unit", 0) }, mfold1[] = { B_TEXT("path"), B_INT("unit", 1) }, mfold2[] = { B_TEXT("path"), B_INT("unit", 2) };
 
 static const Task tasks[] = {
     { "Reset Amiga",             "machine.cold_reset",  0, 0,    true },      // reloads the Kickstart when the choice names another file
     { "Reload Kickstart, Reset", "machine.reload_roms", 0, 0,    true },
     { "Eject DF0", "window.eject",  df0, 1, false }, { "Eject DF1", "window.eject", df1, 1, false },
     { "Eject DF2", "window.eject",  df2, 1, false }, { "Eject DF3", "window.eject", df3, 1, false },
-    { "Eject HD0", "sectors.eject", hd0, 1, false }, { "Eject HD1", "sectors.eject", hd1, 1, false },
+    { "Eject HD0", "sectors.eject", hd0, 1, false }, { "Eject HD1", "sectors.eject", hd1, 1, false }, { "Eject HD2", "sectors.eject", hd2, 1, false },
     { "Create blank ADF", "disk.create", new_adf, 3, false, "Name of the new ADF", "disk.suggest.adf", true },
     { "Mount folder as HD0", "sectors.mount_folder", mfold0, 2, false, "Size of the disk in GB", "sectors.folder.offer", true, "Use this folder" },
     { "Mount folder as HD1", "sectors.mount_folder", mfold1, 2, false, "Size of the disk in GB", "sectors.folder.offer", true, "Use this folder" },
+    { "Mount folder as HD2", "sectors.mount_folder", mfold2, 2, false, "Size of the disk in GB", "sectors.folder.offer", true, "Use this folder" },
     { "Map buttons, port 2", "menu.pad_map_port", 0, 0, false, 0, 0, false, 0, "input" },   // T225 D3: a task (shown on the Input tab, T226), not a setting: it opens a dialog
 };
 
@@ -122,9 +123,9 @@ static const FileAction adf_actions[] = {
     { "Mount DF2", "window.mount", mdf2, 2, false }, { "Mount DF3", "window.mount", mdf3, 2, false },
 };
 static const FileAction hdf_actions[] = {
-    { "Mount HD0", "sectors.mount", mhd0, 2, false }, { "Mount HD1", "sectors.mount", mhd1, 2, false },
+    { "Mount HD0", "sectors.mount", mhd0, 2, false }, { "Mount HD1", "sectors.mount", mhd1, 2, false }, { "Mount HD2", "sectors.mount", mhd2, 2, false },
 };
-static const FileType filetypes[] = { { ".adf", adf_actions, 5 }, { ".hdf", hdf_actions, 2 } };
+static const FileType filetypes[] = { { ".adf", adf_actions, 5 }, { ".hdf", hdf_actions, 3 } };
 
 static const MediaSlot media[] = {
     // T212 D5: name, state, eject, group, the types and the action that mounts them, the tasks of an empty / a mounted slot
@@ -134,6 +135,7 @@ static const MediaSlot media[] = {
     { "DF3", "amiga.df3.image", "window.eject", df3, 1, 0, ".adf", "Mount DF3", "Create blank ADF", 0 },
     { "HD0", "amiga.hd0.image", "sectors.eject", hd0, 1, 0, ".hdf", "Mount HD0", "Mount folder as HD0", "Mount folder as HD0" },
     { "HD1", "amiga.hd1.image", "sectors.eject", hd1, 1, 0, ".hdf", "Mount HD1", "Mount folder as HD1", "Mount folder as HD1" },
+    { "HD2", "amiga.hd2.image", "sectors.eject", hd2, 1, 0, ".hdf", "Mount HD2", "Mount folder as HD2", "Mount folder as HD2" },
 };
 
 // The contributor: the names of the slots as state values. Nothing else is the core's own.
@@ -235,6 +237,7 @@ static void amiga_register(OpRegistry &r)
     r.add_state("amiga.df3.image", win_state<3>);
     r.add_state("amiga.hd0.image", sec_state<0>);
     r.add_state("amiga.hd1.image", sec_state<1>);
+    r.add_state("amiga.hd2.image", sec_state<2>);
     newdisk_register(r);
 }
 
@@ -368,9 +371,9 @@ static CoreDesc make(int v)
     d.store = a.store;
     d.min_contract = 1;
     d.settings = s; d.nsettings = ns;
-    d.tasks = tasks; d.ntasks = 12;
+    d.tasks = tasks; d.ntasks = 14;
     d.filetypes = filetypes; d.nfiletypes = 2;
-    d.media = media; d.nmedia = 6;
+    d.media = media; d.nmedia = 7;
     d.machine_info = "Chipset,Chip RAM,Slow RAM,Fast RAM";
     // 720 x 540 at scale 2 on 1920 x 1080; the three buffers are gateware parameters (FB_BUFS, FB_BYTE0): no FB_BASE / FB_STRIDE register
     d.video = { 720, 540, 2, 240, 0, 0x01000000u + AM_W_FB, 0x100000u, 3, AM_FB_LATEST, AM_FRAME_SEQ, 0, 0, 2 };

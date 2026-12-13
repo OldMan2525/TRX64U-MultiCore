@@ -491,7 +491,9 @@ void Keyboard_USB :: process_data(uint8_t *kbdata)
 		    break;
 		}
 		if (!PresentInLastData(kbdata[i])) {
-			if (kbdata[0] & 0x11) { // control
+			if ((kbdata[0] & 0x88) && !(kbdata[0] & 0x33) && kbdata[i] == 0x2C) { // T192.4: GUI (C=) + SPACE, no CTRL, no SHIFT
+				putch(KEY_CBM_SPACE);
+			} else if (kbdata[0] & 0x11) { // control
 				uint8_t mapped = usb_keymap_lookup(keymap_control, sizeof(keymap_control), kbdata[i]);
 				if ((mapped != 0) && (mapped != KEY_ERR)) {
 					putch(mapped);

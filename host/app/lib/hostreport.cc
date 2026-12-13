@@ -29,8 +29,7 @@ int host_report_build(const WebSnapshot *s, uint32_t fattime, bool time_valid, c
     br_kv(&o, "Media", "%s", s->media);
 
     br_section(&o, "Settings");
-    br_kv(&o, "Direct boot", "%s", s->direct ? "on" : "off");
-    br_kv(&o, "Autostart countdown", "%d s (switched %s)", s->autostart_s, s->countdown > 0 ? "on" : "off");
+    br_kv(&o, "Boot behaviour", "%s", bootcfg_boot_name(s->boot));
     br_kv(&o, "Auto entry", "%d", s->def);
     br_kv(&o, "Picture", "%s, %s", video_sys_name(s->vid_sys), s->vid_hdmi < 0 ? "from the screen" : video_hdmi_name(s->vid_hdmi));
     br_kv(&o, "Library attempt under way", "%s", s->lib_attempt ? "yes" : "no");

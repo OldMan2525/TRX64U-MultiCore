@@ -1,6 +1,6 @@
 # T183 — A Game Boy Advance cartridge plays on the C64U as a large core, if it fits the XC7A50T
 
-**Status:** PROPOSED (2026-11-05, Alex). Study only; the main question is go or no-go. Expected verdict of this study: **does not fit as the
+**Status:** NOT IN MULTICORE (2026-12-13, Alex: "Auf keinen Fall die Gameboy Cores rein in die liste"; the core lives in `Jondalar/TRX64U-MC-GameBoy`). Before: PROPOSED (2026-11-05, Alex). Study only; the main question is go or no-go. Expected verdict of this study: **does not fit as the
 upstream core is written; decided only by a synth-only trial (S2) that costs no core code.** Every "proposed, coordinator" is the coordinator's
 proposal, not a decision of Alex's.
 **Repo:** TRX64U-MultiCore — if it goes: a new large core `cores/gba/` (`mono/core.toml`, `delivery = "cfw"`, glue in `trx/`), its core

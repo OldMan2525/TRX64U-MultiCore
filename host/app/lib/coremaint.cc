@@ -2,6 +2,7 @@
 #include "sha256.h"
 #include "descrec.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
@@ -11,6 +12,19 @@ static const CmReq cm_reqs[] = {
 #define CM_NREQ ((int)(sizeof(cm_reqs) / sizeof(cm_reqs[0])))
 
 // ---- what a core needs ---------------------------------------------------------------------------------------------------------------
+
+// Appends at most `n` characters of `s` to out[o..] (cap bytes in all, always terminated) and returns the new length. No "%.*s" in a format: the board's
+// printf (vendor/gideon/software/system/small_printf.cc) takes the precision for its floating point and prints what lies at the length's address (T294 board test).
+static int put_n(char *out, int cap, int o, const char *s, int n)
+{
+    while (n-- > 0 && *s && o < cap - 1) {
+        out[o++] = *s++;
+    }
+    if (o < cap) {
+        out[o] = 0;
+    }
+    return o;
+}
 
 static bool ends_with(const char *s, const char *ext)
 {
@@ -96,13 +110,179 @@ static void first_name(const CmReq &r, char *out, int len)
     out[l] = 0;
 }
 
+// ---- T294 D5, review S4: the missing rows of a core for the setup wizard's foot ----------------------------------------------------------------
+// Kept structured (coremaint.h CM_MISS) so that the foot shows every role with its first name and the other accepted names only while they fit (cm_miss_text).
+#define CM_MISS_ROWS 24
+struct MissRow { const CmReq *r; bool set; };
+
+// The k-th accepted name of a row (its '|' list; a ROM set: "one <ext> file"); false past the last.
+static bool row_name(const CmReq &r, int k, char *out, int len)
+{
+    if (r.flags & 4) {
+        if (k) {
+            return false;
+        }
+        snprintf(out, len, "one %s file", r.names);
+        return true;
+    }
+    const char *p = r.names;
+    for (int i = 0; i < k && p; i++) {
+        p = strchr(p, '|');
+        p = p ? p + 1 : 0;
+    }
+    if (!p || !*p) {
+        return false;
+    }
+    const char *bar = strchr(p, '|');
+    size_t l = bar ? (size_t)(bar - p) : strlen(p);
+    if (l >= (size_t)len) {
+        l = (size_t)len - 1;
+    }
+    memcpy(out, p, l);
+    out[l] = 0;
+    return true;
+}
+
+static int row_count(const CmReq &r)
+{
+    int c = 1;
+    for (const char *q = r.names; !(r.flags & 4) && *q; q++) {
+        c += *q == '|';
+    }
+    return c;
+}
+
+// "<role>\t<count>\t<first>" of a row
+static int miss_head(const MissRow &m, char *out, int len)
+{
+    char nm[CM_ROW_NAMES];
+    if (!row_name(*m.r, 0, nm, sizeof(nm))) {
+        nm[0] = 0;
+    }
+    return snprintf(out, len, "%s%s\t%d\t%s", m.r->role, m.set ? " (one complete set)" : "", row_count(*m.r), nm);
+}
+
+// The rows into `out`, a line each: every row's head first (as many rows as the buffer holds), then the other names, row by row in order, while they fit.
+static void miss_write(const MissRow *rows, int n, char *out, int len)
+{
+    int used = 0, fit = 0, extra[CM_MISS_ROWS] = { 0 };
+    for (; fit < n; fit++) {
+        char h[CM_ROW_NAMES + 96];
+        int hl = miss_head(rows[fit], h, sizeof(h)) + 1;
+        if (used + hl >= len) {
+            break;
+        }
+        used += hl;
+    }
+    bool room = true;
+    for (int i = 0; i < fit && room; i++) {
+        char nm[CM_ROW_NAMES];
+        for (int k = 1; row_name(*rows[i].r, k, nm, sizeof(nm)); k++) {
+            int l = 1 + (int)strlen(nm);
+            if (used + l >= len) {
+                room = false;
+                break;
+            }
+            used += l;
+            extra[i]++;
+        }
+    }
+    int o = 0;
+    out[0] = 0;
+    for (int i = 0; i < fit; i++) {
+        o += miss_head(rows[i], out + o, len - o);
+        char nm[CM_ROW_NAMES];
+        for (int k = 1; k <= extra[i] && row_name(*rows[i].r, k, nm, sizeof(nm)); k++) {
+            o += snprintf(out + o, len - o, "|%s", nm);
+        }
+        o += snprintf(out + o, len - o, "\n");
+    }
+}
+
+int cm_miss_text(const char *missing, char *out, int cap, int budget)
+{
+    struct R { const char *role; int rl, count, nstored; const char *names; int nl; } r[CM_MISS_ROWS];
+    int n = 0;
+    for (const char *p = missing; *p && n < CM_MISS_ROWS;) {
+        const char *e = strchr(p, '\n');
+        const char *t1 = strchr(p, '\t');
+        const char *t2 = t1 ? strchr(t1 + 1, '\t') : 0;
+        if (!e || !t1 || !t2 || t2 > e) {
+            break;
+        }
+        R &x = r[n++];
+        x.role = p;
+        x.rl = (int)(t1 - p);
+        x.count = atoi(t1 + 1);
+        x.names = t2 + 1;
+        x.nl = (int)(e - x.names);
+        x.nstored = 1;
+        for (const char *q = x.names; q < e; q++) {
+            x.nstored += *q == '|';
+        }
+        p = e + 1;
+    }
+    // every row as "role: first"; then, in order, a row with all its names in place of its first while the text stays in budget; then "(+N more names)" after a
+    // row that shows only its first, while that fits too
+    int base[CM_MISS_ROWS], full[CM_MISS_ROWS];
+    bool wide[CM_MISS_ROWS], hint[CM_MISS_ROWS];
+    int total = n > 1 ? 2 * (n - 1) : 0;
+    for (int i = 0; i < n; i++) {
+        const char *bar = (const char *)memchr(r[i].names, '|', (size_t)r[i].nl);
+        base[i] = r[i].rl + 2 + (bar ? (int)(bar - r[i].names) : r[i].nl);
+        full[i] = r[i].rl + 2 + (r[i].nl - (r[i].nstored - 1)) + (r[i].nstored > 1 ? 2 * (r[i].nstored - 2) + 4 : 0);
+        wide[i] = hint[i] = false;
+        total += base[i];
+    }
+    for (int i = 0; i < n; i++) {
+        if (r[i].count > 1 && r[i].nstored == r[i].count && (budget <= 0 || total - base[i] + full[i] <= budget)) {
+            wide[i] = true;
+            total += full[i] - base[i];
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        char h[32];
+        int hl = snprintf(h, sizeof(h), " (+%d more name%s)", r[i].count - 1, r[i].count == 2 ? "" : "s");
+        if (!wide[i] && r[i].count > 1 && (budget <= 0 || total + hl <= budget)) {
+            hint[i] = true;
+            total += hl;
+        }
+    }
+    int o = 0;
+    out[0] = 0;
+    for (int i = 0; i < n && o < cap - 1; i++) {
+        o = put_n(out, cap, o, i ? "; " : "", 2);                  // "; " between rows
+        o = put_n(out, cap, o, r[i].role, r[i].rl);
+        o = put_n(out, cap, o, ": ", 2);
+        const char *q = r[i].names, *e = r[i].names + r[i].nl;
+        for (int k = 0; o < cap - 1 && q < e && (k == 0 || wide[i]); k++) {
+            const char *bar = (const char *)memchr(q, '|', (size_t)(e - q));
+            int l = bar ? (int)(bar - q) : (int)(e - q);
+            const char *sep = k == 0 ? "" : k == r[i].count - 1 ? " or " : ", ";
+            o = put_n(out, cap, o, sep, (int)strlen(sep));
+            o = put_n(out, cap, o, q, l);
+            q = bar ? bar + 1 : e;
+        }
+        if (hint[i] && o < cap - 1) {
+            char h[32];
+            snprintf(h, sizeof(h), " (+%d more name%s)", r[i].count - 1, r[i].count == 2 ? "" : "s");
+            o = put_n(out, cap, o, h, (int)sizeof(h));
+        }
+    }
+    return o < cap ? o : cap - 1;
+}
+
 // `core` null: every row of `reqs` is the core's (the rows of a record); else the rows of the table whose manifest name is `core`.
-static void rom_status(const CmReq *reqs, int nreq, const char *core, const CmEntry *entries, int n, int *need, int *have, char *missing, int missing_len)
+// `full` (T294 D5): a missing row is its role with every name it accepts, not its first name.
+static void rom_status(const CmReq *reqs, int nreq, const char *core, const CmEntry *entries, int n, int *need, int *have, char *missing, int missing_len,
+                       bool full = false)
 {
     *need = *have = 0;
     missing[0] = 0;
+    MissRow miss[CM_MISS_ROWS];                       // full: the missing rows, written structured at the end (miss_write)
+    int nmiss = 0;
     bool any_set = false, set_done = false;
-    int best_missing = 1000;
+    int best_missing = 1000, best_bit = -1;
     char best_name[56] = "";
     for (int bit = 0; bit < 8; bit++) {
         int rows = 0, miss = 0;
@@ -126,6 +306,7 @@ static void rom_status(const CmReq *reqs, int nreq, const char *core, const CmEn
                 set_done = true;
             } else if (miss < best_missing) {
                 best_missing = miss;
+                best_bit = bit;
                 snprintf(best_name, sizeof(best_name), "%s", first);
             }
         }
@@ -143,6 +324,10 @@ static void rom_status(const CmReq *reqs, int nreq, const char *core, const CmEn
         (*need)++;
         if (row_present(r, entries, n) || parts_present(reqs, nreq, core, ordinal, entries, n)) {
             (*have)++;
+        } else if (full) {
+            if (nmiss < CM_MISS_ROWS) {
+                miss[nmiss++] = { &r, false };
+            }
         } else {
             char nm[56], t[80];
             first_name(r, nm, sizeof(nm));
@@ -154,11 +339,24 @@ static void rom_status(const CmReq *reqs, int nreq, const char *core, const CmEn
         (*need)++;
         if (set_done) {
             (*have)++;
+        } else if (full) {
+            for (int i = 0; i < nreq && best_bit >= 0; i++) {        // the missing rows of the set that lacks the fewest
+                const CmReq &r = reqs[i];
+                if ((core && strcasecmp(r.core, core)) || !(r.set & (1 << best_bit)) || row_present(r, entries, n)) {
+                    continue;
+                }
+                if (nmiss < CM_MISS_ROWS) {
+                    miss[nmiss++] = { &r, true };
+                }
+            }
         } else {
             char t[100];
             snprintf(t, sizeof(t), "%s (one complete set)", best_name);
             add_text(missing, missing_len, t);
         }
+    }
+    if (full) {
+        miss_write(miss, nmiss, missing, missing_len);
     }
 }
 
@@ -228,6 +426,31 @@ bool cm_rows_from_record(const uint8_t *rec, uint32_t n, CmRows *out)
     return ok;
 }
 
+bool cm_setting_from_record(const uint8_t *rec, uint32_t n, const char *key, const char *value, char *store, int scap, char *def, int dcap)
+{
+    store[0] = def[0] = 0;
+    DescRecord *d = new DescRecord;                  // as cm_rows_from_record: on the heap, only while it is read
+    char why[120];
+    bool ok = false;
+    if (descrec_parse(rec, n, d, why, sizeof(why)) == 0 && d->has_core && d->sec && d->sec->ident.store && d->sec->ident.store[0]) {
+        for (int i = 0; i < d->ncsettings && !ok; i++) {
+            const Setting &s = d->csettings[i];
+            if (s.kind || !s.key || strcasecmp(s.key, key) || !s.values) {
+                continue;
+            }
+            for (int v = 0; v < s.nvalues && !ok; v++) {
+                ok = s.values[v] && !strcasecmp(s.values[v], value);
+            }
+            if (ok) {
+                snprintf(store, scap, "%s", d->sec->ident.store);
+                snprintf(def, dcap, "%s", s.def >= 0 && s.def < s.nvalues && s.values[s.def] ? s.values[s.def] : "");
+            }
+        }
+    }
+    delete d;
+    return ok;
+}
+
 
 // ---- the scan ------------------------------------------------------------------------------------------------------------------------
 
@@ -241,8 +464,21 @@ struct Cand {                    // a ROM file looked at for duplicates
 };
 static Cand cand[CM_FILES];
 static int ncand;
-static CmEntry le[3][64];        // listings: [0] the cores folder, [1] a folder in it, [2] one below
-static CmEntry lroms[64];
+static CmEntry le0[CM_DIR];      // the listing of a medium's cores folder
+static CmRows g_rows;            // the ROM rows of the core being read (cm_scan, cm_rom_list)
+static CmEntry le2[CM_SUB];      // a folder below it
+static CmEntry lroms[CM_SUB];
+static bool g_cut;               // a listing filled its buffer: the folder may hold more than was read
+
+// Every listing of the scan goes through here: a full buffer means the rest of the folder was not read.
+static int lst(CmFs &list, const char *dir, CmEntry *out, int max)
+{
+    int n = list.list(dir, out, max);
+    if (n >= max) {
+        g_cut = true;
+    }
+    return n;
+}
 
 static bool sha_of(FoFs &fs, const char *path, uint8_t out[32])
 {
@@ -299,13 +535,14 @@ static CmOrphan *add_orphan(CmReport *rep, const char *path, int kind, bool dir,
 // that holds such a file stays too. Returns true when something in it is kept.
 static bool orphan_folder(CmFs &list, CmReport *rep, const char *path, int depth, bool in_saves)
 {
-    static CmEntry sub[3][64];
+    static CmEntry sub[3][CM_SUB];
     CmEntry *mine = sub[depth];
-    int n = list.list(path, le[2], 64);
-    if (n < 0) {
+    int n = lst(list, path, le2, CM_SUB);
+    if (n < 0) {                                         // a folder that is there and cannot be listed (read error, no memory): not an empty one
+        g_cut = true;
         n = 0;
     }
-    memcpy(mine, le[2], sizeof(CmEntry) * (size_t)n);
+    memcpy(mine, le2, sizeof(CmEntry) * (size_t)n);
     CmOrphan *me = add_orphan(rep, path, CMK_FOLDER, true, 0, !in_saves, in_saves ? "saves are kept" : "folder of no core");
     bool kept = false;
     for (int i = 0; i < n; i++) {
@@ -330,9 +567,12 @@ static bool orphan_folder(CmFs &list, CmReport *rep, const char *path, int depth
 // A folder of cores/ that holds a .cor of its own (the one-folder-per-core layout of T112) is a core's folder, not an orphan.
 static bool folder_has_cor(CmFs &list, const char *path)
 {
-    int n = list.list(path, le[2], 64);
+    int n = lst(list, path, le2, CM_SUB);
+    if (n < 0) {
+        g_cut = true;                                    // not read: it may hold a .cor
+    }
     for (int i = 0; i < n; i++) {
-        if (!le[2][i].dir && (ends_with(le[2][i].name, ".cor") || ends_with(le[2][i].name, ".cfw"))) {
+        if (!le2[i].dir && (ends_with(le2[i].name, ".cor") || ends_with(le2[i].name, ".cfw") || ends_with(le2[i].name, ".ue2"))) {
             return true;
         }
     }
@@ -342,20 +582,20 @@ static bool folder_has_cor(CmFs &list, const char *path)
 static void old_roms_dir(CmFs &list, CmReport *rep, const char *dir)
 {
     CmEntry *e = lroms;
-    int n = list.list(dir, e, 64);
+    int n = lst(list, dir, e, CM_SUB);
     for (int i = 0; i < n; i++) {
         if (!e[i].dir) {
             add_cand(rep, dir, e[i], true);
         }
     }
-    static CmEntry sub[64];
+    static CmEntry sub[CM_SUB];
     for (int i = 0; i < n; i++) {
         if (!e[i].dir) {
             continue;
         }
         char p[CM_PATH];
         snprintf(p, sizeof(p), "%s/%s", dir, e[i].name);
-        int m = list.list(p, sub, 64);
+        int m = lst(list, p, sub, CM_SUB);
         for (int k = 0; k < m; k++) {
             if (!sub[k].dir) {
                 add_cand(rep, p, sub[k], true);
@@ -372,21 +612,20 @@ static void scan_medium(CmFs &list, FoFs &fs, CmReport *rep, const char *medium)
     (void)fs;
     char cores[CM_PATH];
     snprintf(cores, sizeof(cores), "/%s/cores", medium);
-    CmEntry *e = le[0];
-    int n = list.list(cores, e, 64);
+    CmEntry *e = le0;
+    int n = lst(list, cores, e, CM_DIR);
     if (n < 0) {
         return;
-    }
-    if (n == 64) {
-        rep->truncated = true;
     }
     for (int i = 0; i < n; i++) {                       // the cores first: the folders and the other files are judged against them
         if (e[i].dir || !ends_with(e[i].name, ".cor")) {
             continue;
         }
-        if (rep->ncores >= CM_CORES) {
+        rep->cores_found++;
+        if (rep->ncores >= CM_CORES) {                  // counted on, so that the page can say how many there are
             rep->truncated = true;
-            break;
+            g_cut = true;
+            continue;
         }
         if (list.progress("Reading cores", ++g_step, g_steps, e[i].name)) {
             g_stopped = true;
@@ -411,11 +650,11 @@ static void scan_medium(CmFs &list, FoFs &fs, CmReport *rep, const char *medium)
         }
         char dir[CM_PATH];
         snprintf(dir, sizeof(dir), "%s/%s/roms", cores, base);
-        int m = list.list(dir, lroms, 64);
+        int m = lst(list, dir, lroms, CM_SUB);
         if (m < 0) {
             m = 0;
         }
-        static CmRows rows;                              // a record core states its own needs (record 6); the table is for the cores that have none
+        CmRows &rows = g_rows;                           // a record core states its own needs (record 6); the table is for the cores that have none
         if (list.core_roms(path, &rows)) {
             cm_rom_status_rows(rows, lroms, m, &c.need, &c.have, c.missing, sizeof(c.missing));
         } else {
@@ -427,7 +666,7 @@ static void scan_medium(CmFs &list, FoFs &fs, CmReport *rep, const char *medium)
             }
         }
         snprintf(dir, sizeof(dir), "%s/%s/saves", cores, base);
-        m = list.list(dir, lroms, 64);
+        m = lst(list, dir, lroms, CM_SUB);
         for (int k = 0; k < m; k++) {
             c.saves += !lroms[k].dir;
         }
@@ -456,13 +695,13 @@ static void scan_medium(CmFs &list, FoFs &fs, CmReport *rep, const char *medium)
             }
             continue;
         }
-        if (ends_with(e[i].name, ".cor") || ends_with(e[i].name, ".cfw")) {
+        if (ends_with(e[i].name, ".cor") || ends_with(e[i].name, ".cfw") || ends_with(e[i].name, ".ue2")) {   // a firmware file is a source for P (T292 D4): never offered for deletion
             continue;
         }
         bool belongs = false;
         if (dot && (!strcasecmp(dot, ".cfg") || !strcasecmp(dot, ".icon"))) {
             for (int k = 0; k < n && !belongs; k++) {
-                belongs = !e[k].dir && (ends_with(e[k].name, ".cor") || ends_with(e[k].name, ".cfw")) && strlen(e[k].name) == strlen(e[i].name) - strlen(dot) + 4 &&
+                belongs = !e[k].dir && (ends_with(e[k].name, ".cor") || ends_with(e[k].name, ".cfw") || ends_with(e[k].name, ".ue2")) && strlen(e[k].name) == strlen(e[i].name) - strlen(dot) + 4 &&
                           !strncasecmp(e[k].name, e[i].name, strlen(e[i].name) - strlen(dot));
             }
         }
@@ -478,6 +717,7 @@ bool cm_scan(CmFs &list, FoFs &fs, CmReport *rep)
     ncand = 0;
     g_step = g_steps = 0;
     g_stopped = false;
+    g_cut = false;
     static CmEntry media[8];
     int nm = list.list("/", media, 8);
     for (int i = 0; i < nm; i++) {                      // the steps of the first phase: one per .cor
@@ -486,9 +726,9 @@ bool cm_scan(CmFs &list, FoFs &fs, CmReport *rep)
         }
         char cores[CM_PATH];
         snprintf(cores, sizeof(cores), "/%s/cores", media[i].name);
-        int n = list.list(cores, le[0], 64);
+        int n = list.list(cores, le0, CM_DIR);
         for (int k = 0; k < n; k++) {
-            g_steps += !le[0][k].dir && ends_with(le[0][k].name, ".cor");
+            g_steps += !le0[k].dir && ends_with(le0[k].name, ".cor");
         }
     }
     for (int i = 0; i < nm; i++) {
@@ -563,10 +803,90 @@ bool cm_scan(CmFs &list, FoFs &fs, CmReport *rep)
                        copy_in_core ? "a copy is in a core folder" : "old place, no copy in a core folder");
         }
     }
+    rep->incomplete = g_cut;
     for (int i = 0; i < rep->norph; i++) {
+        if (rep->incomplete) {                           // a folder was not read to its end: what looks like it belongs to no core may belong to one
+            rep->orph[i].deletable = false;
+        }
         if (rep->orph[i].deletable) {
             rep->ndelete++;
             rep->delete_bytes += rep->orph[i].size;
+        }
+    }
+    return true;
+}
+
+// T294 D5: the per-core part of scan_medium, for every medium, with the full names of what is missing.
+bool cm_rom_list(CmFs &list, CmRomList *out, bool again)
+{
+    const int old_n = again ? out->n : 0;                   // the entries of the list before: those from out->n on are not overwritten yet
+    out->n = out->found = 0;
+    static CmEntry media[8];
+    int nm = list.list("/", media, 8);
+    int steps = 0, step = 0;
+    for (int pass = 0; pass < 2; pass++) {                  // the first pass counts the steps (one per .cor), the second reads
+        out->found = steps;                                 // review nit: a scan stopped with ESC still says how many cores there are
+        for (int i = 0; i < nm; i++) {
+            if (!media[i].dir || !strcasecmp(media[i].name, "flash")) {
+                continue;
+            }
+            char cores[CM_PATH];
+            snprintf(cores, sizeof(cores), "/%s/cores", media[i].name);
+            int n = list.list(cores, le0, CM_DIR);
+            for (int k = 0; k < n; k++) {
+                if (le0[k].dir || !ends_with(le0[k].name, ".cor")) {
+                    continue;
+                }
+                if (pass == 0) {
+                    steps++;
+                    continue;
+                }
+                if (out->n >= CM_CORES) {
+                    continue;
+                }
+                if (list.progress("Reading cores", ++step, steps, le0[k].name)) {
+                    return false;
+                }
+                char known[sizeof(out->core[0].name)];
+                bool have_name = false;
+                for (int j = out->n; j < old_n && !have_name; j++) {   // the same core read before (the list keeps its order unless a .cor came or went)
+                    have_name = !strcasecmp(out->core[j].medium, media[i].name) && !strcasecmp(out->core[j].file, le0[k].name);
+                    if (have_name) {
+                        memcpy(known, out->core[j].name, sizeof(known));
+                    }
+                }
+                CmRomCore &c = out->core[out->n++];
+                memset(&c, 0, sizeof(c));
+                snprintf(c.medium, sizeof(c.medium), "%s", media[i].name);
+                snprintf(c.file, sizeof(c.file), "%s", le0[k].name);
+                char path[CM_PATH], base[56];
+                snprintf(path, sizeof(path), "%s/%s", cores, le0[k].name);
+                snprintf(base, sizeof(base), "%s", le0[k].name);
+                base[strlen(base) - 4] = 0;
+                if (have_name) {
+                    memcpy(c.name, known, sizeof(c.name));
+                } else if (!list.core_name(path, c.name, sizeof(c.name))) {
+                    c.name[0] = 0;
+                }
+                for (int j = 0; j < n; j++) {
+                    c.folder = c.folder || (le0[j].dir && !strcasecmp(le0[j].name, base));
+                }
+                char dir[CM_PATH];
+                snprintf(dir, sizeof(dir), "%s/%s/roms", cores, base);
+                int m = c.folder ? list.list(dir, lroms, CM_SUB) : 0;
+                if (m < 0) {
+                    m = 0;
+                }
+                CmRows &rows = g_rows;
+                int need, have;
+                if (list.core_roms(path, &rows)) {
+                    rom_status(rows.req, rows.n, 0, lroms, m, &need, &have, c.missing, sizeof(c.missing), true);
+                } else {
+                    rom_status(cm_reqs, CM_NREQ, c.name, lroms, m, &need, &have, c.missing, sizeof(c.missing), true);
+                }
+                c.need = (uint8_t)need;
+                c.have = (uint8_t)have;
+            }
         }
     }
     return true;

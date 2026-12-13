@@ -201,7 +201,7 @@ max_dirty_ms = 5000
 
 [sector_media]
 prefix = "HD"
-nunits = 2
+nunits = 3
 mount_reg = 0x180
 mount_step = 8
 feat_reg = 0xC

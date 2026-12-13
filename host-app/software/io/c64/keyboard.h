@@ -66,6 +66,9 @@ public:
 #define KEY_CTRL_9  0xB9
 #define KEY_CTRL_R  0xBA
 
+// C= + SPACE (T192.4: opens the search overlay of both applications). Only the C= key and SPACE: no SHIFT, no CTRL.
+#define KEY_CBM_SPACE 0xBB
+
 #define KEY_A      0x61
 #define KEY_S      0x73
 #define KEY_D      0x64

@@ -52,7 +52,8 @@ architecture rtl of s816_cpu is
 	signal WAIExec, STPExec : std_logic;
 	signal NMI_SYNC : std_logic;
 	signal NMI_ACTIVE, IRQ_ACTIVE : std_logic;
-	signal BR_LAST, IRQ_N_D, NMI_SYNC_D : std_logic;	-- T241: the last cycle of a taken branch in its page; IRQ_N and NMI_SYNC one enable older (tools/scpu_vendor816.py)
+	signal INT_RDY : std_logic;	-- T241 D6: the RDY gate of IRQ and NMI, upstream's RDY_IN_DELAYED in native mode only (tools/scpu_vendor816.py)
+	signal BR_LAST, IRQ_N_D, NMI_SYNC_D : std_logic;	-- T241: the last cycle of a taken branch in its page; IRQ_N and NMI_SYNC of the last enable that completed its cycle (tools/scpu_vendor816.py)
 	signal OLD_NMI_N, OLD_NMI2_N : std_logic;
 	signal RDY_IN_DELAYED : std_logic;
 	signal RMW_DW : std_logic;		-- T241: the modify cycle of a read-modify-write instruction in emulation mode writes the byte it read (tools/scpu_vendor816.py)
@@ -486,21 +487,24 @@ begin
 				OLD_NMI_N <= NMI_N;
 				if NMI_N = '0' and OLD_NMI_N = '1' and NMI_SYNC = '0' then
 					NMI_SYNC <= '1';
-				elsif LAST_CYCLE = '1' and NMI_SYNC = '1' and (BR_LAST = '0' or NMI_SYNC_D = '1') and RDY_IN_DELAYED = '1' and EN = '1' then	-- T241: cleared only when taken
+				elsif LAST_CYCLE = '1' and NMI_SYNC = '1' and (BR_LAST = '0' or NMI_SYNC_D = '1') and INT_RDY = '1' and (GotInterrupt = '0' or EF = '0') and EN = '1' then	-- T241: cleared at the enable that decides with NMI_ACTIVE = 1 (D4: a taken branch with NMI_SYNC_D, D6: INT_RDY); in emulation mode not at the last cycle of an interrupt sequence (GotInterrupt = 1, where nothing is taken: the NMI is taken after the handler's first instruction), native mode clears it there too (upstream)
 					NMI_SYNC <= '0';
 				end if;
 			end if;
 			
 			if CE = '1' then
 				RDY_IN_DELAYED <= RDY_IN;
-				IRQ_N_D <= IRQ_N;			-- T241
+			end if;
+			if EN = '1' then			-- T241 (D6: at an enable that completes its cycle, not at a held one)
+				IRQ_N_D <= IRQ_N;
 				NMI_SYNC_D <= NMI_SYNC;
 			end if;
 		end if;
 	end process; 
 	
-	IRQ_ACTIVE <= (not IRQ_N_D and not P(2) and RDY_IN_DELAYED) when BR_LAST = '1' else (not IRQ_N and not P(2) and RDY_IN_DELAYED);	-- T241
-	NMI_ACTIVE <= (NMI_SYNC_D and RDY_IN_DELAYED) when BR_LAST = '1' else (NMI_SYNC and RDY_IN_DELAYED);	-- T241
+	INT_RDY <= RDY_IN_DELAYED or EF;	-- T241 D6: emulation mode takes the interrupt after a held last cycle, as the 6510
+	IRQ_ACTIVE <= (not IRQ_N_D and not P(2) and INT_RDY) when BR_LAST = '1' else (not IRQ_N and not P(2) and INT_RDY);	-- T241
+	NMI_ACTIVE <= (NMI_SYNC_D and INT_RDY) when BR_LAST = '1' else (NMI_SYNC and INT_RDY);	-- T241
 	process(CLK, RST_N)
 	begin
 		if RST_N = '0' then

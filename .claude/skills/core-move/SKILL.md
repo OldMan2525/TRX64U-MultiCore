@@ -5,7 +5,7 @@ description: Move a core out of the shared core app (coreapp/cores, coreapp/src/
 
 # Moving a core to its own app
 
-Source of the method: the VIC-20 (T239.3 V-1..V-5) and the A1200 (T213.3). Spec: `docs/specs/T239.3-app-core-sdk.md` D55; the rule that
+Source of the method: the VIC-20 (T239.3 V-1..V-5) and the A1200 (T213.3). Spec: `docs/specs/done/T239.3-app-core-sdk.md` D55; the rule that
 a moved core leaves the old app is T239.5 D13. A core moves only when Alex says so (after his board test of the previous one); the dry run of D55
 changes nothing.
 

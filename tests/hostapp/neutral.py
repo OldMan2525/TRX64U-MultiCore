@@ -7,7 +7,7 @@ import os, re, sys, tempfile
 WORDS = re.compile(r"\b(c64|vic|vic20|sid|cia|cartridge|basic|vc-?20|amiga|atari|kernal|sprite)\b", re.I)
 OWN = ["hostapp.cc", "hostui.cc", "hostui.h", "bootcfg.cc", "bootcfg.h", "cor.cc", "cor.h", "coreboot.cc", "coreboot.h",
        "hostfs.cc", "hostfs.h", "discover.cc", "discover.h", "startcheck.cc", "startcheck.h", "listwin.h",
-       "cfw.cc", "cfw.h", "cfwicon.cc", "cfwicon.h", "fatwalk.cc", "fatwalk.h", "legacy.cc", "legacy.h", "legacy_tramp.cc",
+       "cfw.cc", "cfw.h", "cfwicon.cc", "cfwicon.h", "fatwalk.cc", "fatwalk.h", "legacy.cc", "legacy.h", "legacyhave.cc", "legacyhave.h", "drawgate.h", "legacy_tramp.cc",
        "mbr.cc", "mbr.h", "mediasniff.cc", "mediasniff.h", "mediaui.cc", "mediaui.h", "mediaglue.cc", "mediaglue.h", "fmt.cc", "fmt.h",
        "fmtconfirm.cc", "fmtconfirm.h", "fwconvert.cc", "fwconvert.h", "fwknown.cc", "fwknown.h", "known_fw.h"]
 

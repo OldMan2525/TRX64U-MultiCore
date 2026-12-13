@@ -9,6 +9,7 @@
 //
 // Everything runs through MenuCtl and the real descriptors' tasks against FakeFs; a tick is one pass of the run loop's busy step.
 #include <string>
+#include "medialabel.h"
 #include <vector>
 #include "check.h"
 #include "boardprintf.h"
@@ -95,7 +96,11 @@ struct Rig {
         m->key(KEY_F1);
         const char *drive = 0;                                           // the first drive whose empty list has the task
         for (int i = 0; !drive && i < c.desc->nmedia; i++) {
-            if (c.desc->media[i].empty_tasks && strstr(c.desc->media[i].empty_tasks, label)) drive = c.desc->media[i].name;
+            if (c.desc->media[i].empty_tasks && strstr(c.desc->media[i].empty_tasks, label)) {
+                static char shown[48];                                   // T292 D1: the row shows the name with the bus ID put in
+                media_label(&c, c.desc->media[i], shown, sizeof(shown));
+                drive = shown;
+            }
         }
         if (!drive) {
             printf("FAIL no drive has the task \"%s\"\n", label);

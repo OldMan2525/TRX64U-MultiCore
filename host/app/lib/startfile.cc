@@ -1,4 +1,5 @@
 #include "startfile.h"
+#include "bootcfg.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,7 +18,7 @@ struct KeyStats {
 static KeyStats g_k;
 static bool g_cfg_seen, g_decided;
 static uint32_t g_t_cfg, g_t_win0, g_t_win1, g_win_ms;
-static int g_cfg_n, g_cfg_def, g_cfg_direct, g_cfg_cd;
+static int g_cfg_n, g_cfg_def, g_cfg_boot;
 static char g_body[STARTREC_BODY];
 static int g_blen;
 static bool g_stored;                        // this start's block is in the file already
@@ -81,7 +82,7 @@ static void put(const char *fmt, ...)
     g_blen += n;
 }
 
-bool startrec_cfg(int n, int def, int direct, int countdown)
+bool startrec_cfg(int n, int def, int boot)
 {
     uint32_t t = cur_ms();
     if (g_cfg_seen) {
@@ -91,10 +92,9 @@ bool startrec_cfg(int n, int def, int direct, int countdown)
     g_t_cfg = t;
     g_cfg_n = n;
     g_cfg_def = def;
-    g_cfg_direct = direct;
-    g_cfg_cd = countdown;
+    g_cfg_boot = boot;
     if (g_decided) {
-        put("t=%6u ms boot.cfg read AFTER the decision: cores %d, default %d, direct %d, countdown %d\n", (unsigned)t, n, def, direct, countdown);
+        put("t=%6u ms boot.cfg read AFTER the decision: cores %d, default %d, boot %s\n", (unsigned)t, n, def, bootcfg_boot_name(boot));
         return true;
     }
     return false;
@@ -118,7 +118,7 @@ void startrec_decide(const DirectIn &in, DbReason why)
     g_body[0] = 0;
     uint32_t t = cur_ms();
     if (g_cfg_seen) {
-        put("t=%6u ms boot.cfg read: cores %d, default %d, direct %d, countdown %d%s\n", (unsigned)g_t_cfg, g_cfg_n, g_cfg_def, g_cfg_direct, g_cfg_cd,
+        put("t=%6u ms boot.cfg read: cores %d, default %d, boot %s%s\n", (unsigned)g_t_cfg, g_cfg_n, g_cfg_def, bootcfg_boot_name(g_cfg_boot),
             g_t_cfg > g_t_win0 + g_win_ms ? " (LATE: after the key window ended)" : "");
     } else {
         put("boot.cfg: not read before the decision\n");
@@ -135,10 +135,10 @@ void startrec_decide(const DirectIn &in, DbReason why)
     } else {
         put("  C=: never seen\n");
     }
-    put("input: cfg %d, direct %d, cores %d, default %d, marker %d, C= %d, fire %d, default file %d\n", in.cfg_loaded, in.direct, in.n, in.def,
+    put("input: cfg %d, boot %s, cores %d, target %d, marker %d, C= %d, fire %d, target file %d\n", in.cfg_loaded, bootcfg_boot_name(in.boot), in.n, in.target,
         in.marker, in.key_cbm, in.key_fire, (int)in.dstate);
-    put("t=%6u ms decision: %s%s\n", (unsigned)t, why == DB_START ? "START the auto core" : directboot_text(why),
-        why == DB_START ? "" : directboot_stops_countdown(why) ? " (countdown stopped)" : g_cfg_seen && g_cfg_cd <= 0 ? " (countdown is 0: the menu waits)" : " (countdown runs)");
+    put("t=%6u ms decision: %s%s\n", (unsigned)t, why == DB_START ? "START the core" : directboot_text(why, in.boot),
+        why == DB_START ? "" : " (the menu waits)");
     if (why == DB_START) {
         g_reserve = 0;
         put("t=%6u ms started by: direct start\n", (unsigned)t);
@@ -148,7 +148,7 @@ void startrec_decide(const DirectIn &in, DbReason why)
 
 void startrec_event(const char *fmt, ...)
 {
-    char l[128];
+    char l[200];                                // T297: the staging line is about 170 characters
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(l, sizeof(l), fmt, ap);

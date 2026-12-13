@@ -48,7 +48,7 @@ static int sim_key_of(const char *n)
     static const struct { const char *n; int k; } t[] = {
         { "F1", KEY_F1 }, { "F2", KEY_F2 }, { "F3", KEY_F3 }, { "F4", KEY_F4 }, { "F5", KEY_F5 }, { "F6", KEY_F6 }, { "F7", KEY_F7 }, { "F8", KEY_F8 },
         { "F12", KEY_F12 }, { "UP", KEY_UP }, { "DOWN", KEY_DOWN }, { "LEFT", KEY_LEFT }, { "RIGHT", KEY_RIGHT }, { "RETURN", KEY_RETURN },
-        { "ENTER", KEY_RETURN }, { "ESC", KEY_ESCAPE }, { "BACK", KEY_BACK }, { "BACKSPACE", KEY_BACK }, { "TAB", KEY_TAB }, { "HOME", KEY_HOME },
+        { "ENTER", KEY_RETURN }, { "CBMSPACE", KEY_CBM_SPACE }, { "ESC", KEY_ESCAPE }, { "BACK", KEY_BACK }, { "BACKSPACE", KEY_BACK }, { "TAB", KEY_TAB }, { "HOME", KEY_HOME },
         { "END", KEY_END }, { "PGUP", KEY_PAGEUP }, { "PGDN", KEY_PAGEDOWN }, { "DEL", KEY_DELETE }, { "SPACE", KEY_SPACE },
     };
     for (auto &e : t) { if (!strcasecmp(e.n, n)) return e.k; }

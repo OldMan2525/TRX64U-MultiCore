@@ -526,7 +526,7 @@ void hc_fo_recheck(const HcFoEnv &e, int sel)
     if (hc_is_full(path)) {                              // a .cfw or a large .cor (cfw_probe reads both)
         static CfwInfo cw;
         FileSource s(path);
-        cfw_result_t r = s.ok() ? cfw_probe(s, CFW_IDCODE_XC7A50T, cw) : CFW_ERR_IO;
+        cfw_result_t r = s.ok() ? cfw_probe(s, cfw_host_idcode(), cw) : CFW_ERR_IO;
         if (r != CFW_OK) {
             hc_fo_refuse_full(r, t, sizeof(t), &tone);
             note(e, t, tone);

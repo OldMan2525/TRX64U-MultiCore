@@ -26,7 +26,15 @@ void hostcfg_install(const HostCfgIo *io);
 
 // The ConfigBackend functions, public for the test.
 int  hostcfg_load(ConfigStore *s);
-void hostcfg_save(ConfigStore *s);
+// Writes the store's section into the file; false when nothing landed (the file could not be read at this boot, the section or the file would not fit,
+// the write failed). The backend's save is this without the answer.
+bool hostcfg_save(ConfigStore *s);
+
+// T294 D6: false when host.cfg could not be read although it may exist (nothing is written then): a mark kept there cannot be trusted or written.
+bool hostcfg_available(void);
+// T294 D9: true when host.cfg did not exist when this boot read it (the io said "no file"): the first start of a host on this flash, a new installation. An
+// update of an installed host keeps the file (the installer writes /Flash/boot.cfg only, never /Flash/trx), so it is false then.
+bool hostcfg_is_new(void);
 
 // The board's io (FileManager on /Flash); installs itself with hostcfg_install.
 void hostcfg_install_board(void);

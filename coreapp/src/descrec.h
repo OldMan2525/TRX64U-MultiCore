@@ -158,7 +158,7 @@
 #ifndef DR_TASKS
 #define DR_TASKS 64
 #endif
-#define DR_MEDIA 6
+#define DR_MEDIA 7
 #ifndef DR_FTYPES
 #define DR_FTYPES 32
 #endif

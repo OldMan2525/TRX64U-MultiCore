@@ -319,7 +319,7 @@ static bool serve_one(CoreCtx *c)
     if (!(st & 1)) {
         return false;
     }
-    int u = (st >> 2) & 1;
+    int u = (st >> 2) & (s->nunits > 2 ? 3 : 1);
     bool wr = (st & 2) != 0;
     uint32_t lba = 0;
     for (int i = 3; i >= 0; i--) {

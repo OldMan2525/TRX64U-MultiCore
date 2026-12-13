@@ -1,4 +1,4 @@
-// The .txp app patch, read side (T271 D3, D7, D8, D10, D13). A .txp carries the patched application of a vendor firmware and names the bitstream it runs on by
+// The .txp app patch, read side (T271 D3, D7, D8, D10, D13) and the writer for a patch made on the board (T292 P2). A .txp carries the patched application of a vendor firmware and names the bitstream it runs on by
 // SHA-256, never carries one. Format: tools/txp_pack.py (its docstring) and the spec's "The file as decided". Pure code: the bytes come through a CorSource, so the
 // same reader runs in tests/hostapp/test_txp.cc and on the board over a file.
 #ifndef HOST_TXP_H
@@ -57,6 +57,15 @@ txp_result_t txp_verify_app(CorSource &src, const TxpInfo &ti, txp_progress_t pr
 
 // SHA-256 of `len` bytes at `off` (a .bit file inside a firmware image), lower-case hex. False when the source cannot be read.
 bool txp_sha_range(CorSource &src, uint32_t off, uint32_t len, char out[65], txp_progress_t progress = 0, void *ctx = 0);
+
+// T292 P2: a .txp made from `app_len` bytes at `app_off` of `src` (the application of a firmware file WITHOUT its 12-byte record header, D13) and the fields of `ti`:
+// name, version, author, base_product, base_version, esp_version (esp_tested and app_commit when set) and bits[0..nbits). The file goes to "<dst>.part", is read back and compared,
+// and replaces `dst` only then (an existing `dst` is removed after the check). progress as above; a non-zero return stops with TXW_ERR_CANCEL and leaves nothing behind.
+typedef enum { TXW_OK = 0, TXW_ERR_FIELD, TXW_ERR_READ, TXW_ERR_WRITE, TXW_ERR_ROOM, TXW_ERR_VERIFY, TXW_ERR_CANCEL } txp_write_t;
+struct FoFs;
+txp_write_t txp_write(FoFs &fs, CorSource &src, uint32_t app_off, uint32_t app_len, const TxpInfo &ti, const char *dst, txp_progress_t progress = 0, void *ctx = 0);
+const char *txp_write_str(txp_write_t r);
+bool txp_text_ok(const char *s);                  // a text field: 1 to 63 printable ASCII characters
 
 // A core entry fits when the SHA-256 of its bitstream is one of the patch's `bits` (the IDCODE is information only, D7).
 bool txp_fits(const TxpInfo &ti, const char *bit_sha);

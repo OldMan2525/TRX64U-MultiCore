@@ -199,6 +199,11 @@ op = "sectors.eject"
 bind = [ { arg = "unit", int = 1 } ]
 
 [[task]]
+label = "Eject HD2"
+op = "sectors.eject"
+bind = [ { arg = "unit", int = 2 } ]
+
+[[task]]
 label = "Create blank ADF"
 op = "disk.create"
 bind = [ { arg = "path", text = true }, { arg = "format", str = "adf" }, { arg = "name", str = "" } ]
@@ -221,6 +226,15 @@ pick_label = "Use this folder"
 label = "Mount folder as HD1"
 op = "sectors.mount_folder"
 bind = [ { arg = "path", text = true }, { arg = "unit", int = 1 } ]
+ask = "Size of the disk in GB"
+ask_state = "sectors.folder.offer"
+pick_dir = true
+pick_label = "Use this folder"
+
+[[task]]
+label = "Mount folder as HD2"
+op = "sectors.mount_folder"
+bind = [ { arg = "path", text = true }, { arg = "unit", int = 2 } ]
 ask = "Size of the disk in GB"
 ask_state = "sectors.folder.offer"
 pick_dir = true
@@ -288,6 +302,16 @@ mount = "Mount HD1"
 empty_tasks = "Mount folder as HD1"
 mounted_tasks = "Mount folder as HD1"
 
+[[media]]
+name = "HD2"
+state = "amiga.hd2.image"
+eject_op = "sectors.eject"
+eject_bind = [ { arg = "unit", int = 2 } ]
+exts = ".hdf"
+mount = "Mount HD2"
+empty_tasks = "Mount folder as HD2"
+mounted_tasks = "Mount folder as HD2"
+
 # ---- file types
 [[filetype]]
 ext = ".adf"
@@ -323,6 +347,10 @@ ext = ".hdf"
   label = "Mount HD1"
   op = "sectors.mount"
   bind = [ { arg = "path", file = true }, { arg = "unit", int = 1 } ]
+  [[filetype.action]]
+  label = "Mount HD2"
+  op = "sectors.mount"
+  bind = [ { arg = "path", file = true }, { arg = "unit", int = 2 } ]
 
 # ---- the machine's own tables
 [[reset_write]]
@@ -485,7 +513,7 @@ max_dirty_ms = 5000
 
 [sector_media]
 prefix = "HD"
-nunits = 2
+nunits = 3
 mount_reg = 0x180
 mount_step = 8
 feat_reg = 0xC

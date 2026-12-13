@@ -229,35 +229,43 @@ void hc_pos_text(char *b, int n, int first, int total, int rows)
 
 void hc_menu_texts(int first, int total, HcMenuTexts *t)
 {
-    snprintf(t->sub, sizeof(t->sub), hc_cfg().direct ? "Pick a core." : "Pick a core. The auto entry starts when the countdown ends.");
+    snprintf(t->sub, sizeof(t->sub), "Pick a core.");
     t->hint_on = total == 0;
     snprintf(t->hint, sizeof(t->hint), "%s", HC_NO_CORES_HINT);
     hc_pos_text(t->pos, sizeof(t->pos), first, total, hc_nav_menu_rows());
 }
 
-void hc_countdown_texts(HcCountdownTexts *t)
+// T290 D10: the status line of the boot menu names what RETURN starts the selected entry with: the config hc_entry_start_config() gives (the one the start
+// arms), a patch by its name and version. "" for a plain start. Cut by hand: the RISC-V image's printf ignores a precision.
+void hc_entry_auto_text(int i, char *out, size_t n)
 {
-    const BootCfg &cfg = hc_cfg();
-    // T135 D12: with direct boot on the line says nothing useful; it comes back when direct boot goes off.
-#ifndef TRX_CD_ALWAYS
-    t->visible = !cfg.direct;
-#else
-    t->visible = true;
-#endif
-    if (!hc_cd_running()) {
-        snprintf(t->text, sizeof(t->text), "%s", hc_cd_dead() ? "Countdown stopped" : (cfg.countdown && cfg.def >= 0 ? "Waiting for the auto core's medium" : "No countdown"));
-    } else {
-        int left = (int)(hc_cd_left_ms(hc_now_ms()) + 999) / 1000;
-        if (left < 0) {
-            left = 0;
+    out[0] = 0;
+    char dc[CONFIG_NAME_MAX + 1];
+    if (i < 0 || i >= hc_cfg().n || !hc_startable(i)) {
+        return;
+    }
+    hc_entry_start_config_known(i, dc, (int)sizeof(dc));                 // per cursor move: no file read, no hash (the start resolves fully)
+    if (!dc[0]) {
+        return;
+    }
+    char nm[48];
+    const int pr = hc_txp_defcfg(dc) ? hc_txp_find(hc_txp_defcfg_file(dc)) : -1;
+    if (hc_txp_defcfg(dc)) {
+        if (pr < 0) {
+            return;
         }
-        snprintf(t->text, sizeof(t->text), "Starting %s in %d s", cfg.e[cfg.def].name, left);
+        snprintf(nm, sizeof(nm), "patch %s %s", hc_txp(pr).ti.name, hc_txp(pr).ti.version);
+    } else {
+        snprintf(nm, sizeof(nm), "%s", dc);
     }
-    t->pct = 0;
-    if (hc_cd_running() && cfg.countdown) {
-        int32_t left = hc_cd_left_ms(hc_now_ms());
-        t->pct = left <= 0 ? 0 : (int)((int64_t)left * 100 / (cfg.countdown * 1000));
+    if (strlen(nm) > 28) {
+        int k = 25;
+        while (k > 0 && ((unsigned char)nm[k] & 0xC0) == 0x80) {        // not inside a UTF-8 character
+            k--;
+        }
+        strcpy(nm + k, "...");
     }
+    snprintf(out, n, "RETURN starts with: %s", nm);
 }
 
 void hc_edit_texts(int first, HcEditTexts *t)
@@ -290,6 +298,8 @@ bool hc_browse_sel_file(char *path, int n)
     join(path, n, v.bpath, v.bl[v.bsel].name);
     return true;
 }
+
+static bool sel_apponly(const char *path);
 
 // T111 Q1: the File Browser lists every file; only the types the boot menu takes (.cor, .cfw, a large .cor) can be added or started.
 bool hc_browse_sel_bundle(char *path, int n)
@@ -364,7 +374,8 @@ const char *hc_edit_foot(void)
 {
     const HcNav &v = hc_nav();
     const bool has = v.sel >= 0 && v.sel < hc_cfg().n && hc_cfgov_count(hc_cfg().e[v.sel].path) > 0;
-    return hc_foot(has ? HCF_EDIT : HCF_EDIT_PLAIN);
+    const char *base = hc_foot(has ? HCF_EDIT : HCF_EDIT_PLAIN);
+    return base;                                              // T296 D3: no paging keys in the editor's foot (Page Down / Page Up work, the manual names them; its + and - move an entry)
 }
 
 // The footer of the boot menu: "RIGHT configs" on every row but a foreign firmware (T198 D9 gave it to rows with configs; T224 D1 changed it).
@@ -373,27 +384,11 @@ const char *hc_menu_foot(void)
     const HcNav &v = hc_nav();
     const bool has = v.sel >= 0 && v.sel < hc_cfg().n && hc_ecfg_ok(v.sel);      // T224 D1, T223 D4: RIGHT opens the overlay on every row but a foreign firmware (the rescue row)
     const char *base = hc_foot(has ? HCF_MENU : HCF_MENU_PLAIN);
-    static char nocd[320];
-    if (hc_cfg().direct) {                                   // direct boot: no countdown runs, so the footer does not talk about one
-        snprintf(nocd, sizeof(nocd), "%s", base);
-        char *cut = strstr(nocd, "any key stops the countdown");
-        if (cut) {
-            while (cut > nocd && cut[-1] == ' ') {
-                cut--;
-            }
-            *cut = 0;
-        }
-        base = nocd;
-    }
     if (hc_cfg().n <= hc_nav_menu_rows()) {
         return base;
     }
     static char buf[320];                                     // T209 D7: a menu longer than its window names its paging keys
-    char dn[16], up[16];
-    hc_key_name(HCX_MENU, HCA_MENU_PAGE_DOWN, dn, sizeof(dn));
-    hc_key_name(HCX_MENU, HCA_MENU_PAGE_UP, up, sizeof(up));
-    snprintf(buf, sizeof(buf), "%s    %s/%s page", base, dn, up);
-    return buf;
+    return hc_foot_page(buf, sizeof(buf), base, HCX_MENU);
 }
 
 static const char *browse_foot_base(void)
@@ -413,7 +408,7 @@ static const char *browse_foot_base(void)
         return hc_foot(HCF_BR_MEDIA);
     }
     if (hc_browse_sel_bundle(path, sizeof(path))) {
-        return cfw_is_name(path) ? hc_foot(HCF_BR_CFW) : (hc_is_backup_cor(path) ? hc_foot(HCF_BR_BACKUP) : hc_foot(hc_cfgov_count(path) > 0 ? HCF_BROWSE : HCF_BROWSE_PLAIN));
+        return cfw_is_name(path) ? hc_foot(sel_apponly(path) ? HCF_BR_PATCH : HCF_BR_CFW) : (hc_is_backup_cor(path) ? hc_foot(HCF_BR_BACKUP) : hc_foot(hc_cfgov_count(path) > 0 ? HCF_BROWSE : HCF_BROWSE_PLAIN));
     }
     if (v.bsel >= 0 && v.bsel < v.bn && v.bl[v.bsel].dir) {
         return strcmp(v.bl[v.bsel].name, "..") ? hc_foot(HCF_BR_DIR) : hc_foot(HCF_BR_PLAIN);
@@ -433,11 +428,7 @@ const char *hc_browse_foot(void)
     if (hc_browse_nrows() <= hc_nav_browse_rows() || hc_fo_replace_pending()) {
         return base;
     }
-    char dn[16], up[16];
-    hc_key_name(HCX_BROWSE, HCA_BROWSE_PAGE_DOWN, dn, sizeof(dn));
-    hc_key_name(HCX_BROWSE, HCA_BROWSE_PAGE_UP, up, sizeof(up));
-    snprintf(buf, sizeof(buf), "%s    %s/%s page", base, dn, up);
-    return buf;
+    return hc_foot_page(buf, sizeof(buf), base, HCX_BROWSE);
 }
 
 // the panel's probe cache: keyed by the row and the generation of the list
@@ -448,6 +439,7 @@ uint32_t g_bci_gen;
 int g_bci_res;
 CfwInfo g_bcw;
 int g_bcw_res;
+bool g_bcw_apponly;                                              // the .cfw/.ue2 holds an application and no bitstream (T292 P2)
 int g_bcw_origin;
 char g_bcw_mver[24];                                  // T254: a large .cor's manifest version, "" for a .cfw/.ue2
 MediaInfo g_mi;
@@ -482,7 +474,8 @@ static void probe_full(const char *path)
     }
     CorSource *s = open_src(path);
     g_bci_res = COR_ERR_IO;                                            // this row is no .cor: the .cor reading of the last row does not stay valid for it
-    g_bcw_res = s ? cfw_probe(*s, CFW_IDCODE_XC7A50T, g_bcw) : CFW_ERR_IO;
+    g_bcw_res = s ? cfw_probe(*s, cfw_host_idcode(), g_bcw) : CFW_ERR_IO;
+    g_bcw_apponly = g_bcw_res == CFW_ERR_NO_BIT && cfw_probe_app_only(*s, g_bcw) == CFW_OK;       // T292 P2: an application only: P makes a patch of it
     g_bcw_origin = COR_ORIGIN_TRX;
     g_bcw_mver[0] = 0;
     if (s && g_bcw_res == CFW_OK && g_bcw.from_cor) {                 // T137 D1: who made this .cor
@@ -509,10 +502,17 @@ static void probe_cor(const char *path)
     }
     CorSource *s = open_src(path);
     g_bcw_res = CFW_ERR_IO;
+    g_bcw_apponly = false;
     g_bci_res = s ? cor_probe(*s, g_bci) : COR_ERR_IO;
     delete s;
     g_bci_for = hc_nav().bsel;
     g_bci_gen = hc_nav().gen;
+}
+
+static bool sel_apponly(const char *path)
+{
+    probe_full(path);
+    return g_bcw_apponly;
 }
 
 void hc_browse_probe(HcBrowseProbe *p)
@@ -638,6 +638,19 @@ static void panel_full(HcPanel *p, const char *path)
 {
     char t[96];
     probe_full(path);
+    if (g_bcw_apponly) {
+        for (int i = 0; i < 7; i++) {
+            p->kv_vis[i] = false;
+        }
+        p->msg_vis = false;
+        p->err_vis = true;
+        cell(&p->title, "An application only, no bitstream", HCT_INK);
+        char az[24];
+        ui_size_text(az, sizeof(az), g_bcw.app_len);
+        snprintf(t, sizeof(t), "A patch for a vendor firmware\n(%s application)\nP writes a .txp for a core of the menu", az);
+        cell(&p->err, t, HCT_OK);
+        return;
+    }
     bool usable = g_bcw_res == CFW_OK;
     for (int i = 0; i < 7; i++) {
         p->kv_vis[i] = usable;
@@ -889,21 +902,14 @@ void hc_wifi_texts(HcWifiTexts *t)
 // ---- the settings page ----------------------------------------------------------------------------------------------------------------------------
 const char *hc_set_name(int kind)
 {
-    static const char *const id[] = { "direct", "auto", "secs", "hdmi", "protect", "wifi", "ftp", "esp", "cores", "report", "av", "avcol" };
-    return kind >= 0 && kind < 12 ? hc_item_title("settings", id[kind]) : "";
+    static const char *const id[] = { "boot", "hdmi", "protect", "wifi", "ftp", "esp", "cores", "report", "av", "avcol", "setup" };
+    return kind >= 0 && kind < SK_COUNT ? hc_item_title("settings", id[kind]) : "";
 }
 
 int hc_set_kinds(int *k)
 {
-    const BootCfg &cfg = hc_cfg();
     int n = 0;
-    k[n++] = SK_DIRECT;
-    if (!cfg.direct) {
-        k[n++] = SK_AUTO;
-        if (cfg.countdown > 0) {
-            k[n++] = SK_SECS;
-        }
-    }
+    k[n++] = SK_BOOT;
     k[n++] = SK_HDMI;
     k[n++] = SK_AV;
     k[n++] = SK_AVCOL;
@@ -914,6 +920,7 @@ int hc_set_kinds(int *k)
     k[n++] = SK_FTP;
     k[n++] = SK_ESP;
     k[n++] = SK_CORES;
+    k[n++] = SK_SETUP;                           // T294 D6
     k[n++] = SK_REPORT;
     return n;
 }
@@ -927,21 +934,12 @@ void hc_set_row_text(int kind, const char *&name, char (&v)[64], const char *&he
     help = "";
     v[0] = 0;
     switch (kind) {
-    case SK_DIRECT:
-        name = hc_set_name(SK_DIRECT);
-        snprintf(v, sizeof(v), "%s", cfg.direct ? "on" : "off");
-        help = cfg.direct ? "The auto core starts at power-on without the menu. C= or fire on port 1 at power-on shows the menu."
-                          : "Menu first; the autostart below decides about the auto core.";
-        break;
-    case SK_AUTO:
-        name = hc_set_name(SK_AUTO);
-        snprintf(v, sizeof(v), "%s", cfg.countdown > 0 ? "on" : "off");
-        help = "On: the menu starts the auto core by itself after the delay. Any key stops the countdown.";
-        break;
-    case SK_SECS:
-        name = hc_set_name(SK_SECS);
-        snprintf(v, sizeof(v), "%d s", cfg.countdown);
-        help = "1 to 60 seconds. LEFT/RIGHT change it by one.";
+    case SK_BOOT:
+        name = hc_set_name(SK_BOOT);
+        snprintf(v, sizeof(v), "%s", bootcfg_boot_name(cfg.boot));
+        help = cfg.boot == BOOT_AUTO ? "Auto: the auto core starts at power-on, with its auto config. C= or fire on port 1 at power-on shows the menu."
+             : cfg.boot == BOOT_LAST ? "Last: the core that was started last starts at power-on, with the config it had. C= or fire on port 1 at power-on shows the menu."
+                                     : "Menu: the boot menu comes up at power-on. Nothing starts until you choose.";
         break;
     case SK_HDMI: {
         name = hc_set_name(SK_HDMI);
@@ -1000,6 +998,11 @@ void hc_set_row_text(int kind, const char *&name, char (&v)[64], const char *&he
         snprintf(v, sizeof(v), "open");
         help = "Each core's folder, its ROM files and saves; what belongs to no core and what is there twice. Deletes the files that belong to no core.";
         break;
+    case SK_SETUP:
+        name = hc_set_name(SK_SETUP);
+        snprintf(v, sizeof(v), "open");
+        help = "The setup wizard of the first start: System Mode, the core folders, the ROMs of each core, the boot menu and the configs. RETURN opens it; ESC ends it on any page.";
+        break;
     case SK_REPORT:
         name = hc_set_name(SK_REPORT);
         snprintf(v, sizeof(v), "%s", g_rep_last[0] ? g_rep_last : "write to SD/USB");
@@ -1011,8 +1014,6 @@ void hc_set_row_text(int kind, const char *&name, char (&v)[64], const char *&he
 bool hc_set_toggle_state(int kind)
 {
     switch (kind) {
-    case SK_DIRECT: return hc_cfg().direct;
-    case SK_AUTO: return hc_cfg().countdown > 0;
     case SK_PROTECT: return flashprot_enabled();
     case SK_FTP: return ftp_state_now().on;
     }
@@ -1021,14 +1022,14 @@ bool hc_set_toggle_state(int kind)
 
 const char *hc_set_key_name(int kind)
 {
-    static const char *const n[] = { "settings.direct", "settings.auto", "settings.secs", "settings.hdmi", "settings.protect", "settings.wifi", "settings.ftp",
-                                     "settings.esp", "settings.cores", "settings.report", "settings.av", "settings.avcol" };
-    return kind >= 0 && kind < 12 ? n[kind] : "";
+    static const char *const n[] = { "settings.boot", "settings.hdmi", "settings.protect", "settings.wifi", "settings.ftp",
+                                     "settings.esp", "settings.cores", "settings.report", "settings.av", "settings.avcol", "settings.setup" };
+    return kind >= 0 && kind < SK_COUNT ? n[kind] : "";
 }
 
 int hc_set_kind_of(const char *key)
 {
-    for (int k = 0; k < 12; k++) {
+    for (int k = 0; k < SK_COUNT; k++) {
         if (!strcmp(key, hc_set_key_name(k))) {
             return k;
         }
@@ -1134,9 +1135,6 @@ int dump_menu(char *out, int cap)
     hc_menu_texts(hc_nav().mfirst, cfg.n, &t);
     o.add("page menu|%s|%s\n", hc_page_title("menu"), hc_foot(HCF_MENU));
     o.add("  sub|%s\n  hint|%s|%s\n  pos|%s\n", t.sub, t.hint, t.hint_on ? "shown" : "hidden", t.pos);
-    HcCountdownTexts cd;
-    hc_countdown_texts(&cd);
-    o.add("  countdown|%s|%s|%d\n", cd.text, cd.visible ? "shown" : "hidden", cd.pct);
     for (int i = 0; i < cfg.n; i++) {
         HcEntryRow r;
         if (hc_row_entry(i, true, &r)) {
@@ -1255,7 +1253,8 @@ int dump_cores(char *out, int cap)
     o.add("  head|%s|%s\n", h, tone_name(ht));
     for (int i = 0; i < hc_cm_lines(); i++) {
         int tone;
-        const char *l = hc_cm_line(i, &tone);
+        char fl[HC_CM_LINE + 8];
+        const char *l = hc_cm_flat(i, &tone, fl, sizeof(fl));
         o.add("  line %d|%s|%s\n", i, l, tone_name(tone));
     }
     int mt;

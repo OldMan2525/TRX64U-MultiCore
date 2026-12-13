@@ -24,6 +24,7 @@ built: cores/c64u) are never planned.
 plan.json (version 1):
   head, base{commit, source}, all (no base: everything), changed (number of code files), branch, scope ("full" | "branch"),
   fundamental (bool: the full benches run, D2.6), tests (bool: the application tests changed, D4), docs_only (bool: only documentation changed, D2.1),
+  version_only (bool: T293, only version files changed - no test job runs),
   host, aux (bool), dfx[], large[] (named cores), apps{host, core, ultimate},
   lanes{host, dfx[], large[]} (T100 D10: the lanes whose triggers fired, see lanes_of),
   package{cor[], cfw[] (everything the package carries; it is published whole), fresh[] (those whose content moves)},
@@ -83,6 +84,39 @@ def changed_names(base, head, specs):
     if not specs:
         return set()
     return set(p for p in git("diff", "--name-only", "--no-renames", "-z", base, head, "--", *specs).split("\0") if p)
+
+
+VERSION_FILES = ("bundle.toml", "host-app/version.toml", "coreapp/version.toml", "contract/version.toml")
+
+
+def without_version_line(text):
+    """a TOML file without its top-level `version` line"""
+    out, top = [], True
+    for l in text.splitlines():
+        top = top and not l.lstrip().startswith("[")
+        if not (top and re.match(r"^version\s*=", l)):
+            out.append(l)
+    return out
+
+
+def is_version_only(base, head, all_changed):
+    """T293 D2 (decided by the coordinator 2026-12-11, Alex informed): the push changes version files and nothing but them. A version file is one of the four
+    VERSION_FILES, a cores/<id>/core.toml or a large core's cores/<id>/mono/core.toml, and counts only when it differs in its top-level `version` line alone
+    (coreapp/version.toml also holds base_api: a change there is no version bump). Documentation rides along: it is an input of the package (the ROMS.txt
+    from the manual, the manual chapters of a core delivery, LICENSE and api.md of the SDK), so the lanes rebuild and pack it, but no test reads it
+    (is_noncode). Every other changed path, a new or removed version file, or no change at all makes the push ordinary."""
+    if not all_changed:
+        return False
+    seen = False
+    for p in sorted(all_changed):
+        if p in VERSION_FILES or re.fullmatch(r"cores/[^/]+/(mono/)?core\.toml", p):
+            both = [subprocess.run(["git", "-C", ROOT, "show", "%s:%s" % (r, p)], capture_output=True, text=True) for r in (base, head)]
+            if any(x.returncode for x in both) or without_version_line(both[0].stdout) != without_version_line(both[1].stdout):    # or missing on one side: new or removed
+                return False
+            seen = True
+        elif not is_noncode(p):
+            return False
+    return seen
 
 
 def changed_code(base, head, specs):
@@ -290,10 +324,12 @@ def make(base, head, source, files_out=None, branch=None):
     branch = branch or os.environ.get("CI_BRANCH") or os.environ.get("GITHUB_REF_NAME") or git("rev-parse", "--abbrev-ref", "HEAD").strip()
     scoped = not full_scope(branch)
     docs_only = False
+    version_only = False
     if not everything:
-        all_changed = set(p for p in git("diff", "--name-only", "-z", base, head).split("\0") if p)
+        all_changed = set(p for p in git("diff", "--name-only", "--no-renames", "-z", base, head).split("\0") if p)
         changed = set(p for p in all_changed if not is_noncode(p))
         docs_only = bool(all_changed) and not changed
+        version_only = is_version_only(base, head, all_changed)
         if docs_only:
             notes.append("only documentation changed (docs/, specs, TODO, *.md): no stage is triggered (D2.1)")
     targets, reason = set(), {}
@@ -444,7 +480,7 @@ def make(base, head, source, files_out=None, branch=None):
     # T264 S3: the optional interpreter's own tests run only when it or they change (lint group rtlchk); no lane or lint leg runs it as a gate
     rtlchk = everything or bool(changed_code(base, head, ["tools/rtl_check.py", "tests/rtl_check"]))
     plan = {
-        "version": 1, "branch": branch, "scope": "branch" if scoped else "full", "fundamental": fundamental, "tests": tests, "rtlchk": rtlchk, "docs_only": docs_only, "head": head if re.match(r"^[0-9a-f]{40}$", head) else git("rev-parse", head).strip(),
+        "version": 1, "branch": branch, "scope": "branch" if scoped else "full", "fundamental": fundamental, "tests": tests, "rtlchk": rtlchk, "docs_only": docs_only, "version_only": version_only, "head": head if re.match(r"^[0-9a-f]{40}$", head) else git("rev-parse", head).strip(),
         "base": {"commit": base, "source": source}, "all": everything, "changed": len(changed),
         "host": host, "aux": "aux" in targets, "dfx": named_dfx, "large": named_large,
         "apps": {"host": "app:host" in targets, "core": "app:core" in targets, "ultimate": "app:ultimate" in targets},

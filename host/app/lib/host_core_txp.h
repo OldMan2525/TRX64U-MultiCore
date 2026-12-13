@@ -45,13 +45,32 @@ struct HcPatchRow {
 int hc_entry_patches(int i, HcPatchRow *rows, int max);
 int hc_entry_patch_count(int i);                    // the same count, cheap (the badge, RIGHT on the row)
 // The start config an entry's default gives (T198 D8 and S5, S8): the default config as it is, or "" when the default is a patch that is not registered any more or
-// does not fit the entry's firmware now (the countdown and the direct boot start plain).
+// does not fit the entry's firmware now (Auto and RETURN start with it).
 void hc_entry_start_config(int i, char *out, int cap);
+void hc_entry_start_config_known(int i, char *out, int cap);   // T290 D10: the same from the known patch rows only (no file read, no hash)
+// T290 D8: `def` (a config name, "" = none, "@<file>" a patch) as entry i can start with it now: the name when it is a plain config or a patch that fits, else "".
+void hc_entry_config_resolve(int i, const char *def, char *out, int cap);
+// T290 D8: what a power-on starts. BOOT_AUTO: the default entry with its auto config; BOOT_LAST: the entry recorded last with the config it started with;
+// BOOT_MENU: nothing. The entry index, -1 for none (Last: nothing recorded or no entry of that path), cfgout the config to start with.
+int hc_boot_target(char *cfgout, int cap);
+const char *hc_boot_wanted_config(void);                // the config hc_boot_target starts with before it is checked against the files ("@<file>" a patch)
+
+// ---- the base of a new patch (T292 P2) ------------------------------------------------------------------------------------------------------------
+// P on a .ue2/.cfw that holds an application only writes a .txp; the patch names the bitstream of the core the person picks. The firmware entries of the boot menu a patch can be
+// made for (hc_efull: a .cfw/.ue2, or a large .cor that is a converted or backed-up vendor firmware), at most max entry indexes, returns the count.
+int hc_patch_cores(int *entries, int max);
+// What entry `entry` gives the patch: the IDCODE and SHA-256 of its bitstream (bit), and the product and version the firmware names itself ("Commodore", "1.2.1"; "" when it says none).
+// False when the entry cannot be read or its bitstream cannot be hashed (*why says what).
+bool hc_patch_base(int entry, TxpBit *bit, char *product, int pcap, char *version, int vcap, const char **why);
+// The file name a patch made from `source_path` is registered under in HC_TXP_DIR: its stem, plain ASCII, at most HC_TXP_FILE_MAX characters with ".txp".
+void hc_patch_file_name(const char *source_path, char *out, int cap);
+// The name and version a file name gives ("prkl-1.2.1s2p19.ue2" -> "prkl", "1.2.1s2p19"; no digit after a '-' or '_': the whole stem is the name, the version is empty).
+void hc_patch_name_version(const char *source_path, char *name, int ncap, char *version, int vcap);
 
 // ---- the start --------------------------------------------------------------------------------------------------------------------------------
 // What a start with the patch `file` on entry `path` needs, checked from the files as they are now: the patch file parses, the entry is a full firmware and its
 // bitstream is one the patch names (the stored hash while the file is unchanged since adding, else the file is hashed). *why says what is wrong (the start refuses).
-// The application's own SHA-256 is checked by the staging (legacy_stage) while it reads the file.
+// The application's own SHA-256 was checked when the patch was registered; a start does not hash it again (T297 D14).
 bool hc_patch_prepare(const char *entry_path, const char *file, TxpInfo *ti, char *path, int pcap, const char **why);
 
 // ---- the ESP32 (D2, D8, D16) ----------------------------------------------------------------------------------------------------------------------
@@ -76,10 +95,11 @@ struct HcEspAsk {
 void hc_patch_esp(const char *file, HcEspAsk *out);
 // The answer: yes remembers the pair and writes it (HCR_OK / HCR_SAVE_FAILED of host_core.h as 0 / 2; 1 is for a refusal); no remembers nothing.
 int hc_patch_esp_answer(const char *file, bool yes);
-// The page of the question (T271 D2, D8): the screen draws it, Y boots and N goes back; hostui.cc runs the key loop, so the countdown and RETURN ask the same.
+// The page of the question (T271 D2, D8): the screen draws it, Y boots and N goes back; hostui.cc runs the key loop, so the direct boot and RETURN ask the same.
 struct HcPage;
 void hc_patch_esp_page(HcPage *pg, const HcEspAsk &q);
 // An entry's default config is a patch: whether the question is due before the start (the direct boot goes through the menu then). False for any other default.
 bool hc_entry_default_asks(int i);
+bool hc_config_asks(const char *cfg);                  // T290 D8: the same for a resolved config name (the entry Last starts)
 
 #endif

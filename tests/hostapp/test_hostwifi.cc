@@ -10,6 +10,7 @@
 #include "host_core_job.h"
 #include "host_core.h"
 #include "keyboard.h"
+#include "listwin.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,7 +28,7 @@ static std::vector<std::string> g_log;                      // the record of the
 static WifiNetStatus g_st;
 static WifiNetCfg g_cfg;
 static bool g_cfg_ok = true;
-static WifiNetAp g_aps[4];
+static WifiNetAp g_aps[HCW_PICK_MAX];
 static int g_naps = 3;
 static int g_rescans, g_ap_calls;
 const char *const wifi_auth_names[WIFI_AUTH_N] = { "Open", "WEP", "WPA PSK", "WPA2 PSK", "WPA/WPA2 PSK", "WPA2 Enterprise", "WPA3 PSK", "WPA2/WPA3 PSK", "WAPI PSK" };
@@ -262,6 +263,7 @@ static std::vector<Scn> scenarios()
     v.push_back({ "scan_wpa_password_cancel", HCA_WIFI_SCAN, 0, 's', false, cat({ RET }, cat(typed("sec"), { ESC, ESC })), 0 });
     v.push_back({ "scan_rescan_then_esc", HCA_WIFI_SCAN, 0, 's', false, { 'r', DN, ESC }, 0 });
     v.push_back({ "scan_paging", HCA_WIFI_SCAN, 0, 's', false, { '+', '-', UP, DN, DN, DN, ESC }, 0 });
+    v.push_back({ "scan_many_paging", HCA_WIFI_SCAN, 0, 's', false, { '+', '+', '+', '-', '-', '-', ESC }, 0 });                // T296 S5: 30 access points, the list shows 10: + and - page by the window
     v.push_back({ "scan_disconnect", HCA_WIFI_SCAN, 0, 's', false, { 'd' }, 0 });
     v.push_back({ "scan_forget_armed", HCA_WIFI_SCAN, 0, 's', false, { 'f', 'f' }, 0 });
     v.push_back({ "scan_forget_cancelled", HCA_WIFI_SCAN, 0, 's', false, { 'f', DN, ESC }, 0 });
@@ -283,6 +285,15 @@ static std::vector<Scn> scenarios()
 static void run_one(const Scn &s, bool stepped, std::string *out)
 {
     reset_world();
+    if (!strcmp(s.name, "scan_many_paging")) {                // T296 S5: more access points than the list shows
+        for (int i = 0; i < 30; i++) {
+            snprintf(g_aps[i].ssid, sizeof(g_aps[i].ssid), "AP %02d", i);
+            snprintf(g_aps[i].name, sizeof(g_aps[i].name), "AP %02d", i);
+            g_aps[i].rssi = (int8_t)(-40 - i);
+            g_aps[i].auth = 3;
+        }
+        g_naps = 30;
+    }
     g_log.clear();
     R.script = s.script;
     R.at = 0;
@@ -318,6 +329,26 @@ static void run_one(const Scn &s, bool stepped, std::string *out)
     char b[100];
     snprintf(b, sizeof(b), "result|%d|keys_left=%d|esc_fallback=%d", r, (int)(s.script.size() - R.at), g_fallbacks);
     g_log.push_back(b);
+    if (!strcmp(s.name, "scan_many_paging")) {                // the pick pages say sel / first: the model (listwin_page over the 10 rows the rig shows) says the same, one page per key
+        int sel = 0, first = 0, at = 0, seen = 0, top = 0;
+        const int keys[] = { 0, 1, 1, 1, -1, -1, -1 };          // the draw before any key, then '+' '+' '+' '-' '-' '-'
+        for (auto &l : g_log) {
+            const char *q = l.compare(0, 5, "pick|") == 0 ? strstr(l.c_str(), "n=30 sel=") : 0;
+            if (!q) {
+                continue;
+            }
+            int gs = -1, gf = -1;
+            sscanf(q, "n=30 sel=%d first=%d", &gs, &gf);
+            if (at > 0 && at < 7) {
+                listwin_page(&sel, &first, 30, 10, keys[at]);
+            }
+            CHECK(gs == sel && gf == first);
+            top = sel > top ? sel : top;
+            seen++;
+            at++;
+        }
+        CHECK(seen == 7 && top == 29 && sel == 0);                // the draw before the keys and one draw per paging key; down to the last access point and back to the first
+    }
     *out = std::string("case ") + s.name + "\n";
     for (auto &l : g_log) *out += l + "\n";
     if (getenv("HW_TRACE")) fprintf(stderr, "%s", out->c_str());

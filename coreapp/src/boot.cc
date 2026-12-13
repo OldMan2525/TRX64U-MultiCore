@@ -7,6 +7,7 @@
 #include "partial.h"
 #include "picture.h"
 #include "writeback.h"
+#include "exec.h"
 #include <stdio.h>
 #include <string.h>
 #include "corefolder.h"
@@ -147,6 +148,104 @@ int boot_finish(CoreCtx *c, char *msg, int msglen)
     return release_core(c, msg, msglen);
 }
 
+// T298: the program slot of a hooks core (CoreDesc::hooks_lib) that needs a program. Names compare as mount_notify does: no colon at the end, case ignored.
+static bool slot_name_is(const char *a, const char *b)
+{
+    size_t la = strlen(a), lb = strlen(b);
+    la -= la && a[la - 1] == ':';
+    lb -= lb && b[lb - 1] == ':';
+    return la == lb && !strncasecmp(a, b, la);
+}
+
+static bool ext_listed(const char *exts, const char *ext)
+{
+    if (!exts || !ext) {
+        return false;
+    }
+    const size_t n = strlen(ext) - (ext[0] == '.');
+    ext += ext[0] == '.';
+    for (const char *p = exts; *p;) {
+        while (*p == ',' || *p == ' ' || *p == '.') {
+            p++;
+        }
+        size_t l = 0;
+        while (p[l] && p[l] != ',' && p[l] != ' ') {
+            l++;
+        }
+        if (l == n && !strncasecmp(p, ext, n)) {
+            return true;
+        }
+        p += l;
+    }
+    return false;
+}
+
+// The [mount] slot the program file type mounts into: the one whose name a [[media]] entry takes that lists program_ext; with exactly one slot and no such entry, slot 0.
+static int program_slot(const CoreDesc *d)
+{
+    const MountSlots *ms = d->mount_slots;
+    for (int m = 0; m < d->nmedia; m++) {
+        if (!ext_listed(d->media[m].exts, d->program_ext)) {
+            continue;
+        }
+        for (int i = 0; i < ms->n; i++) {
+            if (slot_name_is(ms->names[i], d->media[m].name)) {
+                return i;
+            }
+        }
+    }
+    return ms->n == 1 ? 0 : -1;
+}
+
+// `release`: this call may release the machine when a program arrives (the after-operation sync); false where the caller releases itself (the start, a config load).
+static void sync_program(CoreCtx *c, bool release)
+{
+    static bool busy;
+    const CoreDesc *d = c->desc;
+    if (busy || !d || !d->hooks_lib || !d->needs_program) {
+        return;                                   // a core with its own code sets program_loaded itself (the NES): never overridden
+    }
+    if (c->lock && !c->lock->mine()) {
+        return;                                   // an operation on the menu task without the core lock (a direct key row): slot_spec and init are "Task: lock"; the next locked operation catches the change
+    }
+    const int s = d->mount_slots && d->mount_slots->n > 0 ? program_slot(d) : -1;
+    if (s < 0) {
+        if (!c->program_slot_told) {
+            c->program_slot_told = true;
+            printf("[core] needs_program: no [mount] slot takes %s (a [[media]] entry that lists it, or one slot): the core waits as the record says\n", d->program_ext);
+        }
+        return;
+    }
+    const char *spec = d->mount_slots->spec(c, s);
+    const bool have = spec && spec[0];
+    if (have == c->program_loaded) {
+        return;
+    }
+    if (c->media_restoring) {
+        return;                                   // a restore or a config's mounts (a nested eject too): the flag is set after them, by the start or the config load; they release once
+    }
+    c->program_loaded = have;
+    char msg[160];
+    msg[0] = 0;
+    busy = true;
+    if (!have) {
+        if (c->started) {
+            d->init(c, msg, sizeof(msg));         // the hold, as the NES's eject holds: the menu cannot close until the next program
+            printf("[core] program slot emptied: the machine is held\n");
+        }
+    } else if (release) {                         // not at the start or in a config load: they release
+        printf("[core] program slot filled: starting\n");
+        if (boot_finish(c, msg, sizeof(msg))) {
+            snprintf(c->notice, sizeof(c->notice), "%s", msg);
+            c->notice_pending = true;
+        }
+    }
+    busy = false;
+}
+
+void program_sync(CoreCtx *c) { sync_program(c, true); }
+void program_sync_flag(CoreCtx *c) { sync_program(c, false); }
+
 static int need_program(CoreCtx *c, char *msg, int msglen)
 {
     if (c->desc->needs_program && !c->program_loaded) {
@@ -226,6 +325,8 @@ BootResult boot_start(CoreCtx *c, BootUi *ui)
     }
     boot_apply_settings(c, true);
     mounts_restore(c, ui);                        // T180 D2: with "Persist medium mounts" the media of the last run, so that the core sees them from its first cycle
+    c->after_op = program_sync;                   // T298: from here a mount or an eject of a hooks core's program slot, by whatever operation, is seen
+    program_sync_flag(c);                         // a hooks core's program is what its slot holds
     if (d->needs_program && !c->program_loaded) {
         return BOOT_WAITING_PROGRAM;
     }

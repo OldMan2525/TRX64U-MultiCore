@@ -1,6 +1,7 @@
 // What a key or an intent does on the host's screen (host_core_ui.h): the code of hostui.cc's on_key and of the functions it called, moved with its conditions, texts and order
 // unchanged. The screen's own work (drawing, the flows' pages, the picture mode, the start page) comes through HcUiEnv.
 #include "host_core_ui.h"
+#include "host_core_wiz.h"
 #include "host_core_nav_rw.h"
 #include "hostvideo.h"
 #include "flashlock.h"
@@ -11,7 +12,12 @@
 #include "host_core_flow.h"
 #include "cor.h"
 #include "keyboard.h"
+#include "listwin.h"
+#include "find.h"
+#include "hostdecl.h"
+#include "host_core_model.h"
 #include "host_core_cfgov.h"
+#include "host_core_txp.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -20,7 +26,7 @@ namespace {
 HcUiEnv g_env;
 bool g_changed;
 const int WEB_ARG_NONE = -0x7fffffff;
-int g_web_arg = WEB_ARG_NONE;          // set by the web page just before its video / countdown intent; used once
+int g_web_arg = WEB_ARG_NONE;          // set by the web page just before its video intent; used once
 
 bool env_busy(void) { return g_env.busy && g_env.busy(g_env.ctx); }
 
@@ -107,7 +113,13 @@ int hc_ui_ctx(void)
 {
     const HcNav &v = hc_nav();
     if (hv_state()->pending) {
-        return HCX_PICTURE;
+        return HCX_PICTURE;                   // the 8 s question first: a picture changed while the overlay is open is kept or reverted by a key, and reverts by itself otherwise
+    }
+    if (hc_find_open()) {
+        return HCX_FIND;                      // T192.4: the overlay owns every key
+    }
+    if (hc_wiz_is_open()) {
+        return HCX_WIZARD;                    // T294: the setup wizard owns every key
     }
     if (hc_cfgov_is_open()) {
         return HCX_CFG;
@@ -131,9 +143,9 @@ unsigned hc_ui_fingerprint(void)
 {
     const HcNav &v = hc_nav();
     return (unsigned)v.view * 7 + (unsigned)v.sel * 131 + (unsigned)v.bsel * 17 + (unsigned)cfg().n * 977 + (unsigned)(cfg().def + 1) * 31 +
-           (unsigned)cfg().countdown * 3571 + (unsigned)v.bn * 53 + (unsigned)strlen(v.bpath) * 11 + (unsigned)v.note[0] + (unsigned)v.cpat +
+           (unsigned)cfg().boot * 3571 + (unsigned)v.bn * 53 + (unsigned)strlen(v.bpath) * 11 + (unsigned)v.note[0] + (unsigned)v.cpat +
            (unsigned)(hc_arm_row() + 1) * 19 + (unsigned)v.br_mode * 23 + (unsigned)hc_fo_replace_pending() * 29 + (unsigned)v.ssel * 41 +
-           (unsigned)hc_cfgov_is_open() * 43 + (unsigned)hc_cfgov().cur * 47 + (unsigned)hc_cfgov().ask * 59 + (unsigned)hc_cfgov().l.n * 61 + (unsigned)strlen(hc_cfgov().msg) * 67 + (unsigned)v.pm_mode * 71 + (unsigned)hc_ui_pm().sel * 73;
+           (unsigned)hc_wiz_rev() * 89 + (unsigned)hc_cfgov_is_open() * 43 + (unsigned)hc_cfgov().cur * 47 + (unsigned)hc_cfgov().ask * 59 + (unsigned)hc_cfgov().l.n * 61 + (unsigned)strlen(hc_cfgov().msg) * 67 + (unsigned)v.pm_mode * 71 + (unsigned)hc_ui_pm().sel * 73 + (unsigned)hc_find_open() * 79 + hc_find_rev() * 83;
 }
 
 // ---- the browser's pick, delete and add ----------------------------------------------------------------------------------------------------
@@ -263,19 +275,12 @@ void hc_ui_entry_remove_run(int s)
 void hc_ui_settings_change(int kind, int dir)
 {
     switch (kind) {
-    case SK_DIRECT:
-        hc_ui_cfg_after(hc_direct_toggle());
-        hc_ui_note(cfg().direct ? "Direct boot on: the auto core starts at power-on" : "Direct boot off: the menu comes up first", HCT_HOST);
+    case SK_BOOT:
+        hc_ui_cfg_after(hc_boot_cycle(dir));                                 // Auto, Last, Menu: RETURN / RIGHT forward, LEFT back
+        hc_ui_note(cfg().boot == BOOT_AUTO ? "Auto: the auto core starts at power-on"
+                 : cfg().boot == BOOT_LAST ? "Last: the core started last starts at power-on"
+                                           : "Menu: the boot menu comes up at power-on", HCT_HOST);
         break;
-    case SK_AUTO:
-        hc_ui_cfg_after(hc_autostart(cfg().countdown == 0, 0));
-        hc_ui_note(cfg().countdown ? "Autostart on" : "Autostart off: the menu waits for a key", HCT_HOST);
-        break;
-    case SK_SECS: {
-        int v = cfg().autostart_s + dir;
-        hc_ui_cfg_after(hc_autostart(true, v < 1 ? 1 : v));
-        break;
-    }
     case SK_HDMI:                                        // T187 D5 (Q-D5.1): LEFT / RIGHT on the closed row do nothing, RETURN opens the page (settings_key)
         break;
     case SK_AV:
@@ -309,6 +314,11 @@ void hc_ui_settings_change(int kind, int dir)
     case SK_CORES:
         if (dir > 0 && !hc_cm_open(*g_env.cm)) {
             hc_ui_note("Stopped with ESC - Cores and ROMs shows nothing.", HCT_MUTED);
+        }
+        break;
+    case SK_SETUP:
+        if (dir > 0) {
+            hc_wiz_open();                                  // T294 D6: F8 > Setup starts the wizard at any time; the first-start mark is not touched
         }
         break;
     case SK_REPORT:
@@ -448,6 +458,11 @@ void hc_ui_pm_open(void)
 
 void hc_ui_pm_key(int act)
 {
+    if (act == HCA_LIST_PAGE_DOWN || act == HCA_LIST_PAGE_UP) {          // T296: the modes are all in view: a page goes to the last or the first
+        int first = 0;
+        listwin_page(&g_pp.sel, &first, g_pp.pm.n, g_pp.pm.n, act == HCA_LIST_PAGE_DOWN ? 1 : -1);
+        return;
+    }
     int pk = act == HCA_CURSOR_UP ? PMK_UP : act == HCA_CURSOR_DOWN ? PMK_DOWN : act == HCA_PM_APPLY ? PMK_OK : act == HCA_BACK ? PMK_BACK : PMK_OTHER;
     switch (pk == PMK_OTHER ? PMA_NONE : picpage_key(&g_pp, pk)) {
     case PMA_CLOSE:
@@ -483,7 +498,9 @@ void hc_ui_cfgov_draw(bool fresh)
     if (g_env.wifi && g_env.wifi->draw_pick && hc_cfgov_is_open()) {
         HcWifiPick p;
         hc_cfgov_pick(&p);
-        p.keys = hc_foot(hc_cfgov().cur == 0 || hc_cfgov_on_safe() || hc_cfgov_patch_grey() ? HCF_CFG_PLAIN : (hc_cfgov_on_patch() ? HCF_CFG_PATCH : HCF_CFG));       // T271: a patch row has no rename, no delete; a greyed one cannot be the auto config either
+        static char cfoot[320];                                                              // T296: more rows than the overlay shows: its paging keys
+        const char *cbase = hc_foot(hc_cfgov().cur == 0 || hc_cfgov_on_safe() || hc_cfgov_patch_grey() ? HCF_CFG_PLAIN : (hc_cfgov_on_patch() ? HCF_CFG_PATCH : HCF_CFG));
+        p.keys = hc_cfgov_paged() ? hc_foot_page(cfoot, sizeof(cfoot), cbase, HCX_CFG) : cbase;       // T271: a patch row has no rename, no delete; a greyed one cannot be the auto config either
         g_env.wifi->draw_pick(g_env.wifi->ctx, p, fresh);
     }
 }
@@ -542,6 +559,8 @@ bool cfgov_input(int act, HcUiResult *res)
     switch (act) {
     case HCA_CURSOR_UP: hc_cfgov_move(-1); break;
     case HCA_CURSOR_DOWN: hc_cfgov_move(+1); break;
+    case HCA_LIST_PAGE_DOWN: hc_cfgov_page(+1); break;
+    case HCA_LIST_PAGE_UP: hc_cfgov_page(-1); break;
     case HCA_BACK:
         cfgov_close();
         res->redraw = true;
@@ -600,13 +619,217 @@ bool cfgov_input(int act, HcUiResult *res)
 }
 }
 
+// ---- T192.4: the search overlay ---------------------------------------------------------------------------------------------------------------------------
+// The index is the declaration's (hostdecl.cc) and nothing else: the pages of the navigation, the rows of the pages (HItem, not the information lines) and the actions marked HAF_FIND (the
+// keys of a page that has no HItem row). A row the page does not show now (field not visible) is not listed; one that is shown but does nothing now is dimmed with the page's help text.
+// A boot menu entry, a file, a core is no row of the declaration: it is not found (D8).
+namespace {
+FindState g_find;
+FindRecent g_find_rec[FIND_RECENT];
+int g_find_nrec;
+uint32_t g_find_rev;
+
+int nav_act_of_view(int view)
+{
+    switch (view) {
+    case HVW_MENU: return HCA_NAV_MENU;
+    case HVW_BROWSE: return HCA_NAV_BROWSE;
+    case HVW_EDIT: return HCA_NAV_EDIT;
+    case HVW_NET: return HCA_NAV_NET;
+    case HVW_SET: return HCA_NAV_SETTINGS;
+    }
+    return HCA_NONE;
+}
+
+int page_index(const HostDecl &d, const char *id)
+{
+    const HPage *p = hd_page(d, id);
+    return p ? (int)(p - d.pages) : -1;
+}
+
+// "F8 Settings" / "F8 Settings > WiFi" (D6: the place column names the key like the core application's): the navigation key and title of the page, behind its parent's when the page is a page over the settings.
+const char *page_path(const HostDecl &d, const char *id)
+{
+    const HPage *p = hd_page(d, id);
+    if (!p) {
+        return "";
+    }
+    const HPage *base = strchr(id, '/') ? hd_page(d, "settings") : p;
+    char b[96], key[8] = "";
+    for (int i = 0; base && base->nav && base->nav[i] && i < 6; i++) {
+        key[i] = (char)(base->nav[i] >= 'a' && base->nav[i] <= 'z' ? base->nav[i] - 32 : base->nav[i]);
+        key[i + 1] = 0;
+    }
+    snprintf(b, sizeof(b), "%s%s%s", key, key[0] ? " " : "", base ? base->title : "");
+    if (base != p) {
+        const size_t n = strlen(b);
+        snprintf(b + n, sizeof(b) - n, " > %s", p->title);
+    }
+    return find_keep(&g_find, b);
+}
+
+void find_build(void)
+{
+    HostModel *m = hc_model();
+    const HostDecl &d = host_decl();
+    g_find.here_a = page_index(d, hd_current_page(d, *m).id);
+    g_find.here_b = -1;
+    for (int i = 0; i < d.npages; i++) {
+        if (d.pages[i].nav) {
+            find_add(&g_find, d.pages[i].title, page_path(d, d.pages[i].id), "", 0, FK_PG, i, 0, i);
+        }
+    }
+    for (int i = 0; i < d.nitems; i++) {
+        const HItem &it = d.items[i];
+        if (it.kind == HI_INFO) {
+            continue;
+        }
+        HField f;
+        memset(&f, 0, sizeof(f));
+        f.visible = f.enabled = true;
+        if (it.field && m->field(it.field, &f) && !f.visible) {
+            continue;
+        }
+        const char *why = f.enabled ? 0 : find_keep(&g_find, f.help[0] ? f.help : "Not available now", 60);
+        find_add(&g_find, it.title, page_path(d, it.page), it.kind == HI_BUTTON ? "" : it.kind == HI_TOGGLE ? (f.on ? "On" : "Off") : find_keep(&g_find, f.value, 24), why, it.kind == HI_BUTTON ? FK_ACT : FK_SET, page_index(d, it.page), 1, i);
+    }
+    for (int i = 0; i < d.nactions; i++) {
+        const HAction &a = d.actions[i];
+        if (!(a.flags & HAF_FIND)) {
+            continue;
+        }
+        const char *page = 0;
+        for (int k = 0; k < d.nitems && !page; k++) {                    // the page the row stands on: the item of the same field or action, else the page of the view
+            if ((a.field && d.items[k].field && !strcmp(a.field, d.items[k].field)) || (d.items[k].activate && !strcmp(d.items[k].activate, a.name))) {
+                page = d.items[k].page;
+            }
+        }
+        if (!page) {
+            const HPage *pv = hd_page_of_view(d, a.view);
+            page = pv ? pv->id : "settings";
+        }
+        find_add(&g_find, a.title, page_path(d, page), "", 0, FK_ACT, page_index(d, page), 2, i);
+    }
+}
+
+// The way to a page of the declaration: its navigation key, and for a page over the settings (WiFi, Cores and ROMs) the row of the settings that opens it.
+void find_to_page(const char *page_id)
+{
+    const HostDecl &d = host_decl();
+    const HPage *p = hd_page(d, page_id);
+    HcUiResult r;
+    if (!p) {
+        return;
+    }
+    hc_ui_input(HC_ACT_KEY(nav_act_of_view(p->view)), &r);
+    const char *slash = strchr(page_id, '/');
+    if (slash) {
+        for (int i = 0; i < d.nitems; i++) {
+            if (!strcmp(d.items[i].page, "settings") && !strcmp(d.items[i].id, slash + 1)) {
+                hc_model()->field_focus(d.items[i].field);
+                hc_ui_input(KEY_RETURN, &r);
+                break;
+            }
+        }
+    }
+}
+
+// RETURN on a result: the page of the row is shown and the row focused; a button or an action then gets the key the page gives it (RETURN, or the action's own intent), so the page's question
+// and its refusals are what the person meets; the search runs nothing itself (R24).
+void find_go(const FindEntry &e)
+{
+    const HostDecl &d = host_decl();
+    HcUiResult r;
+    if (e.b == 0) {
+        hc_ui_input(HC_ACT_KEY(nav_act_of_view(d.pages[e.c].view)), &r);
+    } else if (e.b == 1) {
+        const HItem &it = d.items[e.c];
+        find_to_page(it.page);
+        if (it.field) {
+            hc_model()->field_focus(it.field);
+        }
+        if (it.kind == HI_BUTTON) {
+            hc_ui_input(KEY_RETURN, &r);
+        }
+    } else {
+        const HAction &a = d.actions[e.c];
+        find_to_page(d.pages[e.a].id);
+        hc_ui_input(HC_ACT_KEY(hc_act_by_name(a.name)), &r);
+    }
+}
+
+void find_open(HcUiResult *res)
+{
+    if (g_find.open || !find_begin(&g_find, 96, 4096, g_find_rec, &g_find_nrec)) {
+        return;
+    }
+    g_find.open = true;
+    find_build();
+    find_run(&g_find);
+    g_find_rev++;
+    res->redraw = true;
+    g_changed = true;
+}
+
+void find_input(int k, HcUiResult *res)
+{
+    if (HC_IS_ACT_KEY(k)) {
+        return;                                       // an intent of a remote client: nothing reaches the page under the overlay
+    }
+    g_changed = true;
+    switch (find_key(&g_find, k)) {
+    case FA_CLOSE:
+        find_end(&g_find);
+        g_find_rev++;
+        res->redraw = true;
+        break;
+    case FA_REDRAW:
+        g_find_rev++;
+        break;
+    case FA_GO: {
+        const FindEntry hit = *find_selected(&g_find);
+        find_note_recent(&g_find, hit);
+        find_end(&g_find);
+        g_find_rev++;
+        find_go(hit);
+        res->redraw = true;
+        g_changed = true;
+        break;
+    }
+    default:
+        break;
+    }
+}
+}  // namespace
+
+bool hc_find_open(void) { return g_find.open; }
+void hc_find_close(void)
+{
+    if (g_find.open) {
+        find_end(&g_find);
+        g_find_rev++;
+        g_changed = true;
+    }
+}
+const FindState &hc_find_state(void) { return g_find; }
+uint32_t hc_find_rev(void) { return g_find_rev; }
+
 void hc_ui_input(int k, HcUiResult *res)
 {
     memset(res, 0, sizeof(*res));
     g_changed = false;
-    hc_countdown_stop();
     const HcNav &v = hc_nav();
     const int ctx = hc_ui_ctx();
+    if (ctx == HCX_FIND) {
+        find_input(k, res);
+        return;
+    }
+    if (ctx == HCX_WIZARD) {                                // T294: a key of the board, or an intent the wizard's keys reach (the service's back is ESC: it ends)
+        hc_wiz_key(HC_IS_ACT_KEY(k) ? HC_ACT_OF_KEY(k) : hc_resolve(ctx, k));    // the wizard acts on its own intents only
+        g_changed = true;
+        res->redraw = !hc_wiz_is_open();                    // the wizard ended: the view under it is drawn again (its foot comes back)
+        return;
+    }
     int act;
     const int rawk = HC_IS_ACT_KEY(k) ? -1 : k;            // the key itself, for the pages that type or ignore the repeat of the key that opened them
     if (HC_IS_ACT_KEY(k)) {
@@ -619,6 +842,10 @@ void hc_ui_input(int k, HcUiResult *res)
         }
     } else {
         act = hc_resolve(ctx, k);
+    }
+    if (act == HCA_FIND_OPEN) {
+        find_open(res);
+        return;
     }
     if (ctx == HCX_PICTURE && act != HCA_PICTURE_REVERT) {
         act = HCA_PICTURE_KEEP;                             // Q7: the first input of any kind keeps the picture the question was about; it is spent on that (LEFT / ESC goes back, Q-D5.2)
@@ -678,8 +905,12 @@ void hc_ui_input(int k, HcUiResult *res)
                 g_env.web_result(g_env.ctx, cfw_is_name(cfg().e[v.sel].path) ? "start requested; foreign firmware asks first (answer on the screen or by the service)" : "starting");
             }
             g_remote_ask = true;                         // the question belongs to a remote client: it answers no after 60 s
+            char dc[CONFIG_NAME_MAX + 1];
             if (g_web_cfg_name[0] && !strcmp(g_web_cfg_path, cfg().e[v.sel].path)) {
                 hc_start_config_set(g_web_cfg_name);     // armed for this entry's start only; start_any is synchronous (the question included)
+            } else {
+                hc_entry_start_config(v.sel, dc, sizeof(dc));
+                hc_start_config_set(dc);                 // T290 D8: no config named: the entry starts with its auto config, as RETURN on its row does
             }
             g_web_cfg_name[0] = 0;
             g_env.start_any(g_env.ctx, cfg().e[v.sel].path, cfg().e[v.sel].name, &cfg().e[v.sel], true);      // D18/D19a: the same question as RETURN, a service question; nothing starts before yes
@@ -716,19 +947,6 @@ void hc_ui_input(int k, HcUiResult *res)
         res->redraw = true;
         return;
     }
-    case HCA_WEB_COUNTDOWN: {
-        if (g_web_arg == WEB_ARG_NONE) {
-            return;
-        }
-        int secs = g_web_arg;
-        g_web_arg = WEB_ARG_NONE;
-        hc_ui_cfg_after(hc_autostart(secs > 0, secs));
-        if (g_env.web_result) {
-            g_env.web_result(g_env.ctx, "countdown changed");
-        }
-        res->redraw = true;
-        return;
-    }
     // The way back from a black screen: V opens the Picture page from any view (hc_ui_picture_step); RETURN or SPACE on a mode applies it and asks "Keep this picture?" (T105, T187 D5).
     case HCA_PICTURE_STEP:
         hc_arm_take_wifi();                 // this key returns before the WiFi page's keys: it ends the F arm like any other key (the arm's token ends in HcKeyArm)
@@ -740,7 +958,7 @@ void hc_ui_input(int k, HcUiResult *res)
     }
     bool selmove = false;
     int sel0 = v.sel, bsel0 = v.bsel;
-    const int mfirst0 = v.mfirst, bfirst0 = v.bfirst;      // a page key moves the window itself (listwin_page): a changed window is a redraw
+    const HcWindows win0 = hc_nav_windows();      // a page key moves the window itself (listwin_page): a changed window is a redraw
     // a key that changes nothing must not rebuild the view (with one core, UP/DOWN do nothing at all)
     unsigned fp0 = hc_ui_fingerprint();
     char bp0[160];
@@ -752,7 +970,11 @@ void hc_ui_input(int k, HcUiResult *res)
         else if (act == HCA_ENTRY_START) {
             if (v.sel < 0 || v.sel >= cfg().n) {
             } else if (hc_startable(v.sel)) {
+                char dc[CONFIG_NAME_MAX + 1];
+                hc_entry_start_config(v.sel, dc, sizeof(dc));
+                hc_start_config_set(dc);                       // T290 D8 (replaces T198 D1/D8): RETURN on a row starts the entry with its auto config; RIGHT's list has "No config"
                 g_env.start_any(g_env.ctx, cfg().e[v.sel].path, cfg().e[v.sel].name, &cfg().e[v.sel], true);
+                hc_start_config_set("");                       // a start that came back (refused, answered no) leaves nothing armed
             } else {
                 hc_ui_note("this entry cannot be started (see its badge)", HCT_WARN);
             }
@@ -928,7 +1150,7 @@ void hc_ui_input(int k, HcUiResult *res)
             selmove = false;                         // the window scrolls: the rows are refilled
         }
     }
-    if (selmove && (v.mfirst != mfirst0 || v.bfirst != bfirst0)) {
+    if (selmove && hc_nav_windows_moved(win0)) {
         selmove = false;
     }
     unsigned fp1 = hc_ui_fingerprint();

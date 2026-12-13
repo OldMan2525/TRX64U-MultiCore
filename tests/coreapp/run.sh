@@ -227,8 +227,17 @@ ca_in shared && python3 "$ROOT/tools/check_hotkey_nooverlay.py"
 ca_in shared && python3 "$ROOT/tools/check_hotkey_nooverlay.py" --selftest
 # T160: the A1200's Volume setting and the menu's SHIFT+ / SHIFT- (C64 '{' '}', USB '+' '_' '-')
 run volume test_volume.cc menuctl.cc picklist.cc filemgr.cc menukeytab.cc menuflows.cc menuvlist.cc lineedit.cc menutree.cc $BASEL
+# T296: + and - page every list by default (the key table's stages), the core's own table and the apps above override
+run listpage test_listpage.cc menukeytab.cc
+# T192.4: the search overlay's matcher, window and keys (find.h) and the key table that owns the keys for it
+run find test_find.cc menukeytab.cc
 # T239.3 base 3.3: the application's own settings (look, keyboard joystick, USB mouse) and the core hooks of a library's table "corehooks"
 run baseset test_baseset.cc $BASEL
+# T294 D7, D8: the host layer over host.cfg (the settings the host shares with the cores, hostshare.h) and the fallback start (host defaults, no medium, nothing written)
+run hostlayer test_hostlayer.cc $BASEL
+control set_fallback_wipe settings.cc 's/    if (ok \&\& keep_ \&\& shadow_ \&\& !all) {/    if (false) {/' test_hostlayer.cc $BASEL   # review B1: without the shadow a save in the fallback start loses the saved values
+control fallback_pic_override picture.cc 's/        if (pidx >= 0 \&\& c->settings \&\& g_cf.restore) {/        if (false) {/' test_hostlayer.cc $BASEL   # review SF1: a Picture nobody confirmed writes the start's override over the saved row
+control fallback_pic_label settings.cc 's/        keep = s->core_\[i\] < 0;/        keep = s->core_[i] < 0 \&\& s->label_index(i, value) >= 0;/' test_hostlayer.cc $BASEL   # review SF2: a saved Picture row this screen does not offer is dropped by a write
 # T239.3 D32, P2-4 QC: the rows of the seven extend functions are rows of the base UI TOML (coreapp/base_ui.toml): whole, placed, and the code's own tables agree with them
 run baserows test_baserows.cc menuctl.cc picklist.cc filemgr.cc menukeytab.cc menuflows.cc menuvlist.cc lineedit.cc menutree.cc $BASEL
 # T239.3 base 3.3, a core whose code is a library (core_hooks.h): the record names it (hooks), the base takes its table of that library through the slot table (a native register function linked by LibLoader::link), calls the descriptor's hooks
@@ -354,6 +363,8 @@ DESCL="test_desc.cc desc_check.cc menutree.cc $BASEL xinput.cc cbm_run.cc $C64 o
 MMEL="${DESCL#test_desc.cc }"
 MME="test_media_mounts_engines.cc $MMEL start.cc handover.cc"
 run media_mounts_engines $MME
+# T298: a hooks core that needs a program follows its program slot (S1-S8)
+run needs_program_hooks test_needs_program_hooks.cc $MMEL start.cc handover.cc
 control mme_c64_cart c64_cart.cc 's/^    mount_notify_name(c, "Cartridge"); *\/\/ T180 D2$/    (void)0;/' $MME
 control mme_c64_giveup c64_cart.cc 's/^    mount_notify_name(c, "Cartridge"); *\/\/ T180 D2: told by the name of the slot.*$/    (void)0;/' $MME
 control mme_engine_spec mediamounts.cc 's/    return ms->spec(c, idx - nwin(c) - nsec(c));/    return 0;/' $MME
@@ -462,6 +473,8 @@ run overlay test_overlay.cc overlay.cc video.cc videomode.cc edid.cc video_stub.
 CONSRC="overlay.cc descrec.cc $PICSRC"
 CARGS="$BUN/desc_test.bin $BUN/desc_default.bin" RARGS="$CARGS"
 run contrib test_contrib.cc $CONSRC
+# T192.4: the overlay on a real MenuCtl: the index follows a tree made again under it, open() / goto_spec close it, recents by label and path
+run findctl test_findctl.cc overlay.cc descrec.cc $PICSRC
 
 BUNSRC="overlay.cc descrec.cc libmenu.cc bundle.cc mediumwait.cc libload.cc libscan.cc instfiles.cc instcore.cc handover.cc $PICSRC"   # handover.cc: bundle.cc reads the hand-over (T239.3 D17)
 CARGS="$BUN" RARGS="$BUN"

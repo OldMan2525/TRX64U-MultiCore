@@ -50,6 +50,35 @@ int main()
     CHECK(!ci.ok && strstr(ci.err, "999") != 0);
     v = car(4, 32); head16(v, h);                                     // 4 = a 5200 type: not an XL cartridge
     CHECK(!cart_probe(h, (uint32_t)v.size()).ok);
+    // T292 S7 (#259): Great Axe's header (CAR type 75, a 1 MiB file) is Atarimax 1 MB (new): cart_mode_atarimax8n; only the 16 byte header and the size go in, no game data
+    {
+        const uint8_t ga[16] = { 'C', 'A', 'R', 'T', 0, 0, 0, 0x4B, 0, 0, 0, 0, 0, 0, 0, 0 };
+        ci = cart_probe(ga, 16 + 1024 * 1024);
+        CHECK(ci.ok && ci.mode == 0x10 && ci.size == 1024 * 1024 && ci.data_off == 16 && ci.car_type == 75);
+        ci = cart_probe(ga, 16 + 512 * 1024);                         // a size that is not the type's is refused with the size named
+        CHECK(!ci.ok && strstr(ci.err, "1024 KB") != 0);
+    }
+    // T292 S7: every type of the table added for the modes the gateware has: type, size in KB, the cart_logic.vhd mode
+    {
+        static const struct { uint32_t t, kb, mode; } add[] = {
+            { 5, 32, 0x70 }, { 15, 16, 0x04 }, { 18, 40, 0x73 }, { 53, 8, 0x14 }, { 61, 2048, 0x22 }, { 68, 128, 0x42 }, { 69, 32, 0x48 }, { 70, 64, 0x49 },
+            { 75, 1024, 0x10 }, { 76, 16, 0x0F }, { 80, 64, 0x4A }, { 83, 1024, 0x27 }, { 84, 1032, 0x72 }, { 85, 520, 0x71 }, { 86, 8, 0x68 }, { 87, 16, 0x69 },
+            { 88, 32, 0x6A }, { 89, 64, 0x6B }, { 90, 128, 0x6C }, { 91, 256, 0x6D }, { 92, 512, 0x6E }, { 93, 1024, 0x6F }, { 104, 8, 0x18 }, { 105, 16, 0x19 },
+            { 106, 32, 0x1A }, { 107, 64, 0x1B }, { 108, 128, 0x1C }, { 109, 256, 0x1D }, { 110, 512, 0x1E }, { 111, 1024, 0x1F }, { 112, 512, 0x11 }, { 160, 64, 0x4B },
+        };
+        for (const auto &a : add) {
+            uint8_t hd[16] = { 'C', 'A', 'R', 'T', 0, 0, 0, (uint8_t)a.t };
+            CartInfo r = cart_probe(hd, 16 + a.kb * 1024);
+            CHECK(r.ok && r.mode == a.mode && r.size == a.kb * 1024 && r.car_type == (int)a.t);
+        }
+        // a type the gateware has no mode for stays refused with today's message: 5200 types, The!Cart, Ram-Cart, SiDiCar, MIO, Telelink, Pronto, MDDOS, COS32
+        static const uint32_t refused[] = { 4, 6, 7, 16, 19, 20, 62, 65, 66, 71, 74, 77, 78, 79, 81, 82, 94, 97, 102, 103, 159 };
+        for (uint32_t t : refused) {
+            uint8_t hd[16] = { 'C', 'A', 'R', 'T', 0, 0, 0, (uint8_t)t };
+            CartInfo r = cart_probe(hd, 16 + 8192);
+            CHECK(!r.ok && strstr(r.err, "is not one this core has") != 0);
+        }
+    }
 
     // --- hooks against the descriptor
     SioModel io; FakeFs fs; PxRec px;
@@ -104,6 +133,38 @@ int main()
     CHECK_EQ(a8_remove_cart(&c, msg, sizeof(msg)), 0);
     CHECK_EQ(io.regs[A8_CART1], 0);
     CHECK(a8_state(&c)->cart_name[0] == 0);
+    // T292 review: CAR 3 (OSS 034M) and 45 (043M) are six banks in the core, CAR 85 (Corina + EEPROM) moves its 8 KB EEPROM to 1 MB with 512 KB to 1 MB zero
+    {
+        c.notice_pending = false;
+        auto d = [](const std::vector<uint8_t> &v, int quarter, int i) { return v[16 + quarter * 4096 + i]; };
+        for (uint32_t t : { 3u, 45u }) {
+            fs.put("/usb0/o.car", car(t, 16));
+            auto v = car(t, 16);
+            CHECK_EQ(a8_insert_cart(&c, "/usb0/o.car", 0, msg, sizeof(msg)), 0);
+            CHECK_EQ(io.regs[A8_CART1], 0x06);
+            static const int src[6] = { 0, 2, 1, 3, 0, 2 }, src43[6] = { 0, 1, 2, 3, 0, 1 };
+            bool ok = true;
+            for (int b = 0; b < 6; b++) {
+                int q = (t == 3 ? src : src43)[b];
+                for (int i = 0; i < 4096; i++) {
+                    uint8_t want = d(v, q, i);
+                    if (b >= 4) want &= d(v, t == 3 ? 1 : 2, i);
+                    ok &= io.ddr[A8_W_CART + b * 4096 + i] == want;
+                }
+            }
+            CHECK(ok);
+            CHECK(!c.notice_pending);                                 // the checksum over the file still matches
+        }
+        auto v = car(85, 520);
+        fs.put("/usb0/c.car", v);
+        CHECK_EQ(a8_insert_cart(&c, "/usb0/c.car", 0, msg, sizeof(msg)), 0);
+        CHECK_EQ(io.regs[A8_CART1], 0x71);
+        bool ok = true;
+        for (uint32_t i = 0; i < 0x80000; i += 4099) ok &= io.ddr[A8_W_CART + i] == v[16 + i];
+        for (uint32_t i = 0; i < 8192; i++) ok &= io.ddr[A8_W_CART + 0x100000 + i] == v[16 + 0x80000 + i];
+        for (uint32_t i = 0x80000; i < 0x100000; i += 4093) ok &= io.ddr[A8_W_CART + i] == 0;
+        CHECK(ok);
+    }
 
     // --- mount, eject, and the service answering from that state
     std::vector<uint8_t> atr(16, 0);

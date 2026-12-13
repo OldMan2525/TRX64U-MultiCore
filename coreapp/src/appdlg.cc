@@ -1,5 +1,6 @@
 #include "appdlg.h"
 #include "keyboard.h"
+#include "listwin.h"
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -467,11 +468,8 @@ bool AppDlg::apply(const DlgIntent &in)
         } else if (in.id == DI_DOWN && sel_ + 1 < cur_.nitems) {
             sel_++;
             rev_++;
-        } else if (in.id == DI_PAGE_UP) {
-            sel_ = sel_ > 10 ? sel_ - 10 : 0;
-            rev_++;
-        } else if (in.id == DI_PAGE_DOWN) {
-            sel_ = sel_ + 10 < cur_.nitems ? sel_ + 10 : cur_.nitems - 1;
+        } else if (in.id == DI_PAGE_UP || in.id == DI_PAGE_DOWN) {
+            page_(cur_.nitems, in.id == DI_PAGE_DOWN ? 1 : -1);
             rev_++;
         } else if (in.id == DI_HOME) {
             sel_ = 0;
@@ -496,11 +494,8 @@ bool AppDlg::apply(const DlgIntent &in)
         } else if (in.id == DI_DOWN && sel_ + 1 < n) {
             sel_++;
             rev_++;
-        } else if (in.id == DI_PAGE_UP) {
-            sel_ = sel_ > 10 ? sel_ - 10 : 0;
-            rev_++;
-        } else if (in.id == DI_PAGE_DOWN) {
-            sel_ = sel_ + 10 < n ? sel_ + 10 : n - 1;
+        } else if (in.id == DI_PAGE_UP || in.id == DI_PAGE_DOWN) {
+            page_(n, in.id == DI_PAGE_DOWN ? 1 : -1);
             rev_++;
         } else if (in.id == DI_HOME) {
             sel_ = 0;
@@ -560,11 +555,8 @@ bool AppDlg::apply(const DlgIntent &in)
         } else if (in.id == DI_DOWN && sel_ + 1 < total) {
             sel_++;
             rev_++;
-        } else if (in.id == DI_PAGE_UP) {
-            sel_ = sel_ > 10 ? sel_ - 10 : 0;
-            rev_++;
-        } else if (in.id == DI_PAGE_DOWN) {
-            sel_ = sel_ + 10 < total ? sel_ + 10 : total - 1;
+        } else if (in.id == DI_PAGE_UP || in.id == DI_PAGE_DOWN) {
+            page_(total, in.id == DI_PAGE_DOWN ? 1 : -1);
             rev_++;
         } else if (in.id == DI_HOME) {
             sel_ = 0;
@@ -620,6 +612,14 @@ bool AppDlg::apply(const DlgIntent &in)
         break;
     }
     return true;                                      // an open question swallows every key
+}
+
+// T296: a page of a question's list moves its window by the rows it shows (DLG_ITEMS_MAX at most), the selection keeps its row.
+void AppDlg::page_(int total, int dir)
+{
+    int f = first_;
+    listwin_page(&sel_, &f, total, total < DLG_ITEMS_MAX ? total : DLG_ITEMS_MAX, dir);
+    first_ = f;
 }
 
 void AppDlg::fill_rows()

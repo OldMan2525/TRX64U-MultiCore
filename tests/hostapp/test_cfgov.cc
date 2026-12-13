@@ -53,14 +53,17 @@ static int g_saves;
 static int p_load(char *, int) { return -1; }
 static bool p_save(const char *t, int n) { g_saved.assign(t, n); g_saves++; return true; }
 static void p_changed(void) { }
+static std::string g_state = "boot=last\nlast=/SD/cores/amiga.cor|old\n";       // boot.state: the core started last, with the config "old"
+static int p_sload(char *b, int cap) { int n = (int)g_state.size() < cap ? (int)g_state.size() : cap; memcpy(b, g_state.data(), n); return n; }
+static bool p_ssave(const char *t, int n) { g_state.assign(t, n); return true; }
 
 int main()
 {
-    static const HcPlatform plat = { p_load, p_save, p_changed, 0, 0, 0 };
+    static const HcPlatform plat = { p_load, p_save, p_changed, 0, 0, 0, 0, p_sload, p_ssave };
     hc_init(&plat);
     Fake fk;
     hc_cfgov_io(&fk, &fk);
-    hc_cfg_reset("countdown=0\ndefault=0\ncore=/SD/cores/amiga.cor|Amiga||0|0|00000000|Games\ncore=/SD/cores/vic.cor|VIC||0|0|00000000\n");
+    hc_cfg_reset("default=0\ncore=/SD/cores/amiga.cor|Amiga||0|0|00000000|Games\ncore=/SD/cores/vic.cor|VIC||0|0|00000000\n");
     CHECK(!strcmp(hc_cfg().e[0].defcfg, "Games") && !hc_cfg().e[1].defcfg[0]);       // D8: the seventh field of boot.cfg
 
     // S2: both folders, sorted, configs/ wins over media/; the badge text
@@ -103,7 +106,7 @@ int main()
     CHECK(hc_act_by_name("config.list") == HCA_CONFIG_LIST && hc_act_by_name("config.start") == HCA_CONFIG_START && hc_act_by_name("config.rename") == HCA_CONFIG_RENAME);
     CHECK(hc_act_by_name("config.delete") == HCA_CONFIG_DELETE && hc_act_by_name("config.default") == HCA_CONFIG_DEFAULT);
 
-    // T224 D1 (replaces D9's "nothing opens"): a core without configs opens with "Plain start" and the rescue row "Boot safe graphics mode" only
+    // T224 D1 (replaces D9's "nothing opens"): a core without configs opens with "No config" and the rescue row "Boot safe graphics mode" only
     CHECK(hc_cfgov_open("/SD/cores/vic.cor", "VIC", 1) && hc_cfgov_is_open() && hc_cfgov().l.n == 0 && !hc_cfgov_on_safe());
     hc_cfgov_move(+1);
     CHECK(hc_cfgov_on_safe() && !strcmp(hc_cfgov_cur_name(), "") && hc_cfgov().cur == 1);
@@ -113,14 +116,14 @@ int main()
     { HcWifiPick p; hc_cfgov_pick(&p); CHECK(p.n == 2 && !strcmp(p.item[1].a, "Boot safe graphics mode") && p.sel == 1); }
     hc_cfgov_close();
 
-    // D14/D11: opens on the default config; "Plain start" is row 0; the order is case-insensitive
+    // D14/D11: opens on the default config; "No config" is row 0; the order is case-insensitive
     CHECK(hc_cfgov_open("/SD/cores/amiga.cor", "Amiga", 0));
     const HcCfgOv &o = hc_cfgov();
     CHECK(o.l.n == 5 && !strcmp(o.l.name[0], "alpha") && !strcmp(o.l.name[1], "Beta") && !strcmp(o.l.name[2], "Games") && !strcmp(o.l.name[3], "old") && !strcmp(o.l.name[4], "Zed"));
     CHECK(o.cur == 3 && !strcmp(hc_cfgov_cur_name(), "Games"));
     HcWifiPick pk;
     hc_cfgov_pick(&pk);
-    CHECK(pk.n == 7 && !strcmp(pk.item[0].a, "Plain start") && !strcmp(pk.item[6].a, "Boot safe graphics mode") && !strcmp(pk.item[3].a, "Games") && !strcmp(pk.item[3].c, "auto") && pk.sel == 3);
+    CHECK(pk.n == 7 && !strcmp(pk.item[0].a, "No config") && !strcmp(pk.item[6].a, "Boot safe graphics mode") && !strcmp(pk.item[3].a, "Games") && !strcmp(pk.item[3].c, "auto") && pk.sel == 3);
     CHECK(pk.cfgov && !pk.item[0].b[0] && !pk.item[3].b[0] && !strcmp(pk.sub, "5 configs"));
     hc_cfgov_close();
     CHECK(hc_cfgov_open("/SD/cores/amiga.cor", "Amiga", -1, true));
@@ -142,13 +145,13 @@ int main()
     for (int i = 0; i < 10; i++) hc_cfgov_move(+1);
     CHECK(o.cur == 6 && hc_cfgov_on_safe());                                         // the last row is the safe one (T224 D1), after the 5 configs
 
-    // S9: A sets, A again clears; on Plain start it clears; the boot.cfg line carries it
+    // S9: A sets, A again clears; on No config it clears; the boot.cfg line carries it
     hc_cfgov_move(-1); hc_cfgov_move(-1);                                            // old (Zed, then old)
     g_saves = 0;
     CHECK(hc_cfgov_default() && g_saves == 1 && !strcmp(hc_cfg().e[0].defcfg, "old") && g_saved.find("|old\n") != std::string::npos);
     CHECK(hc_cfgov_default() && !hc_cfg().e[0].defcfg[0] && g_saved.find("|old") == std::string::npos);
     hc_cfgov_default();
-    for (int i = 0; i < 9; i++) hc_cfgov_move(-1);                                   // Plain start
+    for (int i = 0; i < 9; i++) hc_cfgov_move(-1);                                   // No config
     CHECK(hc_cfgov_default() && !hc_cfg().e[0].defcfg[0]);
 
     // S9: rename carries the default along, refuses a clash and a bad name
@@ -159,6 +162,7 @@ int main()
     CHECK(!hc_cfgov_rename("a/b") && !hc_cfgov_rename(""));
     CHECK(hc_cfgov_rename("Retro mix") && fk.files.count("/SD/cores/amiga/media/Retro mix.mnt") && !fk.files.count("/SD/cores/amiga/media/old.mnt"));
     CHECK(!strcmp(hc_cfg().e[0].defcfg, "Retro mix") && !strcmp(hc_cfgov_cur_name(), "Retro mix"));
+    CHECK(!strcmp(hc_cfg().last_cfg, "Retro mix") && g_state == "boot=last\nlast=/SD/cores/amiga.cor|Retro mix\n");   // T290 D8: the config Last starts with follows the rename too
 
     // S9: delete asks twice; another key between disarms; the default clears with the file
     CHECK(hc_cfgov_delete() == 1 && hc_cfgov().ask == 1 && fk.files.count("/SD/cores/amiga/media/Retro mix.mnt"));
@@ -167,8 +171,9 @@ int main()
     hc_cfgov_move(+1);
     CHECK(hc_cfgov_delete() == 1 && hc_cfgov_delete() == 2);
     CHECK(!fk.files.count("/SD/cores/amiga/media/Retro mix.mnt") && hc_cfgov().l.n == 4 && !hc_cfg().e[0].defcfg[0]);
+    CHECK(!hc_cfg().last_cfg[0] && g_state == "boot=last\nlast=/SD/cores/amiga.cor|\n");                      // ... and a delete clears it
     for (int i = 0; i < 9; i++) hc_cfgov_move(-1);
-    CHECK(hc_cfgov_delete() == 0 && hc_cfgov().l.n == 4);                            // Plain start is not a config
+    CHECK(hc_cfgov_delete() == 0 && hc_cfgov().l.n == 4);                            // No config is not a config
 
     // F5 (D13): the default config steps through none / the core's configs, wrapping
     char nx[40];

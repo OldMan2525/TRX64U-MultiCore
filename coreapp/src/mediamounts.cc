@@ -195,7 +195,9 @@ static void store_all(CoreCtx *c)
         return;
     }
     if (!persist_on(c)) {
-        if (!c->settings->mounts_clear()) {
+        const int pi = c->settings->find(PERSIST_KEY);
+        const bool chosen = pi >= 0 && c->settings->layer(pi) == Settings::L_CORE;   // T294 review nit 6: Off is the person's choice (in the fallback start the .cfg's mounts go too), not the start's default
+        if (!c->settings->mounts_clear(chosen)) {
             take_settings_notice(c);
         }
         return;
@@ -607,6 +609,7 @@ int config_load(CoreCtx *c, const char *name, char *msg, int msglen)
     }
     c->media_restoring = false;
     c->mounts_ready = was_ready;
+    program_sync_flag(c);                                       // T298: a hooks core's program is what its slot holds now; before any operation can see the change (the reset below releases)
     if (rc) {
         return 1;                                               // a medium that would not be let go: the machine is not reset
     }

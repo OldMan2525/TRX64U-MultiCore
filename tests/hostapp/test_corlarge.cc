@@ -153,6 +153,28 @@ int main(int argc, char **argv)
         CHECK(cor_probe(x, c) == COR_ERR_FORMAT);
     }
 
+    // 6. T239.4.4 S7: the host's part comes from capability bits 29:28 (type 2 = XC7A50T, 3 = XC7A100T, 0 and 1 = none)
+    {
+        CHECK(cfw_part_idcode(0x00000000u) == 0 && cfw_part_idcode(0x10000000u) == 0);
+        CHECK(cfw_part_idcode(0x20000000u) == CFW_IDCODE_XC7A50T && cfw_part_idcode(0x30000000u) == CFW_IDCODE_XC7A100T);
+        CHECK(cfw_part_idcode(0x2FFFFFFFu) == CFW_IDCODE_XC7A50T && cfw_part_idcode(0xCFFFFFFFu) == 0);     // only bits 29:28 count
+        CHECK(!strcmp(cfw_part_name(CFW_IDCODE_XC7A50T), "XC7A50T") && !strcmp(cfw_part_name(0x13631093u), "XC7A100T") && !strcmp(cfw_part_name(0), "none"));
+        static uint32_t caps;
+        cfw_set_caps_source([]() -> uint32_t { return caps; });
+        caps = 0x20000000u;
+        CHECK(cfw_host_idcode() == CFW_IDCODE_XC7A50T && cfw_probe(cor, cfw_host_idcode(), ci) == CFW_OK);    // the 50T: as before
+        caps = 0x30000000u;
+        CHECK(cfw_host_idcode() == CFW_IDCODE_XC7A100T && cfw_probe(cor, cfw_host_idcode(), ci) == CFW_ERR_NO_50T);   // a 100T host: a 50T .cor is for another part
+        for (uint32_t t = 0; t < 2; t++) {                       // no supported part: every bitstream is refused, and the text says so
+            caps = t << 28;
+            CHECK(cfw_host_idcode() == 0);
+            CHECK(cfw_probe(cor, cfw_host_idcode(), ci) == CFW_ERR_NO_PART && strstr(cfw_result_str(CFW_ERR_NO_PART), "not a supported part"));
+            CHECK(cfw_probe(g, cfw_host_idcode(), ci) == CFW_ERR_NO_PART && cfw_probe(b100, cfw_host_idcode(), ci) == CFW_ERR_NO_PART);
+        }
+        cfw_set_caps_source(0);
+        CHECK(cfw_host_idcode() == CFW_IDCODE_XC7A50T);          // no source set: the 50T of the host tests
+    }
+
     printf("test_corlarge: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

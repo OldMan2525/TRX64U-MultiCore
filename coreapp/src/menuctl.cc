@@ -1,4 +1,5 @@
 #include "menuctl.h"
+#include "medialabel.h"
 #include "listgrow.h"
 #include "keyboard.h"
 #include "ops_glue.h"
@@ -10,6 +11,8 @@
 #include "picmodes.h"
 #include "picture.h"
 #include "romfind.h"
+#include "listwin.h"
+#include "rawkeys.h"
 #include "textcopy.h"                 // nf_copy: no string precision in a format (the board's printf has none)
 #include <stdio.h>
 #include <stdlib.h>
@@ -62,6 +65,7 @@ MenuCtl::MenuCtl(CoreCtx *c, MenuHost *h) : c_(c), h_(h), fm_(c, FileMgr::Port{ 
     entry_set_ = -1;
     le_init(&entry_le_, "", 40, 0);
     page_rows_ = 10;
+    { bool ps; press_seq_ = rawkeys_usb_press(&ps); }               // a press before this menu is not its press
     folder_sheet_ = false;
     search_edit_ = false;
     confirm_task_ = 0;
@@ -102,6 +106,9 @@ static bool fm_on_browser(void *user)
 // status line; a question it put up is shown as a confirmation (RETURN yes, <- no).
 MenuCtl::~MenuCtl()
 {
+    if (find_.open) {
+        find_end(&find_);
+    }
     picklist_free(&pl_);
 }
 
@@ -274,6 +281,7 @@ bool MenuCtl::sync_show()
         }
     }
     refocus();
+    find_refresh();                                                    // T192.4: an open overlay indexes the tree that is now
     return true;
 }
 
@@ -319,6 +327,7 @@ void MenuCtl::rebuild()
     memset(first_, 0, sizeof(first_));
     memset(last_tab_, 0, sizeof(last_tab_));
     unheading();
+    find_refresh();
     if (pick_ && pick_dyn_ && pl_mode_ == PL_NODE) {                 // T262 review 4: pl_node_ points into the tree that is gone: the list is closed, nothing runs
         pick_ = pick_dyn_ = false;
         picklist_free(&pl_);
@@ -459,6 +468,7 @@ void MenuCtl::go(int area, int tab)
     if (moved) {                                                     // a message of the tab before is not about this one; a switch that has a message of its own sets it after go()
         status_[0] = 0;
         status_bad_ = false;
+        paged_ = false;                                              // T296: "this list is longer than its window" belongs to the page that drew it; the next frame says it again (the Home page draws no list and never does)
     }
     chooser_ = false;
     entry_ = false;
@@ -541,6 +551,7 @@ int MenuCtl::first_hint() const
 
 void MenuCtl::note_first(int first)
 {
+    win_first_ = first;
     if (!is_browser() && !pick_ && !busy_page() && !wizard() && !entry_) {
         first_[area_][tab_] = first;
     }
@@ -614,6 +625,7 @@ void MenuCtl::settle()
 
 void MenuCtl::open()
 {
+    find_close();                           // T192.4: a close that did not pass leave() (exit_to_machine) left the overlay open: it would swallow every key with nothing drawn
     pend_on_ = false;
     sync_show();                            // T228 R21: what the machine holds may have changed while the menu was closed (a GEOS RAM drive in the REU)
     chooser_ = false;
@@ -662,6 +674,7 @@ void MenuCtl::open()
 
 void MenuCtl::leave()
 {
+    find_close();
     if (app_mode_) {
         return;
     }
@@ -762,6 +775,24 @@ void MenuCtl::reopen_restore()
     scroll_rev_++;
 }
 
+// The drive page's title is the slot's own name, worked out at every paint: the name may follow a setting (the bus ID, T292 P1) that changes while the page is open.
+void MenuCtl::fill_drive_title() const
+{
+    media_label(c_, c_->desc->media[drive_slot_], drive_title_, sizeof(drive_title_));
+    for (size_t k = strlen(drive_title_); k > 0 && drive_title_[k - 1] == ':'; k--) {      // without the colon a descriptor keeps in the name ("Drive 8:")
+        drive_title_[k - 1] = 0;
+    }
+}
+
+const char *MenuCtl::drive_title() const
+{
+    if (drive_slot_ < 0 || !cur().id || strcmp(cur().id, "drive")) {
+        return cur().name;
+    }
+    fill_drive_title();
+    return drive_title_;
+}
+
 const char *MenuCtl::title() const
 {
     if (pick_) {
@@ -782,7 +813,7 @@ const char *MenuCtl::title() const
         const char *t = ops_state(c_, w->title);
         return t ? t : "";
     }
-    return is_browser() ? fm_.path : cur().name;
+    return is_browser() ? fm_.path : drive_title();
 }
 
 
@@ -1132,7 +1163,11 @@ void MenuCtl::row(int i, char *left, int ln, char *right, int rn, bool *active, 
         return;
     }
     const MenuEntry &e = tree_.e[cur().first + i];
-    snprintf(left, ln, "%s", e.label);
+    if (e.kind == EK_MEDIA) {
+        media_label(c_, c_->desc->media[e.index], left, (size_t)ln);
+    } else {
+        snprintf(left, ln, "%s", e.label);
+    }
     switch (e.kind) {
     case EK_TASK:
         if (e.dialog) {                                  // T216 D11: a dialog task in a settings tab shows ">" like Hotkeys
@@ -1362,44 +1397,51 @@ void MenuCtl::move(int d)
     }
 }
 
-// T180 D7: a page. In the F3 browser (its list, not a sheet or a text) it is the rows the list shows; elsewhere the ten rows PageUp/PageDown always moved.
-// The Library's list pages as the host's (ux-review R9, T209 D3/D7, host-app listwin.h `listwin_page`): the window moves by exactly the rows it shows, clamped
-// to the list, and the selection keeps its row in the window inside the margin of 2 (not at the ends); already at an end the selection goes to the last / first row.
+// T180 D7, T296: a page. In the F3 browser (its list, not a sheet or a text) it is listwin_page over the rows the list shows (listwin.h, the one list code of the host and
+// the core application: the window moves by exactly the rows it shows, the selection keeps its row inside the margin); the sheet of a file's actions and a tab's rows the same over their own windows;
+// a text field (no window of rows) moves ten.
 void MenuCtl::page(int dir)
 {
+    if (!is_browser() && !chooser_ && !entry_ && !pick_ && !busy_ && !wizard()) {        // a page of the open tab: listwin_page over the window the screen laid out (page_rows_, win_first_)
+        const int n = rows();
+        int s = sel_[area_][tab_], f = win_first_;
+        const int s0 = s;
+        listwin_fix(s, n, page_rows_ > 0 ? page_rows_ : 1, &f);   // the window the screen draws holds the selection (a key after the last draw)
+        if (n > 0 && listwin_page(&s, &f, n, page_rows_ > 0 ? page_rows_ : 1, dir)) {
+            if (s != s0) {
+                move(s - s0);
+            }
+            want_first(f);
+        }
+        return;
+    }
+    if (chooser_ && !entry_ && !pick_ && !busy_) {                  // the sheet of a file's actions (T296): the rows its window shows, as the list under it
+        int s = chooser_sel_, f = scroll_;
+        listwin_fix(s, chooser_n_, page_rows_ > 0 ? page_rows_ : 1, &f);
+        if (listwin_page(&s, &f, chooser_n_, page_rows_ > 0 ? page_rows_ : 1, dir)) {
+            chooser_sel_ = s;
+            scroll_ = f;
+            scroll_rev_++;
+        }
+        return;
+    }
     if (!(is_browser() && !chooser_ && !entry_ && !pick_ && !busy_)) {
-        int k = is_browser() && !chooser_ ? page_rows_ : 10;
-        move(dir * (k > 0 ? k : 1));
+        move(dir * 10);                                             // a text field and what else has no window of rows
         return;
     }
-    int n = rows(), rws = page_rows_ > 0 ? page_rows_ : 1;
-    if (n <= 0) {
+    const int n = rows();
+    int s = fm_.sel, f = scroll_;
+    listwin_fix(s, n, page_rows_ > 0 ? page_rows_ : 1, &f);
+    if (!listwin_page(&s, &f, n, page_rows_ > 0 ? page_rows_ : 1, dir)) {
         return;
     }
-    int m = (rws - 1) / 2 < 2 ? (rws - 1) / 2 : 2;
-    int maxf = n > rws ? n - rws : 0;
-    int f = scroll_ > maxf ? maxf : (scroll_ < 0 ? 0 : scroll_);
-    int f2 = f + dir * rws;
-    f2 = f2 > maxf ? maxf : (f2 < 0 ? 0 : f2);
-    int off = fm_.sel - f;
-    off = off < 0 ? 0 : (off > rws - 1 ? rws - 1 : off);
-    if (f2 > 0 && off < m) {
-        off = m;
+    if (s >= fm_.nlist && fm_.nlist > 0) {                          // the information line of a cut list takes no focus (R10)
+        s = fm_.nlist - 1;
     }
-    if (f2 < maxf && off > rws - 1 - m) {
-        off = rws - 1 - m;
-    }
-    int s2 = f2 + off;
-    if (f2 == f) {
-        s2 = dir > 0 ? n - 1 : 0;
-    }
-    s2 = s2 >= n ? n - 1 : (s2 < 0 ? 0 : s2);
-    if (s2 >= fm_.nlist && fm_.nlist > 0) {                         // the information line of a cut list takes no focus (R10)
-        s2 = fm_.nlist - 1;
-    }
-    fm_.sel = s2;
-    scroll_ = f2;                                                    // the screen starts its window there (as after a reopen)
+    fm_.sel = s;
+    scroll_ = f;                                                    // the screen starts its window there (as after a reopen)
     scroll_rev_++;
+    want_first(f);
 }
 
 // The Library header (ux-review R5, the words of the host's browser): "773-784 of 784" - the entries only, ".." and the "more not shown" line not counted - once the list
@@ -2230,6 +2272,16 @@ void MenuCtl::begin_pick_modes()
     set_status(s, false);
 }
 
+// T296: a page of a picker's list: the window moves by the rows it shows (page_rows_, from its first win_first_), the selection keeps its row; the screen takes the first.
+void MenuCtl::pick_page_(int n, int dir)
+{
+    int f = win_first_;
+    listwin_fix(pick_sel_, n, page_rows_ > 0 ? page_rows_ : 1, &f);   // the window holds the selection even when no draw followed the last key (END, then PAGE UP)
+    if (listwin_page(&pick_sel_, &f, n, page_rows_ > 0 ? page_rows_ : 1, dir)) {
+        want_first(f);
+    }
+}
+
 bool MenuCtl::pick_key(int k, Result *out)
 {
     if (pick_modes_) {
@@ -2366,8 +2418,8 @@ bool MenuCtl::pick_key(int k, Result *out)
         switch (k) {
         case KEY_UP: if (pick_sel_ > 0) pick_sel_--; *out = R_REDRAW; return true;
         case KEY_DOWN: if (pick_sel_ < cnt - 1) pick_sel_++; *out = R_REDRAW; return true;
-        case KEY_PAGEUP: pick_sel_ = pick_sel_ > 10 ? pick_sel_ - 10 : 0; *out = R_REDRAW; return true;
-        case KEY_PAGEDOWN: pick_sel_ = pick_sel_ + 10 < cnt ? pick_sel_ + 10 : cnt - 1; *out = R_REDRAW; return true;
+        case KEY_PAGEUP: case LISTWIN_KEY_UP: pick_page_(cnt, -1); *out = R_REDRAW; return true;
+        case KEY_PAGEDOWN: case LISTWIN_KEY_DOWN: pick_page_(cnt, 1); *out = R_REDRAW; return true;
         case KEY_HOME: pick_sel_ = 0; *out = R_REDRAW; return true;
         case KEY_END: pick_sel_ = cnt - 1; *out = R_REDRAW; return true;
         case KEY_RETURN:
@@ -2415,8 +2467,8 @@ bool MenuCtl::pick_key(int k, Result *out)
         switch (k) {
         case KEY_UP: if (pick_sel_ > 0) pick_sel_--; *out = R_REDRAW; return true;
         case KEY_DOWN: if (pick_sel_ < pick_n_ - 1) pick_sel_++; *out = R_REDRAW; return true;
-        case KEY_PAGEUP: pick_sel_ = pick_sel_ > 10 ? pick_sel_ - 10 : 0; *out = R_REDRAW; return true;
-        case KEY_PAGEDOWN: pick_sel_ = pick_sel_ + 10 < pick_n_ ? pick_sel_ + 10 : pick_n_ - 1; *out = R_REDRAW; return true;
+        case KEY_PAGEUP: case LISTWIN_KEY_UP: pick_page_(pick_n_, -1); *out = R_REDRAW; return true;
+        case KEY_PAGEDOWN: case LISTWIN_KEY_DOWN: pick_page_(pick_n_, 1); *out = R_REDRAW; return true;
         case KEY_HOME: pick_sel_ = 0; *out = R_REDRAW; return true;
         case KEY_END: pick_sel_ = pick_n_ - 1; *out = R_REDRAW; return true;
         case KEY_RETURN:
@@ -2448,8 +2500,8 @@ bool MenuCtl::pick_key(int k, Result *out)
     switch (k) {
     case KEY_UP: if (pick_sel_ > 0) pick_sel_--; *out = R_REDRAW; return true;
     case KEY_DOWN: if (pick_sel_ < n - 1) pick_sel_++; *out = R_REDRAW; return true;
-    case KEY_PAGEUP: pick_sel_ = pick_sel_ > 10 ? pick_sel_ - 10 : 0; *out = R_REDRAW; return true;
-    case KEY_PAGEDOWN: pick_sel_ = pick_sel_ + 10 < n ? pick_sel_ + 10 : n - 1; *out = R_REDRAW; return true;
+    case KEY_PAGEUP: case LISTWIN_KEY_UP: pick_page_(n, -1); *out = R_REDRAW; return true;
+    case KEY_PAGEDOWN: case LISTWIN_KEY_DOWN: pick_page_(n, 1); *out = R_REDRAW; return true;
     case KEY_HOME: pick_sel_ = 0; *out = R_REDRAW; return true;
     case KEY_END: pick_sel_ = n - 1; *out = R_REDRAW; return true;
     case KEY_LEFT: {
@@ -3173,8 +3225,9 @@ MenuCtl::Result MenuCtl::run_action_inner(const FileAction &a, const char *file,
             fm_.last_dir[sl - src] = 0;
         }
     }
-    char s[200];
-    snprintf(s, sizeof(s), "%s: %s", a.label, slash ? slash + 1 : file);
+    char s[200], lb[120];
+    media_action_label(c_, a.label, lb, sizeof(lb));                      // T292 D3: "Mount Disk to Drive 9"
+    snprintf(s, sizeof(s), "%s: %s", lb, slash ? slash + 1 : file);
     set_status(s, false);
     chooser_ = false;
     return menu_action_closes(c_, a) ? R_CLOSE : R_REDRAW;
@@ -3694,10 +3747,7 @@ MenuCtl::Result MenuCtl::open_drive(int slot)
     }
     tb.count = n;
     drive_slot_ = slot;
-    snprintf(drive_title_, sizeof(drive_title_), "%s", m.name);
-    for (size_t k = strlen(drive_title_); k > 0 && drive_title_[k - 1] == ':'; k--) {      // the slot's own name, without the colon some descriptors keep in it ("Drive A:")
-        drive_title_[k - 1] = 0;
-    }
+    fill_drive_title();
     tb.name = drive_title_;
     sel_[area_][pg] = 0;
     first_[area_][pg] = 0;
@@ -3712,8 +3762,9 @@ MenuCtl::Result MenuCtl::drive_row(const MenuEntry &e)
         if (m.eject_op && ops_state(c_, m.state)) {
             OpResult r;
             int rc = m_run_bound(c_, m.eject_op, m.eject_bind, m.neject_bind, 0, &r);
-            char s[120];
-            snprintf(s, sizeof(s), rc ? "%s: cannot eject. %s" : "%s ejected", m.name, r.msg);
+            char s[120], nm[40];
+            media_label(c_, m, nm, sizeof(nm));
+            snprintf(s, sizeof(s), rc ? "%s: cannot eject. %s" : "%s ejected", nm, r.msg);
             set_status(s, rc != 0);
             if (!rc) {
                 toast(s);
@@ -3732,10 +3783,11 @@ MenuCtl::Result MenuCtl::drive_row(const MenuEntry &e)
                 mount_slot_ = e.index;
                 fm_.ext_filter = m.exts;
                 go(a, b);
-                char s[120];
+                char s[120], nm[40];
+                media_label(c_, m, nm, sizeof(nm));
                 const bool filled = ops_state(c_, m.state) != 0;
                 const FileAction *act = desc_slot_action(c_->desc, m, m.replace && filled ? m.replace : m.mount);      // the action RETURN will run (see activate)
-                snprintf(s, sizeof(s), "Choose a file for %s - RETURN %s%s", m.name, m.replace && filled ? "swaps the medium" : "mounts it",
+                snprintf(s, sizeof(s), "Choose a file for %s - RETURN %s%s", nm, m.replace && filled ? "swaps the medium" : "mounts it",
                          act && desc_action_boots(*act) ? " and resets" : "");
                 set_status(s, false);
                 return R_REDRAW;
@@ -3939,11 +3991,11 @@ MenuCtl::Result MenuCtl::hotkey(int k)
     return R_NONE;
 }
 
-// T209 D4: the same words in the host and the core application: "+/- PAGE" names the keys of a list that is longer than its window. Not in a text entry or a job.
+// T209 D4: the same words in the host and the core application: "+/- PAGE" names the keys of a list that is longer than its window. Not in a text entry or a job, and only where the paging stage holds the keys (T296: not in an application's screen).
 void MenuCtl::footer_legend(char *out, int n)
 {
     footer_legend_keys(out, n);
-    if (paged_ && !entry_ && !busy_ && !wizard() && !fm_.view && !(app_mode_ && layout_is("terminal"))) {
+    if (paged_ && !entry_ && !busy_ && !wizard() && !fm_.view && stage_on(KS_PAGING)) {
         int p = (int)strlen(out);
         snprintf(out + p, n - p, "  +/- PAGE");
     }
@@ -4076,7 +4128,9 @@ void MenuCtl::footer_legend_keys(char *out, int n)
                 snprintf(out, n, "RETURN  OPEN   RIGHT  OPEN   SPACE  MARK   <- UP   / SEEK");
             }
         } else if (mount_slot_ >= 0 && fm_.sel < fm_.nlist) {
-            snprintf(out, n, "RETURN  MOUNT IN %s   <- UP   / SEEK   F1  HOME", c_->desc->media[mount_slot_].name);
+            char nm[40];
+            media_label(c_, c_->desc->media[mount_slot_], nm, sizeof(nm));
+            snprintf(out, n, "RETURN  MOUNT IN %s   <- UP   / SEEK   F1  HOME", nm);
             for (char *p = out; *p; p++) {
                 if (*p >= 'a' && *p <= 'z') {
                     *p = (char)(*p - 32);
@@ -4372,6 +4426,7 @@ bool MenuCtl::goto_spec(const char *spec)
     if (!resolve_spec(spec, &a, &t)) {
         return false;
     }
+    find_close();                                                         // T192.4: the place the caller names is shown, not the search over it
     go(a, t);
     if (is_browser()) {
         fm_.apply_pending();                                              // T256 D13: the Library opens where an operation asked (lib.show) when a goto brings the menu to it
@@ -4918,10 +4973,11 @@ bool MenuCtl::stage_on(int stage) const
     case KS_APP: return app_mode_ && !busy_ && !entry_ && !pick_ && !chooser_;
     case KS_APP_TERM: return layout_is("terminal") && app_mode_ && !busy_ && !entry_ && !pick_;
     case KS_CORE: return c_->merge && c_->merge->nkeys_all() > 0 && !app_mode_ && !busy_ && !entry_ && !pick_;      // the rows of the core's record say which tab they are for (core_row_next)
+    case KS_FIND: return find_.open;
     case KS_BUSY: return busy_;
     case KS_PICK: return pick_ && !(pick_form_ && sf_edit_ >= 0);          // the form's own text being typed is the entry's
     case KS_ENTRY: return entry_;
-    case KS_PAGING: return !app_mode_ && is_browser() && !chooser_ && !fm_.seek_on;
+    case KS_PAGING: return !app_mode_ && (is_browser() && !chooser_ ? !fm_.seek_on : paged_);       // T296: a list longer than its window (the screen says so: note_paged) pages with + and -; the volume there is SHIFT only
     case KS_VOLUME: return !app_mode_;
     default: return true;
     }
@@ -4958,18 +5014,22 @@ const KeyRow *MenuCtl::row_at(int idx) const
 
 // The first row, in the first live stage from `stage`, that holds this key (row `from` onwards in that stage). A live stage that swallows and holds no row for the key is an
 // intent of its own (MI_SWALLOW with no row). The rows of KS_CORE are numbered after those of menukeytab.cc.
-bool MenuCtl::resolve_from(int k, int stage, int from, MenuIntent *out) const
+bool MenuCtl::resolve_from(int k, int stage, int from, MenuIntent *out, bool shift) const
 {
     int n;
     const KeyRow *rows = menu_keymap(&n);
     for (int s = stage; s < KS_COUNT; s++) {
-        if (!stage_on(s)) {
+        if (!stage_on(s) || (s == KS_PAGING && shift && listwin_key(k))) {      // T296 D2: SHIFT with + or - is not a page
             continue;
         }
         int cur = s == stage ? from : 0;
         const KeyRow *r;
         int idx;
-        if (s == KS_CORE) {
+        if (s == KS_VOLUME) {
+            const int vk = menu_volume_key(k, shift);
+            r = vk >= 0 ? menu_keymap_next(s, vk, &cur, when_holds, c_) : 0;
+            idx = r ? (int)(r - rows) : -1;
+        } else if (s == KS_CORE) {
             int ci = core_row_next(k, cur > n ? cur - n : 0);
             r = ci >= 0 ? &c_->merge->key_at(ci).row : 0;
             idx = n + ci;
@@ -4983,6 +5043,7 @@ bool MenuCtl::resolve_from(int k, int stage, int from, MenuIntent *out) const
             out->key = k;
             out->stage = (int8_t)s;
             out->row = (int16_t)idx;
+            out->shift = shift;
             return true;
         }
         if (menu_stage_swallows(s)) {
@@ -4991,6 +5052,7 @@ bool MenuCtl::resolve_from(int k, int stage, int from, MenuIntent *out) const
             out->key = k;
             out->stage = (int8_t)s;
             out->row = -1;
+            out->shift = shift;
             return true;
         }
     }
@@ -4998,7 +5060,7 @@ bool MenuCtl::resolve_from(int k, int stage, int from, MenuIntent *out) const
 }
 
 // Key -> intent, nothing executed: what a producer sends. A key nobody holds is MI_NONE.
-MenuIntent MenuCtl::resolve(int k) const
+MenuIntent MenuCtl::resolve(int k, bool shift) const
 {
     MenuIntent in;
     in.id = MI_NONE;
@@ -5006,7 +5068,8 @@ MenuIntent MenuCtl::resolve(int k) const
     in.key = k;
     in.stage = KS_COUNT;
     in.row = -1;
-    resolve_from(k, 0, 0, &in);
+    in.shift = shift;
+    resolve_from(k, 0, 0, &in, shift);
     return in;
 }
 
@@ -5028,7 +5091,9 @@ MenuCtl::Result MenuCtl::apply(const MenuIntent &in)
         }
         // fall through
     default:
-        sync_show();
+        if (!find_.open) {                                              // T192.4: under the open overlay the tree stays as the index was made; the pump's tick looks (and the index follows)
+            sync_show();
+        }
         go_ran_ = false;
     }
     return r;
@@ -5045,7 +5110,7 @@ MenuCtl::Result MenuCtl::apply_run(const MenuIntent &in)
         }
         MenuIntent next;
         if (cur.id == MI_DECLINE) {                                  // the stage does not hold this key (the monitor's closing keys, the sheet's tab digits): the next stage has it
-            if (!resolve_from(cur.key, cur.stage + 1, 0, &next)) {
+            if (!resolve_from(cur.key, cur.stage + 1, 0, &next, cur.shift)) {
                 return R_NONE;
             }
             cur = next;
@@ -5057,7 +5122,7 @@ MenuCtl::Result MenuCtl::apply_run(const MenuIntent &in)
             ran_ = cur.id;
             return r;
         }
-        if (cur.row < 0 || !resolve_from(cur.key, cur.stage, cur.row + 1, &next)) {   // an intent that declined: the next row of its stage, then the stages after it
+        if (cur.row < 0 || !resolve_from(cur.key, cur.stage, cur.row + 1, &next, cur.shift)) {   // an intent that declined: the next row of its stage, then the stages after it
             return R_NONE;
         }
         cur = next;
@@ -5067,7 +5132,30 @@ MenuCtl::Result MenuCtl::apply_run(const MenuIntent &in)
 
 MenuCtl::Result MenuCtl::key(int k)
 {
-    return apply(resolve(k));
+    return apply(resolve_local(k));
+}
+
+// The board's own keyboard (key() and the application's key path, uiapp_local_key): the SHIFT is sampled here, where the key is read, and travels in the intent.
+MenuIntent MenuCtl::resolve_local(int k)
+{
+    const bool shift = sample_shift();
+    return resolve(k, shift);
+}
+
+// SHIFT of the USB keyboard for this key: held now, or held at the press that is not older than the repeat window (a short tap is gone from the report before the menu task reads the key).
+bool MenuCtl::sample_shift()
+{
+    bool ps;
+    const uint32_t seq = rawkeys_usb_press(&ps);
+    const uint32_t now = c_->io ? c_->io->now_ms() : 0;
+    if (seq != press_seq_) {
+        press_seq_ = seq;
+        press_shift_ = ps;
+        press_ms_ = now;
+    }
+    const bool shift = (rawkeys_usb_mods() & 0x22) != 0 || (press_shift_ && now - press_ms_ < 400);
+    press_shift_ = false;                                           // the latch serves the first key after the press only
+    return shift;
 }
 
 // An intent by its name in the table ("return", "back", "area" 5, "tab" 2, "move" -1): the key the table gives it, resolved where the screen stands now - so "return" while a question is
@@ -5088,6 +5176,7 @@ MenuIntent MenuCtl::named(const char *name, int arg) const
         none.key = 0;
         none.stage = KS_COUNT;
         none.row = -1;
+        none.shift = false;
         return none;
     }
     return resolve(k);
@@ -5148,9 +5237,29 @@ MenuCtl::Result MenuCtl::run_intent(const MenuIntent &in, bool *took)
         return R_NONE;
     case MI_SWALLOW:
         return R_NONE;
+    case MI_FIND_OPEN:
+        if (!find_can_open()) {
+            *took = false;
+            return R_NONE;
+        }
+        find_open_now();
+        return find_.open ? R_REDRAW : R_NONE;
+    case MI_FIND_KEY:
+        switch (find_key(&find_, k)) {
+        case FA_CLOSE:
+            find_close();
+            return R_REDRAW;
+        case FA_GO:
+            return find_activate();
+        case FA_REDRAW:
+            find_rev_++;
+            return R_REDRAW;
+        default:
+            return R_NONE;
+        }
     case MI_AS: {                                            // another key, from the next stage on
         MenuIntent next;
-        if (!resolve_from(in.arg, in.stage + 1, 0, &next)) {
+        if (!resolve_from(in.arg, in.stage + 1, 0, &next, in.shift)) {
             return R_NONE;
         }
         return apply(next);
@@ -5327,9 +5436,6 @@ MenuCtl::Result MenuCtl::run_intent(const MenuIntent &in, bool *took)
     }
     case MI_SEARCH_OPEN:
         begin_search_edit();                                         // the idle Search tab: RETURN asks for a name, with a source or without (T262 D4; the form is '/')
-        return R_REDRAW;
-    case MI_PAGE_BROWSER:
-        page(in.arg);
         return R_REDRAW;
     case MI_OP:
         return row ? run_row_op(*row, k, took) : R_NONE;
@@ -5854,4 +5960,147 @@ bool MenuCtl::map_tick()
         set_status(r.msg, rc != 0);
     }
     return true;
+}
+
+
+// ---- T192.4: the search overlay ----------------------------------------------------------------------------------------------------------------------------
+// The overlay may open from an idle page of the menu: not in an application's screens, not while a text field, a picker, a job, a wizard, the viewer or a question holds the keys (the stages
+// before KS_MAIN hold those keys; this is for the states the stages do not name).
+bool MenuCtl::find_can_open() const
+{
+    return !find_.open && !app_mode_ && !busy_ && !entry_ && !pick_ && !chooser_ && !wizard() && !fm_.view && learn_ < 0 && flow_q_ == 0 && !prompt_ && !ask_node_ && !pend_on_;
+}
+
+// The index: every tab that is on the strip and every row of it that a person can act on, exactly as the page's own item() says it (hidden, dim and why, the label, a setting's value). A page that a
+// row opens (mt.page) is listed by its rows under its own name; the row that opens it is a row of the tab it stands on. Headings, information lines, state lines, display-only media slots and the
+// Library's files are not rows to find (D3, D8).
+void MenuCtl::find_build()
+{
+    const int sa = area_, st = tab_;
+    for (int a = 0; a < tree_.nareas; a++) {
+        char ap[48];
+        snprintf(ap, sizeof(ap), "%s %s", tree_.a[a].key ? tree_.a[a].key : "", tree_.a[a].name ? tree_.a[a].name : "");
+        const char *apath = find_keep(&find_, ap);
+        for (int t = 0; t < tree_.a[a].ntabs; t++) {
+            const MenuTab &mt = tree_.a[a].tabs[t];
+            if (mt.drive_page || tab_off(a, t) || (!mt.page && tab_is_hidden(a, t))) {
+                continue;
+            }
+            if (!mt.page) {
+                find_add(&find_, mt.name, apath, "", 0, FK_PG, a, t, -1);
+            }
+            if (mt.count == 1 && tree_.e[mt.first].kind == EK_BROWSER) {
+                continue;
+            }
+            char tp[96];
+            if (tree_.a[a].name && mt.name && !strcmp(mt.name, tree_.a[a].name)) {
+                snprintf(tp, sizeof(tp), "%s", ap);
+            } else {
+                snprintf(tp, sizeof(tp), "%s > %s", ap, mt.name ? mt.name : "");
+            }
+            const char *rpath = find_keep(&find_, tp);
+            area_ = a;
+            tab_ = t;
+            for (int i = 0; i < mt.count; i++) {
+                const MenuEntry &e = tree_.e[mt.first + i];
+                if (e.kind == EK_HEADING || e.kind == EK_INFO || e.kind == EK_BROWSER || e.kind == EK_DRIVE_MOUNT || e.kind == EK_DRIVE_EJECT || heading(i)) {
+                    continue;
+                }
+                Item it;
+                item(i, &it);
+                if (it.hidden || it.kind == IK_HEADING || it.kind == IK_INFO || it.kind == IK_VALUE || it.kind == IK_ROW || !it.title[0]) {
+                    continue;
+                }
+                const int kind = e.kind == EK_SETTING ? FK_SET : e.kind == EK_OPENS ? FK_PG : FK_ACT;
+                const char *why = 0;
+                if (!it.enabled || (it.dim && it.sub[0])) {               // not usable now: the page's reason. A dim row without a reason (an empty medium slot) is usable and shows its value
+                    why = find_keep(&find_, it.sub[0] ? it.sub : "Not available now", 60);
+                }
+                char val[32];
+                snprintf(val, sizeof(val), "%s", it.value);
+                const int vn = (int)strlen(val);
+                if (vn >= 2 && !strcmp(val + vn - 2, " >")) {             // the page's mark of a row that opens a list: no part of the value
+                    val[vn - 2] = 0;
+                }
+                find_add(&find_, find_keep(&find_, it.title), rpath, find_keep(&find_, val, 24), why, kind, a, t, i);
+            }
+        }
+    }
+    area_ = sa;
+    tab_ = st;
+}
+
+// The tree was made again under the open overlay (the pump's tick, a library loaded, a key that flipped a show_state): the index is made again from it and the query run again, so a
+// result never names a row that moved or went. The selected result stays selected when it is still there (by label and path).
+void MenuCtl::find_refresh()
+{
+    if (!find_.open) {
+        return;
+    }
+    char sl[96], sp[96];
+    const FindEntry *e = find_selected(&find_);
+    sl[0] = sp[0] = 0;
+    const bool had = e != 0;
+    if (e) {
+        snprintf(sl, sizeof(sl), "%s", e->label);
+        snprintf(sp, sizeof(sp), "%s", e->path);
+    }
+    find_reset(&find_);
+    find_build();
+    find_run(&find_);
+    for (int i = 0; had && i < find_.nhit; i++) {
+        const FindEntry &h = find_.e[find_.hit[i]];
+        if (!strcmp(h.label, sl) && !strcmp(h.path, sp)) {
+            find_.sel = i;
+            listwin_fix(find_.sel, find_.nhit, FIND_ROWS, &find_.first);
+            break;
+        }
+    }
+    find_rev_++;
+}
+
+void MenuCtl::find_open_now()
+{
+    if (!find_begin(&find_, MENU_MAX_ENTRIES + MENU_AREAS_MAX * MENU_TABS_MAX, 20480, find_rec_, &find_nrec_)) {
+        set_status("Search: out of memory", true);
+        return;
+    }
+    find_.open = true;
+    find_.here_a = area_;
+    find_.here_b = tab_;
+    find_build();
+    find_run(&find_);
+    find_rev_++;
+    printf("[find] %d entries of %d, pool %d of %d bytes%s\n", find_.n, find_.cap, find_.pool_n, find_.pool_cap, find_.full ? ", FULL: rows were left out" : "");
+}
+
+void MenuCtl::find_close()
+{
+    if (find_.open) {
+        find_end(&find_);
+        find_rev_++;
+    }
+}
+
+// RETURN on a result: the page of the row is shown and the row selected; a setting stays there (its own keys change it), a page opens, an action runs through the row's own RETURN (activate(): its
+// confirmation, its lock, its dirty rule). The search runs nothing itself (R24).
+MenuCtl::Result MenuCtl::find_activate()
+{
+    const FindEntry *e = find_selected(&find_);
+    if (!e) {
+        return R_NONE;
+    }
+    const FindEntry hit = *e;
+    find_note_recent(&find_, hit);
+    find_close();
+    go(hit.a, hit.b);
+    if (hit.c >= 0) {
+        if (!select_index(hit.c)) {                               // the index is made again with the tree, so a row that went is not named; this is the guard: never run a row that was not reached
+            return R_REDRAW;
+        }
+        if (hit.kind != FK_SET) {
+            return activate();
+        }
+    }
+    return R_REDRAW;
 }

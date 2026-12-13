@@ -77,6 +77,10 @@ public:
     int set_prefer_1541(bool on, char *msg, int msglen);        // T170 D8: drive A stays the 1541 although 1571.rom is there (the JiffyDOS ROM set)
     const char *type_name() const;                              // "1541", "1571", "1581" or "none": what drive A runs
     int reset(char *msg, int msglen);                         // the drive's own reset: address, power cycle
+    // T170 F1 (#278): the machine's reset line, called in the machine's hold. The drive resets with it when it is on and resets with the machine (set_reset_with_c64).
+    // The gateware takes the machine's reset only on the drive's own clock, which stands still while the menu holds the machine (set_freeze): a reset made there
+    // would not reach the drive without this.
+    void machine_reset();
     int set_power(bool on, char *msg, int msglen);
     void set_bus_id(int id);                                  // 8 .. 11
     void set_extra_ram(bool on);
@@ -85,7 +89,7 @@ public:
     void set_geos(int mode) { geos_ = mode & 3; }               // "D64 Geos Copy Protection" 0 none, 1 gaps, 2 track 36, 3 both; used by the next D64 mount (c1541.cc:599)
     void set_align(bool on) { align_ = on; }                   // "GCR Save Align Tracks": a G64 is written with every track starting at sector 0
     void set_reset_with_c64(bool on);                          // "Reset drive with C64": b1 of DR_RESET (c1541.cc:337-349 of TRX-Ultimate)
-    void set_freeze(bool on) { freeze_ = on; }                 // "Freeze drive in menu": b2 of DR_RESET, written with the next drive reset (power, Reset, each mount; c1541.cc:339-348)
+    void set_freeze(bool on) { freeze_ = on; }                 // "Freeze drive in menu": b2 of DR_RESET, written with the next drive reset (power, Reset, each mount, machine_reset(); c1541.cc:339-348)
     int swap_delay_ms() const { return swap_ms_; }
     // T104 5.14: the core's partial bitstream was loaded again, so the drive's registers are at their configuration values. Writes what this
     // object knows (type, address, RAM map, the disk in the drive, power) into them. Nothing when the drive was never attached.

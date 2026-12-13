@@ -26,8 +26,8 @@
 //   (the counters used to be five 32-bit registers of their own: the read mux of that made the router fail, run 393)
 //   Any write to CTRL, MEM_CFG..IDE_CFG or a MOUNT register also copies all configuration into the core (one commit toggle).
 //   100+16*d  FLOPPY d (0..3): +0 MOUNT (RW) b0 present; any write re-announces the drive to the Minimig
-//   180+8*d   HDF d (0..1):    +0 MOUNT (RW) b0 present; +4..+7 SIZE (W only, 32 bit) in bytes, or in sectors when FEATURES b0 is set -- set before mounting
-//   1A0 MBOX_STATUS (R) b0 pending b1 write b2 drive   1A4-1A7 MBOX_LBA (R)   1A8 MBOX_DONE (W, any value)
+//   180+8*d   HDF d (0..2):    +0 MOUNT (RW) b0 present; +4..+7 SIZE (W only, 32 bit) in bytes, or in sectors when FEATURES b0 is set -- set before mounting
+//   1A0 MBOX_STATUS (R) b0 pending b1 write b3:2 drive (HD0..HD2)   1A4-1A7 MBOX_LBA (R)   1A8 MBOX_DONE (W, any value)
 //   1C0 MOUSE_DX (W)   1C1 MOUSE_DY (W: sends the pair)   1C2 MOUSE_BTN (RW b2:0)
 //   1F0 DLOG_STATUS (R) b0 not empty b1 overflow (write clears b1)   1F1 DLOG_TRACK (R)   1F2 DLOG_DRIVE (R)
 //   1F3 DLOG_POP (W)
@@ -79,10 +79,11 @@ module amiga_regs #(
     input  wire        rtc_loaded,                  // T191: 0E3 b0 (R), the clock holds the time
     output reg  [3:0]  adf_present = 4'd0,
     output reg  [3:0]  adf_mount_tgl = 4'd0,
-    output reg  [1:0]  hdf_present = 2'd0,
-    output reg  [1:0]  hdf_mount_tgl = 2'd0,
+    output reg  [2:0]  hdf_present = 3'd0,
+    output reg  [2:0]  hdf_mount_tgl = 3'd0,
     output reg  [31:0] hdf_size0 = 32'd0,
     output reg  [31:0] hdf_size1 = 32'd0,
+    output reg  [31:0] hdf_size2 = 32'd0,
     output reg  [7:0]  mouse_dx = 8'd0,
     output reg  [7:0]  mouse_dy = 8'd0,
     output reg  [2:0]  mouse_btn = 3'd0,
@@ -105,7 +106,7 @@ module amiga_regs #(
     input  wire [31:0] stat_val,
     input  wire        mb_req_tgl,
     input  wire        mb_req_we,
-    input  wire        mb_req_drv,
+    input  wire [1:0]  mb_req_drv,
     input  wire [31:0] mb_req_lba,
     input  wire        dlog_empty,
     input  wire [9:0]  dlog_head,                    // {drive[1:0], track[7:0]}
@@ -199,7 +200,7 @@ module amiga_regs #(
     reg [39:0] d_a, d_q;                            // the display window, two flops deep (it changes on a register write; the application reads it twice)
     reg [31:0] l_q = 32'd0;
     (* ASYNC_REG = "TRUE" *) reg [1:0] rr_s = 2'b00;
-    reg        wr_q = 1'b0, dr_q = 1'b0;
+    reg        wr_q = 1'b0; reg [1:0] dr_q = 2'd0;
     always @(posedge clk) begin
         st_a <= status; st_b <= st_a; if (st_a == st_b) st_q <= st_b;
         fr_a <= frames; fr_b <= fr_a; if (fr_a == fr_b) fr_q <= fr_b;
@@ -291,10 +292,13 @@ module amiga_regs #(
             end
             R_HDF_MOUNT: begin hdf_present[0] <= wdata[0]; hdf_mount_tgl[0] <= ~hdf_mount_tgl[0]; cfg_tgl <= ~cfg_tgl; end
             R_HDF_MOUNT + 12'd8: begin hdf_present[1] <= wdata[0]; hdf_mount_tgl[1] <= ~hdf_mount_tgl[1]; cfg_tgl <= ~cfg_tgl; end
+            R_HDF_MOUNT + 12'd16: begin hdf_present[2] <= wdata[0]; hdf_mount_tgl[2] <= ~hdf_mount_tgl[2]; cfg_tgl <= ~cfg_tgl; end
             R_HDF_SIZE: hdf_size0[7:0] <= wdata;   R_HDF_SIZE + 12'd1: hdf_size0[15:8] <= wdata;
             R_HDF_SIZE + 12'd2: hdf_size0[23:16] <= wdata; R_HDF_SIZE + 12'd3: hdf_size0[31:24] <= wdata;
             R_HDF_SIZE + 12'd8: hdf_size1[7:0] <= wdata;   R_HDF_SIZE + 12'd9: hdf_size1[15:8] <= wdata;
             R_HDF_SIZE + 12'd10: hdf_size1[23:16] <= wdata; R_HDF_SIZE + 12'd11: hdf_size1[31:24] <= wdata;
+            R_HDF_SIZE + 12'd16: hdf_size2[7:0] <= wdata;   R_HDF_SIZE + 12'd17: hdf_size2[15:8] <= wdata;
+            R_HDF_SIZE + 12'd18: hdf_size2[23:16] <= wdata; R_HDF_SIZE + 12'd19: hdf_size2[31:24] <= wdata;
             R_CROP_SKIP_X: begin w_skx[7:0] <= wdata; cfg_tgl <= ~cfg_tgl; end
             R_CROP_SKIP_X + 12'd1: begin w_skx[8] <= wdata[0]; cfg_tgl <= ~cfg_tgl; end
             R_CROP_SKIP_Y: begin w_sky <= wdata; cfg_tgl <= ~cfg_tgl; end
@@ -347,7 +351,8 @@ module amiga_regs #(
             (R_FLOPPY_MOUNT + 48) >> 2: wq <= {24'd0, 7'd0, adf_present[3]};
             R_HDF_MOUNT >> 2: wq <= {24'd0, 7'd0, hdf_present[0]};
             (R_HDF_MOUNT + 8) >> 2: wq <= {24'd0, 7'd0, hdf_present[1]};
-            R_MBOX_STATUS >> 2: wq <= {24'd0, 5'd0, dr_q, wr_q, mb_pend};
+            (R_HDF_MOUNT + 16) >> 2: wq <= {24'd0, 7'd0, hdf_present[2]};
+            R_MBOX_STATUS >> 2: wq <= {24'd0, 4'd0, dr_q, wr_q, mb_pend};
             R_MBOX_LBA >> 2: wq <= l_q;
             R_MOUSE_DX >> 2: wq <= {8'd0, 5'd0, mouse_btn, 16'd0};
             R_RAWKEY_RAWKEY >> 2: wq <= {31'd0, rr_s[1]};

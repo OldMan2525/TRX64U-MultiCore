@@ -99,18 +99,28 @@ int main()
         // ---- the file is the host's boot menu file: what it holds survives both writes
         {
             FlashFs fs;
-            const char *menu = "# TRX64 boot menu\ncountdown=7\nautostart_s=7\ndirect=1\ndefault=1\nvideo=1,4\ncore=/usb1/a.cor|Alpha|aa|1234|1700000000|0badf00d\ncore=/usb1/b.cor|Beta|bb|0|0|00000000\n";
+            const char *menu = "# TRX64 boot menu\ncountdown=0\ndirect=1\ndefault=1\nvideo=1,4\ncore=/usb1/a.cor|Alpha|aa|1234|1700000000|0badf00d\ncore=/usb1/b.cor|Beta|bb|0|0|00000000\n";
+            const char *state = "boot=last\nlast=/usb1/b.cor|Games\n";     // T290 D8: boot.state, the host's file: boot behaviour Last and its record are not boot.cfg's lines
             fs.put_text(path, menu);
+            fs.put_text(BOOTSTATE_PATH, state);
             LibGuard g(&fs, path);
             LibGuardPlan p;
             g.begin(false, &p);
             g.arm(&p);
             CHECK(has_attempt(fs, path));
             std::string armed = fs.text(path);
-            CHECK(armed.find("countdown=7") != std::string::npos && armed.find("default=1") != std::string::npos && armed.find("video=1,4") != std::string::npos);
+            CHECK(fs.text(BOOTSTATE_PATH) == state);             // the core application's rewrite of boot.cfg leaves boot.state alone
+            {
+                BootCfg back;                                    // ... so the host reads Last and the record back after it
+                bootcfg_parse(&back, armed.c_str());
+                bootstate_apply(&back, fs.text(BOOTSTATE_PATH).c_str());
+                CHECK(back.boot == BOOT_LAST && !strcmp(back.last_path, "/usb1/b.cor") && !strcmp(back.last_cfg, "Games"));
+            }
+            CHECK(armed.find("direct=1") != std::string::npos && armed.find("default=1") != std::string::npos && armed.find("video=1,4") != std::string::npos);
             CHECK(armed.find("core=/usb1/a.cor|Alpha|aa|1234|1700000000|0badf00d") != std::string::npos && armed.find("core=/usb1/b.cor|Beta|bb|0|0|00000000") != std::string::npos);   // T101 S10: size, mtime and header digest ride along
             CHECK(g.finished());
             CHECK(fs.text(path) == menu);                        // byte for byte the file the host wrote
+            CHECK(fs.text(BOOTSTATE_PATH) == state);
         }
         // ---- a file that is there and cannot be read is not overwritten (the host's cores are in it): the libraries load unguarded, and it is said
         {

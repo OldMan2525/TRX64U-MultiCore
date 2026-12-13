@@ -81,7 +81,9 @@ struct CoreCtx {
     CoreLock *lock;                       // the core lock (exec.h), set with exec; null: none (tests, before the start)
     bool identity_refused;                // P1-4: the bitstream that runs is not the one TOML A names: no release path lets the core go, no poll starts (run.cc, boot.cc)
     char identity_why[240];               // the reason, as the start notice told it
-    bool program_loaded;                  // a program the core needs (NES) is in
+    bool program_loaded;                  // a program the core needs (NES) is in; a hooks core's: what its program slot holds (program_sync, boot.h)
+    void (*after_op)(CoreCtx *c);         // T298: called by OpRegistry::run after every operation; program_sync (set by boot_start) does nothing on a task that does not hold the core lock (an operation a direct key row calls on the menu task)
+    bool program_slot_told;               // T298: the console said that no [mount] slot takes the program type (once)
     char notice[200];                     // one line for the screen from a service (a failed write-back), told once
     bool notice_pending;
     void *drive;                          // the cbm1541 library's drive (cbm1541.h); null until the first drive operation

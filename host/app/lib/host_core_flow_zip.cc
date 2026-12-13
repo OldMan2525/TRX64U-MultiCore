@@ -21,6 +21,18 @@ const char *hc_zip_why(void) { return last_zip_why; }
 
 namespace {
 
+// The first `n` characters of `s` into out (cap bytes, terminated). No precision in a format: the board's printf (vendor/gideon/software/system/small_printf.cc)
+// has none ("%.*s" prints what lies at the length's address, "%.120s" cuts at 20 characters).
+void copy_n(char *out, int cap, const char *s, int n)
+{
+    int l = 0;
+    while (l < n && l < cap - 1 && s[l]) {
+        out[l] = s[l];
+        l++;
+    }
+    out[l] = 0;
+}
+
 #define ZIP_APP "unzip"
 #define ZIP_SHARED "/SD/cores/apps"            // APP_SHARED_FOLDER on the card: where the package puts the applications
 
@@ -100,7 +112,7 @@ void ZipJob::refuse(const char *a, const char *b)
     const char *nl = b ? strchr(b, '\n') : 0;
     if (nl) {                                                   // a second sentence on its own line, so that no line is cut to dots
         char first[124];
-        snprintf(first, sizeof(first), "%.*s", (int)(nl - b), b);
+        copy_n(first, (int)sizeof(first), b, (int)(nl - b));
         hp_line(&pg, 1, HCT_INK, first);
         hp_line(&pg, 2, HCT_INK, nl + 1);
     } else if (b && b[0]) {
@@ -141,7 +153,7 @@ void ZipJob::ask_message(const char *t, const char *text)
             }
         }
         char ln[124];
-        snprintf(ln, sizeof(ln), "%.*s", cut, p);
+        copy_n(ln, (int)sizeof(ln), p, cut);
         hp_line(&pg, n, HCT_INK, ln);
         p += cut;
         while (*p == ' ' || *p == '\n') p++;
@@ -391,7 +403,7 @@ bool ZipJob::run()
         }
         return finish(false);
     }
-    snprintf(l0, sizeof(l0), "%.120s", reply);
+    copy_n(l0, (int)sizeof(l0), reply, 120);
     hp_page(&pg, HCT_OK, "Unzipped");
     hp_line(&pg, 0, HCT_OK, l0);
     snprintf(l1, sizeof(l1), "%s", file);

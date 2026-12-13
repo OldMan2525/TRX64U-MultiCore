@@ -2,8 +2,8 @@
 
 ## 8.1 General
 
-8.1.1 The Settings page sets direct boot, the autostart, the picture, the flash protection and the FTP service. It opens the pages `WiFi`, `Inspect
-.cfw/.ue2 for ESP32` and `Cores and ROMs`, and writes the bug report.
+8.1.1 The Settings page sets the boot behaviour, the picture, the flash protection and the FTP service. It opens the pages `WiFi`, `Inspect
+.cfw/.ue2 for ESP32` and `Cores and ROMs`, starts the setup wizard and writes the bug report.
 
 8.1.2 On the C64 keyboard, **F8** is **SHIFT** + **F7**.
 
@@ -15,20 +15,18 @@ The host applies every change at once. The note shows the result in the place of
 | Key | Action |
 |---|---|
 | **UP**, **DOWN** | Select a row |
-| **LEFT**, **RIGHT**, **RETURN**, **SPACE** | Change the value. On the rows `WiFi`, `Inspect .cfw/.ue2 for ESP32`, `Cores and ROMs` and `Bug report` only **RIGHT**, **RETURN** and **SPACE** act. On `Picture` only **RETURN** acts: it opens the Picture page |
+| **LEFT**, **RIGHT**, **RETURN**, **SPACE** | Change the value. On the rows `WiFi`, `Inspect .cfw/.ue2 for ESP32`, `Cores and ROMs`, `Setup` and `Bug report` only **RIGHT**, **RETURN** and **SPACE** act. On `Picture` only **RETURN** acts: it opens the Picture page |
 | **V** | Open the Picture page (4.4.3) |
 
-![The Settings page with direct boot on: eight rows, the help text of the selected row at the bottom](img/host-settings.png)
+![The Settings page: 11 rows, the help text of the selected row at the bottom](img/host-settings.png)
 
-*Figure 8-1. F8 Settings with direct boot on. The row `Protect Flash from updates` exists only in a build with the flash lock.*
+*Figure 8-1. F8 Settings with the first row, `Boot behaviour`, selected. The help text of the row stands under the list. The row `Protect Flash from updates` exists only in a build with the flash lock.*
 
 8.1.5 Rows:
 
 | Row | Values | Default | Effect |
 |---|---|---|---|
-| `Direct boot` | `on`, `off` | `on` | 8.2 |
-| `Autostart from menu` | `on`, `off` | `on` | 8.3. Shown only with direct boot `off` |
-| `Autostart delay` | `1 s` to `60 s` | `5 s` | 8.3. Shown only with direct boot `off` and autostart `on` |
+| `Boot behaviour` | `Auto`, `Last`, `Menu`; RIGHT and RETURN step forward, LEFT back | `Auto` | 8.2 |
 | `Picture` | `from the screen: <mode>` or a mode that the screen names; **RETURN** opens the Picture page | `from the screen` | 8.4 |
 | `Analogue out` | `Off`, `RGB`, `S-Video`; RIGHT and RETURN step forward, LEFT back. The note reads `Analogue out: RGB`, `Analogue out: S-Video` or `Analogue out: off` | `RGB` | 8.1.7 |
 | `A/V colour` | `Auto`, `NTSC`, `PAL`; RIGHT and RETURN step forward, LEFT back. The note reads `A/V colour: Auto`, `A/V colour: NTSC` or `A/V colour: PAL` | `Auto` | 8.1.8 |
@@ -37,46 +35,38 @@ The host applies every change at once. The note shows the result in the place of
 | `FTP service` | the state of the FTP row of the Network page (`on, port 21, no password`, `waiting for the network`, `off`); every change key toggles it. The note reads `FTP service on` or `FTP service off` | on | 7.2 |
 | `Inspect .cfw/.ue2 for ESP32` | `open` | none | 8.6 |
 | `Cores and ROMs` | `open` | none | 8.7 |
+| `Setup` | `open` | none | 8.11 |
 | `Bug report` | `write to SD/USB`, or the name of the last report file | none | 8.8 |
 
-8.1.6 The host stores the settings of 8.2 and 8.3 in `Flash:/boot.cfg` (8.9). It stores `Picture` (8.4), `Protect Flash from updates` and `FTP service` in its own
+8.1.6 The host stores the boot behaviour (8.2) in `Flash:/trx/boot.state` (8.9.6) and, as `direct=`, in `Flash:/boot.cfg` (8.9). It stores `Picture` (8.4), `Protect Flash from updates` and `FTP service` in its own
 settings store, `Flash:/trx/host.cfg`, not in `boot.cfg`. `Analogue out` is the exception: it is the third field of the `video=` line of `boot.cfg` (`0` off, `1` RGB, `2` S-Video), and `A/V colour` the fourth (`1` NTSC, `2` PAL; Auto is not written).
 
 8.1.7 `Analogue out` (T265 D9) puts the host menu and the picture of a frame-buffer core on the A/V port as RGB with composite sync, 15 kHz, progressive, for a SCART cable. The
-menu is shown with two lines averaged into one, squeezed to 4:3. The line `Starting <name>` of a direct start is shown on HDMI only. The host switches it on at power-on. `S-Video` puts luma on the G pin, chroma on the B pin and composite on the R pin at the same time (T259 P5); a core's `Analog` setting `from Host` takes the value of this row.
+menu is shown with two lines averaged into one, squeezed to 4:3. The line `Starting <name>` of a start at power-on is shown on HDMI only. The host switches it on at power-on. `S-Video` puts luma on the G pin, chroma on the B pin and composite on the R pin at the same time (T259 P5); a core's `Analog` setting `from Host` takes the value of this row.
 
 8.1.8 `A/V colour` (T259 D32) is the colour system of the A/V port, independent of the rate, for the host menu and for every picture that comes out of the frame-buffer scan-out. `Auto` is PAL at a 50 Hz raster and NTSC at 60 Hz and for the System Mode NTSC-50; `NTSC` and `PAL` force it (a 50 Hz raster in NTSC colour is NTSC-50; an NTSC-only TV such as a Commodore 1702 shows PAL in black and white). The rate is the machine's and does not change.
 
-![The Settings page with direct boot off: the two autostart rows show](img/host-settings-autostart.png)
+## 8.2 Boot behaviour
 
-*Figure 8-2. F8 Settings with direct boot off. The rows for the autostart show.*
+8.2.1 The row `Boot behaviour` says what the board does at power-on. In every case the host application runs first, shows `Starting <name>` for 1.5 s and reads **C=** and the fire button of joystick port 1; with one of them held the menu comes up. The rules of the decision are in 4.7.
 
-## 8.2 Direct boot
+8.2.2 `Auto` starts the auto core (the row with the tag `auto`, 6.2) with its auto config, if it has one. `Last` starts the core that was started last, with the config it was started with. `Menu` brings up the boot menu and nothing starts until you choose. There is no autostart from the menu and no delay any more.
 
-8.2.1 With direct boot `on`, the host starts the default core at power-on without the menu. Hold **C=** or the fire button of
-joystick port 1 during the start to get the menu. The rules of the decision are in 4.7.
+8.2.3 The host records the core that is started (from the menu, from a config list, by the service or at power-on) in `Flash:/trx/boot.state` (8.9.6), and writes the file only when the record differs from the one stored. If that core is no longer in the menu, `Last` shows the menu with the note `Last core: none yet or no longer in the menu`.
 
-8.2.2 With direct boot `off`, the menu comes up first. The autostart (8.3) decides whether the menu starts the default core.
+8.2.4 The note reads `Auto: the auto core starts at power-on`, `Last: the core started last starts at power-on` or `Menu: the boot menu comes up at power-on`.
 
-8.2.3 The note reads `Direct boot on: the auto core starts at power-on` or `Direct boot off: the menu comes up first`.
+8.2.5 A core can ask for the menu with `Return to host menu`. The menu then shows, whatever the setting is. A large core (a `.cfw`, a `.cor` made from one, or a large `.cor`) starts through the ESP32 power cycle with `Auto` and `Last`, as from the menu (T297).
 
-8.2.4 A core can ask for the menu with `Return to host menu`. The menu then shows, whatever the setting is.
-
-## 8.3 Autostart from menu and delay
-
-8.3.1 The autostart starts the default entry when the countdown ends (4.6). The rows exist only while direct boot is `off`.
-
-8.3.2 `Autostart from menu`: `on` runs the countdown, `off` waits for a key. The note reads `Autostart on` or `Autostart off: the menu waits for a key`.
-
-8.3.3 `Autostart delay`: **LEFT** and **RIGHT** change the delay by 1 s. The range is 1 s to 60 s. The default is 5 s. To
-switch the countdown off, set `Autostart from menu` to `off`.
-
-8.3.4 The host keeps the last delay when the autostart is `off`. It uses it when the autostart is `on` again.
+8.2.6 The REST service has one field for the setting: `settings.boot` (`auto`, `last` or `menu`; the action `set.boot` steps it forward). The fields `settings.direct`, `settings.auto` and `settings.secs`, and the web page's countdown, no longer exist.
 
 ## 8.4 Picture
 
 8.4.1 The row `Picture` is the host's default picture. The host puts it up on its own screen, stores it in `Flash:/trx/host.cfg` (section
-`[Video]`, items `Mode` and `System`) and hands it to the core it starts. The note reads `Picture: <mode> (saved)`.
+`[Video]`, items `Mode` and `System`) and hands it to the core it starts. The note reads `Picture: <mode> (saved)`. `System` is `PAL 50 Hz`,
+`NTSC 60 Hz`, `PAL 60 Hz` or `NTSC 50 Hz`: the host menu runs its rate (50 Hz or 60 Hz), and every core with the setting `System Mode` and no saved
+value of its own takes it as its default (`PAL`, `NTSC`, `PAL-60`, `NTSC-50`; T294 D7). The setup wizard sets `PAL 60 Hz` (3.2.5). A `System` of
+`NTSC 60 Hz` therefore makes the C128 and the C64 with SuperCPU NTSC machines when they have no `System Mode` of their own.
 
 8.4.2 The row lists only the modes that the screen names in its EDID (the screen's own list of the modes it takes). A mode that the screen
 does not name is neither listed nor applied: the Picture page does not list it, and the web page and the REST route refuse it. The
@@ -124,8 +114,9 @@ exists only on a host that drives the mode itself; on an older host the host sto
 8.5.1 The setting protects the first 4 MiB of the flash (`0x000000` to `0x3FFFFF`: the host and the host application) against
 writes while a full firmware runs. The default is `off` (the row exists only in a build with the flash lock).
 
-8.5.2 With `on`, the host sets the write protection of the flash chip before the handover to a full firmware (a `.cfw`, a
-`.ue2`, or a large `.cor`). The lock holds until the power is switched off. A full firmware cannot change the host or the host
+8.5.2 With `on`, the host sets the write protection of the flash chip before its own handover to a full firmware (a `.cfw`, a
+`.ue2`, or a large `.cor`). That handover happens only when the start by power cycle (4.5.6) cannot be done; a core started by the
+power cycle is not protected, because the boot ROM does not set the lock. The lock holds until the power is switched off. A full firmware cannot change the host or the host
 application. It can write the rest of the flash.
 
 8.5.3 With `off`, the host sets nothing. A full firmware can write the whole flash, the host and the host application
@@ -197,7 +188,7 @@ there twice. It deletes the files that belong to no core.
 | Block | Content |
 |---|---|
 | `Cores` | One line per `.cor` or `.cfw`: the medium, the file name, then `ROMs <have>/<need>` (with `missing <names>`) and `saves <n>`. `ROMs: none needed` for a core without ROMs. The ROMs a core needs are the ones its `.cor` names in its description record (record 6); a `.cor` without that record is judged by the table of the cores compiled into the application. `no folder yet (made at the first start)` when the folder of the core does not exist. Green: all ROMs are there. Amber: a ROM is missing |
-| `Belong to no core` | The files and folders in `cores` that no `.cor` or `.cfw` accounts for. `goes` marks an entry that the delete removes. `kept` marks an entry that stays |
+| `Belong to no core` | The files and folders in `cores` that no `.cor` or `.cfw` accounts for. A `.ue2` or `.cfw` in `cores` is a firmware file (the source of P, 9.5) and is never listed here or deleted; delete one over FTP. `goes` marks an entry that the delete removes. `kept` marks an entry that stays |
 | `There twice or more (the same bytes)` | Files with the same content and their places |
 
 8.7.4 A core owns the folder with the name of its `.cor` beside the `.cor` (`cores/<name>/`), and the `.cfg` and `.icon` files with that name. The host
@@ -210,13 +201,14 @@ them only when a core folder holds a copy with the same bytes (12.2.3).
 | Key | Action |
 |---|---|
 | **UP**, **DOWN** | Scroll |
+| **+**, **-**, **PAGE DOWN**, **PAGE UP** | One page down, one page up (the lines the page shows); the footer names `+/- page` when the list is longer than the page |
 | **DEL** | Delete the files that belong to no core (8.7.6). Without such files the note reads `Nothing belongs to no core: nothing to delete.` |
 | **ESC**, **RUN/STOP**, **LEFT** | Close the page |
 
 8.7.6 To delete the files that belong to no core:
 
 1. Press **DEL**. The page lists the entries that go, and asks `Delete these <n> entries? Press Y. RETURN or any other key is No.`
-2. Press **Y**. The page asks `Really delete <n> entries? This cannot be undone. Press Y once more; any other key is No.`
+2. Press **Y**. The page asks `Really delete <n> entries? No undo. Y again; other key is No.`
 3. Press **Y**.
 
 ![The first question of the delete: the entries that go are listed, Y continues](img/host-cores-delete.png)
@@ -242,15 +234,23 @@ them only when a core folder holds a copy with the same bytes (12.2.3).
 | Line | Meaning | Default |
 |---|---|---|
 | `# TRX64 boot menu` | Comment. The host writes it | |
-| `countdown=<n>` | Seconds before the menu starts the default. 0 is autostart `off`. Range 0 to 60 | 5 |
-| `autostart_s=<n>` | The delay that the countdown takes when the autostart is switched on again. Range 1 to 60 | 5 |
-| `direct=<0\|1>` | Direct boot. A line that is missing means 1 | 1 |
+| `countdown=0` | Written as 0 for a host of an earlier version, never read. The old `countdown=` and `autostart_s=` values are ignored | |
+| `direct=<0\|1>` | The boot behaviour as far as boot.cfg tells it: 1 for `auto` and `last`, 0 for `menu`. No `direct=` line is `auto`. The host writes the line for a core application and a host of an earlier version, and reads it when there is no `boot.state` (8.9.6) | `1` |
 | `default=<n>` | Index of the default entry, from 0. -1 is none. An index above the last entry counts as -1 | -1 |
 | `video=<system>,<hdmi>[,<av>[,<colour>]]` | System and HDMI are read once (8.9.5): system 0 PAL 50 Hz, 1 NTSC 60 Hz (0 to 5 are read), HDMI 0 to 5 as in 8.4.2, -1 is not chosen, a value out of range counts as -1. A/V (8.1.7): 0 off, 1 RGB, 2 S-Video, missing is RGB. A/V colour: 1 NTSC, 2 PAL, missing is Auto. The host writes the A/V field only when it is not RGB or a colour follows, the colour only when it is not Auto | `-1,-1` |
 | `lib_attempt=<n>` | A counter of the host. The host writes the line only when n is above 0. Do not edit | 0 |
 | `core=<path>\|<name>\|<sha256>\|<size>\|<date>\|<header>\|<config>` | One entry. The last four fields are optional. The file stores the SHA-256 of the first part for a `.cor` and nothing for a firmware. `<header>` is 8 hex digits. `<config>` is the auto config of the entry (4.11, 6.1.3); it is read only when it is a valid config name (4.11.1) | |
 
 8.9.3 The menu holds up to 32 `core=` lines. A name holds up to 47 characters and no `|`.
+
+8.9.6 `Flash:/trx/boot.state` holds the two values that a core application must not lose: a core application rewrites `boot.cfg` from what it knows, and a core application of an earlier version drops every line it does not know. Only the host writes `boot.state`, and only when its text changes. Lines:
+
+| Line | Meaning |
+|---|---|
+| `boot=<auto\|last\|menu>` | The boot behaviour (8.2) |
+| `last=<path>\|<config>` | The core started last and its config (empty = none). The path must be an entry of the menu. The line is missing until a core was started |
+
+Without `boot.state` (the first start after an update, or after a downgrade and an upgrade) the host takes the behaviour from `direct=` in `boot.cfg` (1 is `Auto`, 0 is `Menu`) and writes `boot.state` at the next change. If `boot.state` says `Menu` and `direct=` is 1, or the other way round (a host of an earlier version changed the row), `direct=` wins and `last=` is kept.
 
 8.9.4 The host reads the file once at the start. You can edit it over FTP (7.2) when the host application does not run.
 
@@ -265,3 +265,8 @@ fields after them stay and are read at every start.
 ![The WiFi page: State, Connected to, IP address, then the radio, DHCP and the static addresses; the footer lists the keys](img/host-wifi-page.png)
 
 *Figure 8-6. F8 WiFi. The radio is on, DHCP is on, the board has no link yet.*
+
+## 8.11 Setup
+
+8.11.1 Press **RETURN** on the row `Setup`. The setup wizard opens at page 1 (3.2.4 to 3.2.7). This start does not read or write `Wizard` in
+`host.cfg` (3.2.4).

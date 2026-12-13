@@ -24,12 +24,12 @@ struct StartLogFs {
 void startrec_init(uint32_t (*clock)(void));                   // a new start: forget everything; the clock is ms since the host began
 // menukeys.cc: one look at the keys. joy = the port-1 byte as read (low = pressed, bit 4 = fire), row = the keyboard row of column 7 (bit 5 low = C=).
 void startrec_key(uint8_t joy, uint8_t row);
-bool startrec_cfg(int n, int def, int direct, int countdown);   // boot.cfg was read (try_load_cfg); true: a line was added (a read after the decision)
+bool startrec_cfg(int n, int def, int boot);      // boot.cfg was read (try_load_cfg); true: a line was added (a read after the decision)
 void startrec_window_open(uint32_t ms);                        // the decision begins: the key window of `ms` runs from now
 void startrec_window_close(void);                              // the key window loop ended
 // The decision: builds the block and, for DB_START, the line "started by: direct start".
 void startrec_decide(const DirectIn &in, DbReason why);
-// A later event with its time ("started by: countdown", "direct start cancelled ..."); needs startrec_decide before it.
+// A later event with its time ("started by: <origin>", "direct start cancelled ..."); needs startrec_decide before it.
 void startrec_event(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 bool startrec_decided(void);
 const char *startrec_body(void);

@@ -445,7 +445,7 @@ int main(int, char **argv)
         sm.stage_off = AM_W_ADF + 0x100;                                            // into a floppy slot
         CHECK(desc_check(&d) && strstr(desc_check(&d), "overlaps") && strstr(desc_check(&d), "the sector staging"));
         sm = *amiga_desc.sector_media;
-        sm.nunits = 3;
+        sm.nunits = 4;
         CHECK(desc_check(&d) && strstr(desc_check(&d), "sector_media"));
         sm = *amiga_desc.sector_media;
         sm.stage_off = 0x01000000u;

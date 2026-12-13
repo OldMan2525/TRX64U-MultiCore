@@ -1158,7 +1158,7 @@ static void cfw_seg_add_to(cfw_seg *segs, int *n, uint32_t *cursor, uint32_t len
 //
 // After the backup, before the first flash write (T135 D8, docs/specs/done/T135-direct-boot.md): ask where the cores go (SD or USB), create /cores
 // there, pack the backed-up firmware as a large .cor (origin backup, T137 D1/D2), copy the firmware files that came with the update file,
-// write /Flash/boot.cfg with the backup as the default and direct=1. Only for a package whose application is the MultiCore host (it reads
+// write /Flash/boot.cfg with the backup as the default and direct=1 (boot behaviour Auto; Flash:/trx/boot.state is the host's file and is not written here). Only for a package whose application is the MultiCore host (it reads
 // /Flash/boot.cfg) over a firmware that is not ours (ourfw.h: no stamp in the installed bitstream, or no TRX64 in its application).
 
 #define BOOT_CFG_DIR   "/Flash"
@@ -1776,12 +1776,12 @@ static void cfg_add(const char *name, const char *dir, const char *file, uint32_
     e.size = size;
 }
 
-// Flash:/boot.cfg as host-app bootcfg_format writes it: the first entry is the default, direct=1, no stored mtime (the host checks the entry
+// Flash:/boot.cfg as host-app bootcfg_format writes it: the first entry is the default, direct=1 (Auto; no boot= line: the host keeps boot= and last= in Flash:/trx/boot.state, and without it direct= decides), countdown=0, no stored mtime (the host checks the entry
 // once at its first start, and an entry without one starts as it is: T135 section 5 "Failure").
 static bool write_boot_cfg(void)
 {
     static char text[BOOT_TEXT_MAX];
-    int n = snprintf(text, sizeof(text), "# TRX64 boot menu\ncountdown=5\ndirect=1\ndefault=%d\nvideo=-1,-1\n", cfg_n ? 0 : -1);
+    int n = snprintf(text, sizeof(text), "# TRX64 boot menu\ncountdown=0\ndirect=1\ndefault=%d\nvideo=-1,-1\n", cfg_n ? 0 : -1);
     for (int i = 0; i < cfg_n && n > 0 && n < (int)sizeof(text); i++) {
         n += snprintf(text + n, sizeof(text) - n, "core=%s|%s||%u|0|00000000\n", cfg_ent[i].path, cfg_ent[i].name, (unsigned)cfg_ent[i].size);
     }

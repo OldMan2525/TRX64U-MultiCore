@@ -13,6 +13,7 @@
 #include "trx_io.h"
 #include "hostui.h"
 #include "cor.h"
+#include "cfw.h"
 #include "gitinfo.h"
 #include "startlog.h"
 #include "i2c_drv.h"
@@ -69,6 +70,15 @@ extern "C" void ultimate_main(void *a)
     guard_capture();                    // T265: how this application was started (the boot ROM's guard block, the recovery program's block); read once, first thing
     printf("\n*** TRX64 Ultimate host boot app %s (%s) ***\n", APP_VERSION_STRING, APP_BUILD_DATE);
     printf("*** FPGA Capabilities: %8x ***\n\n", getFpgaCapabilities());
+    cfw_set_caps_source(getFpgaCapabilities);     // T239.4.4 P3: the host's part comes from capability bits 29:28, read for every probe
+    {
+        uint32_t part_id = cfw_host_idcode();
+        if (part_id) {
+            printf("*** FPGA part: %s (IDCODE %08x) ***\n\n", cfw_part_name(part_id), (unsigned)part_id);
+        } else {
+            printf("*** FPGA part: none supported (capability type %u): every bitstream is refused ***\n\n", (unsigned)((getFpgaCapabilities() & CFW_CAPS_FPGA_TYPE) >> CFW_CAPS_TYPE_SHIFT));
+        }
+    }
     STARTLOG("phase main: the scheduler runs, the app starts");
     // #111: the P7 keyboard matrix of the U64 Elite II is read by the gateware over the I2C expander 0x21
     // (host/c64u_keyboard.v). custom_hardware_init() has sent I2C commands by now, which parked the scanner;

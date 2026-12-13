@@ -65,7 +65,7 @@ tx_mutant tx_survey_ignores_key txu.cc 's/    if (works_now \&\& !works_after) {
 tx_mutant tx_host_sha_unchecked txu.cc 's/        if (!sha_equal(o->host_sha, hp->sha)) {/        if (false) {/'
 tx_mutant tx_app_sha_unchecked txu.cc 's/        if (!sha_equal(o->app_sha, ap->sha)) {/        if (false) {/'
 tx_mutant tx_bit_header_unchecked txu.cc 's/        if (bit_length_from_header(bit_dst, hp->size, \&data_off) != hp->size) {/        if (false) {/'
-tx_mutant tx_idcode_unchecked txu.cc 's/        if (!cfw_bit_idcode(ms, data_off, hp->size - data_off, \&id) || ((id ^ CFW_IDCODE_XC7A50T) \& CFW_IDCODE_MASK)) {/        if (false) {/'
+tx_mutant tx_idcode_unchecked txu.cc 's/        if (!cfw_bit_idcode(ms, data_off, hp->size - data_off, \&id) || ((id ^ host_id) \& CFW_IDCODE_MASK)) {/        if (false) {/'
 tx_mutant tx_key_unchecked txu.cc 's/        if (!fw_axss(bit_dst, hp->size, \&ax) || ax != ci.host_key) {/        if (false) {/'
 tx_mutant tx_abort_ignored txu.cc 's/return fail(o, abort \&\& abort(ctx) ? "cancelled" : "the file cannot be read");/return fail(o, "the file cannot be read");/'
 # the flash layer: a part that is not named is not touched, and an unsealed image is not written

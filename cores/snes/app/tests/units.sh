@@ -29,7 +29,7 @@ snesapp run snes_hotkeys test_hotkeys.cc $SNESD
 # T156, T196: the pad service, the XInput pads and the mapping wizard on the SNES's descriptor and a model of its register block (the NES's: nes_pad, nes_xinput, nes_padmenu); a control is one defect, the same test built against it must fail
 snesapp run snes_pad test_pad.cc $SNESS overlay.cc descrec.cc
 snesapp run snes_xinput test_xinput.cc xinput.cc $SNESS
-snesapp control pad_cfgkeys settings.cc 's/if (!strncasecmp(key, "Pad ", 4)) {/if (false) {/' test_pad.cc $SNESS overlay.cc descrec.cc
+snesapp control pad_cfgkeys settings.cc 's/return !strncasecmp(key, "Pad ", 4) || !strcasecmp(key, "Seen EDID");/return !strcasecmp(key, "Seen EDID");/' test_pad.cc $SNESS overlay.cc descrec.cc
 snesapp run snes_padmenu test_padmenu.cc $SNESA
 # T192.3 leak 1 (persistence): the wizard module saves the map through pad_save_map and tells the truth about it
 snesapp control pad_wiz_not_saved padwiz.cc 's/bool saved = c->settings \&\& pad_save_map(c->settings, g_player);/bool saved = false;/' test_padmenu.cc menuctl.cc picklist.cc filemgr.cc menukeytab.cc menuflows.cc menuvlist.cc lineedit.cc menutree.cc $SNESS

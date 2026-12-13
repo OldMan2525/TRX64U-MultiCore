@@ -199,6 +199,7 @@ const char *owner_of(MenuCtl *m)
     if (g_env.picture_pending(g_env.user)) return "picture";
     if (g_env.app_dialog(g_env.user)) return "dialog";
     if (m->mapping()) return "dialog";
+    if (m->find_open()) return "search";                     // T192.4: the overlay owns every key
     if (m->search_editing()) return "search";
     char t[2];
     const char *d = m->dialog(t, sizeof(t));
@@ -284,15 +285,21 @@ bool dlg_decode(const char *t, DlgIntent *in)
     return true;
 }
 
-// What the board's own keyboard sends: the intent the table made of the key, as text ("@id.arg.key.stage.row").
+// What the board's own keyboard sends: the intent the table made of the key, as text ("@id.arg.key.stage.row.shift"; the SHIFT field may be missing: 0).
 bool intent_decode(const char *t, MenuIntent *in)
 {
     if (t[0] != '@') {
         return false;
     }
-    int v[5];
+    int v[6] = {0, 0, 0, 0, 0, 0};
     const char *p = t + 1;
-    for (int i = 0; i < 5; i++) {                                    // five signed numbers separated by dots (the firmware's C library is small: no sscanf)
+    for (int i = 0; i < 6; i++) {                                    // up to six signed numbers separated by dots (the firmware's C library is small: no sscanf)
+        if (i == 5 && *p != '.') {
+            break;
+        }
+        if (i == 5) {
+            p++;
+        }
         bool neg = *p == '-';
         if (neg) p++;
         if (*p < '0' || *p > '9') return false;
@@ -311,6 +318,7 @@ bool intent_decode(const char *t, MenuIntent *in)
     in->key = v[2];
     in->stage = (int8_t)v[3];
     in->row = (int16_t)v[4];
+    in->shift = v[5] != 0;
     return true;
 }
 
@@ -1221,8 +1229,8 @@ void uiapp_local_key(int key)
         g_env.dialog_key_intent(g_env.user, key, &di);
         snprintf(in.key, sizeof(in.key), "D%d.%d", (int)di.id, di.arg);
     } else {
-        MenuIntent mi = act()->resolve(key);                          // the key table makes the intent; the service applies it, local first (T192.3 S6, S10)
-        snprintf(in.key, sizeof(in.key), "@%d.%d.%d.%d.%d", (int)mi.id, (int)mi.arg, mi.key, (int)mi.stage, (int)mi.row);
+        MenuIntent mi = act()->resolve_local(key);                    // the key table makes the intent, with the USB SHIFT of this key (T296 D2); the service applies it, local first (T192.3 S6, S10)
+        snprintf(in.key, sizeof(in.key), "@%d.%d.%d.%d.%d.%d", (int)mi.id, (int)mi.arg, mi.key, (int)mi.stage, (int)mi.row, mi.shift ? 1 : 0);
     }
     UicReply r;
     uic_local(&g_svc, in, &r);

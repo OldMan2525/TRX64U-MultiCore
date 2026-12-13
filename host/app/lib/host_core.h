@@ -33,8 +33,11 @@ enum HcCtx {
     HCX_NET,               // F7
     HCX_COLORS,            // the colour test
     HCX_CFG,               // T198: the config overlay over F1 or F3
+    HCX_FIND,              // T192.4: the search overlay is open: it owns every key (no global keys, like HCX_PICTURE)
+    HCX_WIZARD,            // T294: the setup wizard is open: it owns every key (no global keys); the picture question still comes first
     HCX_N,
-    HCX_GLOBAL = HCX_N     // the keys of every context (the F keys, V); consulted first (not in HCX_PICTURE)
+    HCX_GLOBAL = HCX_N,    // the keys of every context (the F keys, V); consulted first (not in HCX_PICTURE and HCX_FIND)
+    HCX_LIST               // T296: the default keys of every list context (hc_ctx_is_list): consulted after the context's own entries, so a view's own row wins (F5: + and - move an entry)
 };
 
 // ---- the intents -------------------------------------------------------------------------------------------------------------------------
@@ -44,10 +47,10 @@ enum HcCtx {
     X(NONE, "") \
     X(NAV_MENU, "nav.menu") X(NAV_BROWSE, "nav.browse") X(NAV_EDIT, "nav.edit") X(NAV_NET, "nav.net") X(NAV_SETTINGS, "nav.settings") \
     X(PICTURE_STEP, "picture.step") X(PICTURE_KEEP, "picture.keep") X(PICTURE_REVERT, "picture.revert") X(PM_APPLY, "picture.apply") \
-    X(CURSOR_UP, "cursor.up") X(CURSOR_DOWN, "cursor.down") X(MENU_PAGE_DOWN, "menu.page_down") X(MENU_PAGE_UP, "menu.page_up") X(BACK, "back") \
+    X(CURSOR_UP, "cursor.up") X(CURSOR_DOWN, "cursor.down") X(LIST_PAGE_DOWN, "list.page_down") X(LIST_PAGE_UP, "list.page_up") X(BACK, "back") \
     X(ENTRY_START, "entry.start") X(ENTRY_RECHECK, "entry.recheck") X(ENTRY_MOVE_UP, "entry.move_up") X(ENTRY_MOVE_DOWN, "entry.move_down") \
     X(ENTRY_DEFAULT, "entry.default") X(ENTRY_REMOVE, "entry.remove") X(ENTRY_RENAME, "entry.rename") X(ENTRY_DEFCFG_PREV, "entry.config_prev") X(ENTRY_DEFCFG_NEXT, "entry.config_next") \
-    X(BROWSE_OPEN, "browse.open") X(BROWSE_ENTER, "browse.enter") X(BROWSE_UP, "browse.up") X(BROWSE_PAGE_DOWN, "browse.page_down") X(BROWSE_PAGE_UP, "browse.page_up") \
+    X(BROWSE_OPEN, "browse.open") X(BROWSE_ENTER, "browse.enter") X(BROWSE_UP, "browse.up") \
     X(BROWSE_ADD, "browse.add") X(BROWSE_START, "browse.start") X(BROWSE_COPY, "browse.copy") X(BROWSE_MOVE, "browse.move") X(BROWSE_DELETE, "browse.delete") \
     X(BROWSE_CONVERT, "browse.convert") X(BROWSE_RESTORE, "browse.restore") X(BROWSE_UPDATE, "browse.update") X(BROWSE_FORMAT, "browse.format") X(BROWSE_UNZIP, "browse.unzip") \
     X(BROWSE_PICK_CANCEL, "browse.pick_cancel") X(BROWSE_REPLACE, "browse.replace") X(BROWSE_REPLACE_CANCEL, "browse.replace_cancel") \
@@ -57,8 +60,10 @@ enum HcCtx {
     X(CORES_DELETE, "cores.delete") X(CORES_YES, "cores.yes") X(CORES_NO, "cores.no") \
     X(NET_COLORS, "net.colors") \
     X(CONFIG_LIST, "config.list") X(CONFIG_START, "config.start") X(CONFIG_RENAME, "config.rename") X(CONFIG_DELETE, "config.delete") X(CONFIG_DEFAULT, "config.default") \
-    X(WEB_START, "web.start") X(WEB_DEFAULT, "web.default") X(WEB_VIDEO, "web.video") X(WEB_COUNTDOWN, "web.countdown") \
-    X(COLORS_REPORT, "colors.report") X(COLORS_SINGLE, "colors.single") X(COLORS_MULTI, "colors.multi") X(COLORS_PATTERN, "colors.pattern") X(COLORS_CLOSE, "colors.close")
+    X(WEB_START, "web.start") X(WEB_DEFAULT, "web.default") X(WEB_VIDEO, "web.video") \
+    X(FIND_OPEN, "find.open") X(FIND_KEY, "find.key") \
+    X(COLORS_REPORT, "colors.report") X(COLORS_SINGLE, "colors.single") X(COLORS_MULTI, "colors.multi") X(COLORS_PATTERN, "colors.pattern") X(COLORS_CLOSE, "colors.close") \
+    X(WIZ_NEXT, "wizard.next") X(WIZ_BACK, "wizard.back")
 
 enum HcAct {
 #define HC_X(e, n) HCA_##e,
@@ -87,6 +92,8 @@ struct HcKey {
 const HcKey *hc_keymap(int *n);
 // The intent a key takes in a context: the global entries first (not in HCX_PICTURE), then the context's own, the first match wins; HCA_NONE when there is none.
 int hc_resolve(int ctx, int key);
+// T296: a context whose screen shows a list (a page of rows, a window of rows, the Cores and ROMs lines): + / - and Page Down / Page Up page it unless the context's own entry takes the key.
+bool hc_ctx_is_list(int ctx);
 // Is `act` bound to some key in `ctx` (or globally)? An intent that no key reaches there does nothing there.
 bool hc_act_in_ctx(int ctx, int act);
 // The intent "back" is whatever the escape key does on the page: HCA_NONE when it does nothing there.
@@ -100,10 +107,12 @@ enum HcFoot {
     HCF_MENU = 0, HCF_BROWSE,                  // HCF_BROWSE: a boot-menu file (the longest of the browser's)
     HCF_BR_MEDIA, HCF_BR_PLAIN, HCF_BR_FILE, HCF_BR_DIR, HCF_BR_PICK_COPY, HCF_BR_PICK_MOVE, HCF_BR_ASK, HCF_BR_BACKUP, HCF_BR_TXU, HCF_BR_INSPECT, HCF_BR_CFW,
     HCF_EDIT, HCF_NET, HCF_SET, HCF_CM_LIST, HCF_CM_ASK1, HCF_CM_ASK2, HCF_WM, HCF_CM_EMPTY, HCF_PM, HCF_CFG, HCF_BR_ZIP,
-    HCF_MENU_PLAIN, HCF_BROWSE_PLAIN, HCF_CFG_PLAIN, HCF_EDIT_PLAIN, HCF_BR_TXP, HCF_CFG_PATCH, HCF_BR_ASK_REG,          // T198 D9: the same without "configs", for a selected row that has none
+    HCF_MENU_PLAIN, HCF_BROWSE_PLAIN, HCF_CFG_PLAIN, HCF_EDIT_PLAIN, HCF_BR_TXP, HCF_CFG_PATCH, HCF_BR_ASK_REG, HCF_BR_PATCH,          // T198 D9: the same without "configs", for a selected row that has none
     HCF_N
 };
 const char *hc_foot(int foot);                 // generated once, kept
+// T296: `base` and the page keys of the context's list ("+/- page", or "PGDN/PGUP page" where the view takes + and - for itself), for a list longer than its window; `buf` holds it.
+const char *hc_foot_page(char *buf, int cap, const char *base, int ctx);
 // The footer of a view of the navigation (V_MENU .. V_SET as 0..4).
 const char *hc_foot_of_view(int view);
 // "F1" .. "F8": the navigation key of a view, from the key map.
@@ -121,6 +130,10 @@ struct HcPlatform {
     void (*log)(const char *line);                       // the console line ("[host] ..."), one per call, no newline; null: none
     uint32_t (*now_ms)(void);
     bool (*start_file)(const char *cor_path, const char *text, int n);   // T223 D4: writes the hand-over file of a large core's start (startfile_path of cor_path); null: none
+    int (*state_load)(char *buf, int cap);               // T290 D8: Flash:/trx/boot.state (the boot behaviour and the core started last, written only by the host): its length, -1 when there is none; null: none
+    bool (*state_save)(const char *text, int n);         // written only when its text differs from the last one read or written
+    void (*record)(const char *line);                    // T297 M2: a line for the start log on the SD card (startlog.txt), without the "[host] " prefix; null: none
+    void (*record_flush)(void);                          // T297 M2: writes the start log now (before the power cycle wipes the RAM copy); null: none
 };
 void hc_init(const HcPlatform *p);
 StartFs *hc_fs(void);                                  // the file system the entries are checked on (null: none given)
@@ -140,6 +153,7 @@ bool hc_cfg_readback_ok(int i);                          // boot.cfg as the boar
 int hc_entry_move(int i, int dir);                       // dir -1 up, +1 down; the default follows
 int hc_entry_default(int i);
 int hc_entry_defcfg(int i, const char *name);           // T198 D8: the entry's default config ("" = none); HCR_REFUSED for a name config_name_ok refuses
+void hc_last_follow(const char *from, const char *to);  // T290 D8: the config recorded for the core started last follows a rename (to = the new name) or a delete (""); written only when it was `from`
 void hc_start_safe_set(bool on);                            // T224 D2: the next hc_start_sequence hands over "safe graphics mode" (one-shot)
 const char *hc_start_config(void);                      // T271: the config the next hc_start_sequence will hand over ("@<file>" = a patch)
 void hc_start_config_set(const char *name);             // T198: the config the next hc_start_sequence hands over (one-shot, "" = plain)
@@ -148,8 +162,8 @@ int hc_entry_rename(int i, const char *name);            // HCR_REFUSED: the nam
 int hc_entry_add(const char *name, const char *path, const char *hash, unsigned size, unsigned mtime, unsigned hdr,
                  const char *old_name = nullptr);    // HCR_REFUSED: full, or a bad name. T254 D7: the entry of `path`, if it is named `old_name`, takes `name`
 int hc_entry_migrate(int i, StartFs &fs, bool fw);       // the full check of an old entry stored once (HCR_REFUSED: nothing stored); the host's own rewrite, not an edit by the person
-int hc_direct_toggle(void);                              // direct boot on/off
-int hc_autostart(bool on, int secs);                     // autostart on/off; secs 1..60 (0: keep), clamped by bootcfg_autostart
+int hc_boot_set(int boot);                               // T290 D8: boot behaviour BOOT_AUTO / BOOT_LAST / BOOT_MENU, written to boot.cfg (HCR_REFUSED for another value)
+int hc_boot_cycle(int dir);                              // the next (+1) or the previous (-1) behaviour
 
 // ---- the settings that live in modules ----------------------------------------------------------------------------------------------------------
 // The picture (hostvideo.cc), the flash lock (flashlock.cc) and the FTP switch (ftpstate.h): their state is the modules'; the screen changes it here only.
@@ -170,7 +184,7 @@ void hc_av_set(int mode);                                // T265 P4, T259 P5: th
 
 
 // ---- the start sequence (T192.2 P3, D13) ---------------------------------------------------------------------------------------------------------
-// ONE sequence starts a core or a firmware, for the menu (RETURN, S, the countdown, the old web page) and for the direct boot. The order is what the screen's
+// ONE sequence starts a core or a firmware, for the menu (RETURN, S, the old web page) and for the direct boot. The order is what the screen's
 // start and the direct start did, kept:
 //   core      stage -> the check after the stage -> swap (the ICAP) -> [menu: the last steps, a pause, the last key check] -> jump
 //   firmware  stage -> [menu: the last steps] -> the check -> [menu: a pause, the last key check] -> lock the flash -> jump
@@ -180,7 +194,7 @@ struct HcStartEntry {
     const char *path;
     bool full;                      // a .cfw or a large .cor: the full-firmware way, with the flash lock
     const BootEntry *trusted;       // a core: the boot.cfg entry whose stored check stands in for hashing the parts (null: hash everything)
-    bool verify;                    // a firmware started once (not from the menu): the image is checked and compared with the flash
+    bool verify;                    // a firmware started once (not from the menu): never hashed, so a copy to the flash is checked against its manifest SHA-256 (T297 D14)
     const char *config;             // T198: a core started with this config (""/null = plain start); handed over in the hand-over page
 };
 struct HcStartHooks {
@@ -217,6 +231,9 @@ bool hc_ecfg_ok(int i);                                  // T223 D4: the entry t
 const char *hc_ebitsha(int i);
 bool hc_bitsha_file(const char *path, char out[65]);
 bool hc_bitsha_now(const char *path, char out[65]);
+// T297 D14: the entry's stored check stands (the file is the one that was hashed when it was added: size, mtime and header unchanged); a start then hashes nothing.
+// False for a null entry, an entry an installer wrote without a check, a changed or missing file: a copy to the flash is checked against the manifest.
+bool hc_entry_hashed(const BootEntry *e);
 void hc_entry_origin(int i, int origin);                 // a large .cor's icon record names who made it (read with the icon)
 bool hc_startable(int i);                                // an entry the lazy reader has not reached yet starts too: the start verifies and refuses by itself
 int hc_in_menu(const char *path);                        // the index of the entry with that path, -1
@@ -242,20 +259,5 @@ bool hc_row_export(int i, MrRec *r);
 bool hc_row_import(int i, const MrRec &r);
 bool hc_lazy_step(bool quiet, int sel_hint, HcLazy *out);   // one unit, or (last, when quiet) one migration; false when there is nothing to do
 void hc_lazy_icon_done(int i);
-
-
-// ---- the menu's auto-start countdown (boot.cfg countdown=) -------------------------------------------------------------------------------------------
-// It begins once the default entry can be started, a key (or any other input) stops it for good, and it is given up when the countdown is 0, there is no default,
-// or the default's medium did not come in BOOT_WAIT_MS. The loop calls hc_countdown_tick; what the screen does with the result is its own.
-#define HC_BOOT_WAIT_MS 30000                            // how long a missing default may be waited for before the countdown gives up
-enum { HCC_BEGAN = 1, HCC_GAVE_UP = 2, HCC_EXPIRED = 4 };
-void hc_countdown_boot(uint32_t now);                    // the menu's start-up began (the wait for a missing default counts from here)
-int hc_countdown_tick(uint32_t now);                     // HCC_* bits; HCC_EXPIRED: the default is to be started now (the countdown is spent)
-void hc_countdown_stop(void);                            // any input: says so when it ran or could still run
-void hc_countdown_give_up(void);                         // dead without a word (the direct boot has tried, or said why not)
-bool hc_cd_running(void);
-bool hc_cd_dead(void);                                   // stopped by a key or given up
-int hc_cd_left_ms(uint32_t now);                         // while it runs: what is left (may be 0 or less)
-void hc_cd_set(bool run, bool dead, uint32_t end_ms);    // the bench's way to a state
 
 #endif

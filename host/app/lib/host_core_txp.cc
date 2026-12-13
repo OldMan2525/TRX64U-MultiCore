@@ -152,26 +152,43 @@ int hc_entry_patches(int i, HcPatchRow *rows, int max)
 
 int hc_entry_patch_count(int i) { return hc_entry_patches(i, 0, HC_TXP_ROWS); }
 
-void hc_entry_start_config(int i, char *out, int cap)
+// The config `def` as far as the entry's known patch rows tell (no file read, no hash): a plain config as it is, a patch when a fitting row has it.
+// True when that settles it; false for a patch the rows do not know (the start then decides from the files, hc_entry_config_resolve).
+static bool config_from_rows(int i, const char *def, char *out, int cap)
 {
     out[0] = 0;
-    if (i < 0 || i >= hc_cfg().n) {
-        return;
+    if (i < 0 || i >= hc_cfg().n || !def) {
+        return true;
     }
-    const char *def = hc_cfg().e[i].defcfg;
     if (!hc_txp_defcfg(def)) {
         snprintf(out, (size_t)cap, "%s", def);
-        return;
+        return true;
     }
     HcPatchRow rows[HC_TXP_ROWS];
     int n = hc_entry_patches(i, rows, HC_TXP_ROWS);
     for (int k = 0; k < n; k++) {
         if (!rows[k].grey && !strcasecmp(g_reg[rows[k].reg].file, hc_txp_defcfg_file(def))) {
             snprintf(out, (size_t)cap, "%s", def);
-            return;
+            return true;
         }
     }
-    // S4: the countdown can end before the entry's lazy check or the registry has been through (the card or the medium shows up late, a big firmware is still being read):
+    return false;
+}
+
+// T290 D10: what the boot menu's status line names, cheap enough for every cursor move: the rows only (a patch they do not know is named nothing)
+void hc_entry_start_config_known(int i, char *out, int cap)
+{
+    if (!config_from_rows(i, i >= 0 && i < hc_cfg().n ? hc_cfg().e[i].defcfg : "", out, cap)) {
+        out[0] = 0;
+    }
+}
+
+void hc_entry_config_resolve(int i, const char *def, char *out, int cap)
+{
+    if (config_from_rows(i, def, out, cap)) {
+        return;
+    }
+    // S4: the power-on start can come before the entry's lazy check or the registry has been through (the card or the medium shows up late, a big firmware is still being read):
     // the rows above then know nothing and the start would go plain. Decide from the files as they are now, as the start itself does (hc_patch_prepare).
     const char *file = hc_txp_defcfg_file(def);
     int r = hc_txp_find(file);
@@ -186,6 +203,157 @@ void hc_entry_start_config(int i, char *out, int cap)
     if (hc_bitsha_now(hc_cfg().e[i].path, sha) && txp_fits(g_reg[r].ti, sha)) {
         snprintf(out, (size_t)cap, "%s", def);
     }
+}
+
+// ---- the base of a new patch (T292 P2) ----------------------------------------------------------------------------------------------------------------
+int hc_patch_cores(int *entries, int max)
+{
+    int n = 0;
+    CorInfo *pi = new CorInfo;
+    for (int i = 0; i < hc_cfg().n && n < max; i++) {
+        const EState st = hc_est(i);
+        if (!(st == ES_OK || st == ES_CHANGED || st == ES_UNKNOWN)) {
+            continue;
+        }
+        const char *path = hc_cfg().e[i].path;                      // from the files, not from the lazy check: after a reset the entries are unknown until they are looked at
+        if (cfw_is_name(path)) {
+            entries[n++] = i;
+            continue;
+        }
+        const size_t l = strlen(path);
+        if (l < 4 || strcasecmp(path + l - 4, ".cor") || !hc_fs()) {
+            continue;
+        }
+        CorSource *s = hc_fs()->open(path);
+        const bool ok = s && cor_probe(*s, *pi) == COR_ERR_LARGE && (pi->origin == COR_ORIGIN_FOREIGN || pi->origin == COR_ORIGIN_BACKUP);
+        delete s;
+        if (ok) {
+            entries[n++] = i;
+        }
+    }
+    delete pi;
+    return n;
+}
+
+static bool patch_base(CfwInfo &ci, int entry, TxpBit *bit, char *product, int pcap, char *version, int vcap, const char **why)
+{
+    static char w[96];
+    *why = w;
+    product[0] = version[0] = 0;
+    if (entry < 0 || entry >= hc_cfg().n || !hc_fs()) {
+        snprintf(w, sizeof(w), "that entry is not in the boot menu any more");
+        return false;
+    }
+    const char *path = hc_cfg().e[entry].path;
+    CorSource *s = hc_fs()->open(path);
+    if (!s || cfw_probe(*s, cfw_host_idcode(), ci) != CFW_OK) {
+        delete s;
+        snprintf(w, sizeof(w), "the firmware %s cannot be read", hc_cfg().e[entry].name);
+        return false;
+    }
+    if (cfw_is_name(path) || !ci.from_cor) {
+        cfw_read_self(*s, ci);
+    }
+    delete s;
+    char sha[65];
+    if (!hc_bitsha_now(path, sha)) {
+        snprintf(w, sizeof(w), "the bitstream of %s could not be read", hc_cfg().e[entry].name);
+        return false;
+    }
+    memset(bit, 0, sizeof(*bit));
+    bit->idcode = ci.idcode;
+    memcpy(bit->sha, sha, 65);
+    const char *nm = ci.self_name[0] ? ci.self_name : (ci.from_cor ? ci.name : "");
+    snprintf(product, (size_t)pcap, "%s", nm);
+    snprintf(version, (size_t)vcap, "%s", ci.self_ver);
+    const size_t vl = strlen(version), pl = strlen(product);
+    if (vl && pl > vl + 1 && !strcmp(product + pl - vl, version) && product[pl - vl - 1] == ' ') {
+        product[pl - vl - 1] = 0;                                    // "Commodore 1.2.1" names its version twice
+    }
+    return true;
+}
+
+bool hc_patch_base(int entry, TxpBit *bit, char *product, int pcap, char *version, int vcap, const char **why)
+{
+    CfwInfo *ci = new CfwInfo;                                       // on the heap: no static for the 300 bytes
+    const bool r = patch_base(*ci, entry, bit, product, pcap, version, vcap, why);
+    delete ci;
+    return r;
+}
+
+void hc_patch_file_name(const char *source_path, char *out, int cap)
+{
+    const char *b = strrchr(source_path, '/');
+    b = b ? b + 1 : source_path;
+    int n = 0;
+    const int max = HC_TXP_FILE_MAX - 4;
+    const char *end = strrchr(b, '.');
+    if (!end || end == b) {
+        end = b + strlen(b);
+    }
+    for (const char *p = b; p < end && n < max && n + 1 < cap - 4; p++) {
+        const char c = *p;
+        const bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-' || c == '_' || (c == '.' && n > 0);
+        out[n++] = ok ? c : '_';
+    }
+    if (n == 0) {
+        out[n++] = 'p';
+    }
+    snprintf(out + n, (size_t)(cap - n), ".txp");
+}
+
+void hc_patch_name_version(const char *source_path, char *name, int ncap, char *version, int vcap)
+{
+    const char *b = strrchr(source_path, '/');
+    b = b ? b + 1 : source_path;
+    char stem[96];
+    snprintf(stem, sizeof(stem), "%s", b);
+    char *dot = strrchr(stem, '.');
+    if (dot) {
+        *dot = 0;
+    }
+    name[0] = version[0] = 0;
+    for (char *p = stem; *p; p++) {
+        if ((*p == '-' || *p == '_') && p[1] >= '0' && p[1] <= '9') {
+            *p = 0;
+            snprintf(version, (size_t)vcap, "%s", p + 1);
+            break;
+        }
+    }
+    snprintf(name, (size_t)ncap, "%s", stem);
+}
+
+void hc_entry_start_config(int i, char *out, int cap)
+{
+    hc_entry_config_resolve(i, i >= 0 && i < hc_cfg().n ? hc_cfg().e[i].defcfg : "", out, cap);
+}
+
+int hc_boot_target(char *cfgout, int cap)
+{
+    const BootCfg &c = hc_cfg();
+    cfgout[0] = 0;
+    if (c.boot == BOOT_MENU) {
+        return -1;
+    }
+    if (c.boot == BOOT_LAST) {
+        int i = bootcfg_last_index(&c);
+        hc_entry_config_resolve(i, c.last_cfg, cfgout, cap);        // the config it started with, as recorded ("" = none: no auto config either)
+        return i;
+    }
+    if (c.def >= 0 && c.def < c.n) {
+        hc_entry_start_config(c.def, cfgout, cap);
+        return c.def;
+    }
+    return -1;
+}
+
+const char *hc_boot_wanted_config(void)
+{
+    const BootCfg &c = hc_cfg();
+    if (c.boot == BOOT_LAST) {
+        return c.last_cfg;
+    }
+    return c.def >= 0 && c.def < c.n ? c.e[c.def].defcfg : "";
 }
 
 // ---- the start --------------------------------------------------------------------------------------------------------------------------------------
@@ -212,15 +380,7 @@ bool hc_patch_prepare(const char *entry_path, const char *file, TxpInfo *ti, cha
         snprintf(w, sizeof(w), "a patch starts a full firmware only");
         return false;
     }
-    // the application is read and hashed once here, so a file that was damaged after it was registered is refused before anything is staged, with its reason (S7);
-    // the staging checks the same SHA-256 again while it reads (legacy_stage)
-    CorSource *as = hc_fs()->open(path);
-    r = as ? txp_verify_app(*as, *ti) : TXP_ERR_IO;
-    delete as;
-    if (r != TXP_OK) {
-        snprintf(w, sizeof(w), "%s: %s", file, txp_result_str(r));
-        return false;
-    }
+    // T297 D14: the application was hashed once, when the patch was registered (host_core_flow_fileops.cc); a start does not read or hash it again
     char sha[65];
     if (!hc_bitsha_now(entry_path, sha)) {
         snprintf(w, sizeof(w), "the firmware's bitstream could not be read to compare it with the patch");
@@ -385,6 +545,11 @@ bool hc_entry_default_asks(int i)
 {
     char cfg[CONFIG_NAME_MAX + 1];
     hc_entry_start_config(i, cfg, sizeof(cfg));
+    return hc_config_asks(cfg);
+}
+
+bool hc_config_asks(const char *cfg)
+{
     if (!hc_txp_defcfg(cfg)) {
         return false;
     }

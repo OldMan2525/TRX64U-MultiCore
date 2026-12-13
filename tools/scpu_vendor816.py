@@ -28,8 +28,20 @@ Changes against the upstream files (all of them, nothing else is touched):
   - a taken conditional branch that stays in its page, in emulation mode (EF = 1; IR = $10, $30, ... $F0, the last cycle is state 2), decides IRQ and NMI on their state one enable
     earlier than every other instruction: the 6510 polls such a branch before its second cycle and not before its last, so an interrupt that comes in its second cycle waits
     for the next instruction (T241.1 scpu4, 2026-11-21: the taken-branch sled gave 11/13 against the C64's 12/14, every other sled the C64's values). BR_LAST marks that cycle;
-    IRQ_N_D and NMI_SYNC_D hold IRQ_N and NMI_SYNC of the enable before; there IRQ_ACTIVE and NMI_ACTIVE take them, and NMI_SYNC is cleared only when the NMI is taken.
+    IRQ_N_D and NMI_SYNC_D hold IRQ_N and NMI_SYNC of the last enable that completed its cycle (EN; a held enable, RDY_IN = 0, does not load them, T241 D6: so a branch whose
+    last cycle RDY holds still decides on the level of its second cycle); there IRQ_ACTIVE and NMI_ACTIVE take them, and the clear of NMI_SYNC needs NMI_SYNC_D too, so an NMI
+    whose edge comes in the branch's last cycle stays set for the next instruction.
     A branch that crosses a page (4 cycles) and native mode are unchanged. T241 D4.
+  - in emulation mode (EF = 1) IRQ_ACTIVE, NMI_ACTIVE and the clear of NMI_SYNC do not take RDY_IN_DELAYED (the RDY_IN of the enable before): an instruction whose last cycle
+    RDY holds takes the interrupt at the enable that completes that cycle, on the level it is given then, as the 6510 (it decides at every enable, the held ones too:
+    vendor/icepi/6502n/proc_control.vhd) and VICE x64sc (the stolen cycles count as one delay cycle, mainc64cpu.c:184-185). Upstream's gate made it fetch the next opcode
+    first: scpu5 d's IRQ started one cycle later than on a C64 when BA held the last cycle of `LDA abs` (T241 D5, second pass). INT_RDY is the gate: RDY_IN_DELAYED in
+    native mode as upstream, 1 in emulation mode. T241 D6.
+  - in emulation mode (EF = 1) NMI_SYNC is not cleared at the last cycle of an interrupt sequence (GotInterrupt = 1): that cycle takes no interrupt (GotInterrupt only goes
+    back to 0), so an NMI whose edge came during an IRQ or NMI sequence stays set and is taken after the handler's first instruction. Upstream clears it there and the NMI is
+    lost: a C64's CIA2 holds /NMI low until its ICR is read, so no second edge comes (before D6 a vector-high read held by RDY kept it by chance). The 6510 of this machine
+    clears its NMI latch only at the pull of the NMI vector and picks the vector inside the sequence (vendor/icepi/6502n/proc_control.vhd:489, proc_interrupt.vhd:90-101): an
+    edge early in an IRQ sequence takes the NMI vector there, a later one is taken after the handler's first instruction. Native mode clears it there as upstream. T241 D6 review.
 """
 import os
 import re
@@ -180,20 +192,39 @@ def branch_int(t):
     """T241 D4: the last cycle of a taken branch in its page (emulation mode) decides IRQ and NMI on their state one enable earlier (docstring above)"""
     t = sub1(t, "\tsignal NMI_ACTIVE, IRQ_ACTIVE : std_logic;\n",
              "\tsignal NMI_ACTIVE, IRQ_ACTIVE : std_logic;\n"
-             "\tsignal BR_LAST, IRQ_N_D, NMI_SYNC_D : std_logic;\t-- T241: the last cycle of a taken branch in its page; IRQ_N and NMI_SYNC one enable older (tools/scpu_vendor816.py)\n")
+             "\tsignal BR_LAST, IRQ_N_D, NMI_SYNC_D : std_logic;\t-- T241: the last cycle of a taken branch in its page; IRQ_N and NMI_SYNC of the last enable that completed its cycle (tools/scpu_vendor816.py)\n")
     t = sub1(t, "\tLAST_CYCLE <= '1' when NextState = \"0000\" else '0';\n",
              "\tLAST_CYCLE <= '1' when NextState = \"0000\" else '0';\n"
              "\tBR_LAST <= '1' when IR(4 downto 0) = \"10000\" and STATE = \"0010\" and NextState = \"0000\" and EF = '1' else '0';\t-- T241: Bcc taken, no page crossed\n")
     t = sub1(t, "\t\t\tOLD_NMI_N <= '1';\n\t\t\tNMI_SYNC <= '0';\n",
              "\t\t\tOLD_NMI_N <= '1';\n\t\t\tNMI_SYNC <= '0';\n\t\t\tIRQ_N_D <= '1';\n\t\t\tNMI_SYNC_D <= '0';\n")
     t = sub1(t, "\t\t\t\telsif LAST_CYCLE = '1' and NMI_SYNC = '1' and RDY_IN_DELAYED = '1' and EN = '1' then\n",
-             "\t\t\t\telsif LAST_CYCLE = '1' and NMI_SYNC = '1' and (BR_LAST = '0' or NMI_SYNC_D = '1') and RDY_IN_DELAYED = '1' and EN = '1' then\t-- T241: cleared only when taken\n")
+             "\t\t\t\telsif LAST_CYCLE = '1' and NMI_SYNC = '1' and (BR_LAST = '0' or NMI_SYNC_D = '1') and RDY_IN_DELAYED = '1' and EN = '1' then\t-- T241 D4: in a taken branch's last cycle only with NMI_SYNC_D (as NMI_ACTIVE)\n")
     t = sub1(t, "\t\t\tif CE = '1' then\n\t\t\t\tRDY_IN_DELAYED <= RDY_IN;\n\t\t\tend if;\n",
-             "\t\t\tif CE = '1' then\n\t\t\t\tRDY_IN_DELAYED <= RDY_IN;\n\t\t\t\tIRQ_N_D <= IRQ_N;\t\t\t-- T241\n\t\t\t\tNMI_SYNC_D <= NMI_SYNC;\n\t\t\tend if;\n")
+             "\t\t\tif CE = '1' then\n\t\t\t\tRDY_IN_DELAYED <= RDY_IN;\n\t\t\tend if;\n"
+             "\t\t\tif EN = '1' then\t\t\t-- T241 (D6: at an enable that completes its cycle, not at a held one)\n\t\t\t\tIRQ_N_D <= IRQ_N;\n\t\t\t\tNMI_SYNC_D <= NMI_SYNC;\n\t\t\tend if;\n")
     t = sub1(t, "\tIRQ_ACTIVE <= not IRQ_N and not P(2) and RDY_IN_DELAYED;\n",
              "\tIRQ_ACTIVE <= (not IRQ_N_D and not P(2) and RDY_IN_DELAYED) when BR_LAST = '1' else (not IRQ_N and not P(2) and RDY_IN_DELAYED);\t-- T241\n")
     t = sub1(t, "\tNMI_ACTIVE <= NMI_SYNC and RDY_IN_DELAYED;\n",
              "\tNMI_ACTIVE <= (NMI_SYNC_D and RDY_IN_DELAYED) when BR_LAST = '1' else (NMI_SYNC and RDY_IN_DELAYED);\t-- T241\n")
+    return t
+
+
+def held_int(t):
+    """T241 D6: in emulation mode an interrupt is not gated with RDY_IN_DELAYED, so a last cycle held by RDY decides on the level of its completing enable; and (D6 review) NMI_SYNC
+    is not cleared at the last cycle of an interrupt sequence, so an NMI that came during it is taken after the handler's first instruction (docstring above)"""
+    t = sub1(t, "\tsignal BR_LAST, IRQ_N_D, NMI_SYNC_D : std_logic;",
+             "\tsignal INT_RDY : std_logic;\t-- T241 D6: the RDY gate of IRQ and NMI, upstream's RDY_IN_DELAYED in native mode only (tools/scpu_vendor816.py)\n"
+             "\tsignal BR_LAST, IRQ_N_D, NMI_SYNC_D : std_logic;")
+    t = sub1(t, "and (BR_LAST = '0' or NMI_SYNC_D = '1') and RDY_IN_DELAYED = '1' and EN = '1' then\t-- T241 D4: in a taken branch's last cycle only with NMI_SYNC_D (as NMI_ACTIVE)\n",
+             "and (BR_LAST = '0' or NMI_SYNC_D = '1') and INT_RDY = '1' and (GotInterrupt = '0' or EF = '0') and EN = '1' then"
+             "\t-- T241: cleared at the enable that decides with NMI_ACTIVE = 1 (D4: a taken branch with NMI_SYNC_D, D6: INT_RDY); in emulation mode not at the last cycle of an"
+             " interrupt sequence (GotInterrupt = 1, where nothing is taken: the NMI is taken after the handler's first instruction), native mode clears it there too (upstream)\n")
+    t = sub1(t, "\tIRQ_ACTIVE <= (not IRQ_N_D and not P(2) and RDY_IN_DELAYED) when BR_LAST = '1' else (not IRQ_N and not P(2) and RDY_IN_DELAYED);\t-- T241\n"
+                "\tNMI_ACTIVE <= (NMI_SYNC_D and RDY_IN_DELAYED) when BR_LAST = '1' else (NMI_SYNC and RDY_IN_DELAYED);\t-- T241\n",
+             "\tINT_RDY <= RDY_IN_DELAYED or EF;\t-- T241 D6: emulation mode takes the interrupt after a held last cycle, as the 6510\n"
+             "\tIRQ_ACTIVE <= (not IRQ_N_D and not P(2) and INT_RDY) when BR_LAST = '1' else (not IRQ_N and not P(2) and INT_RDY);\t-- T241\n"
+             "\tNMI_ACTIVE <= (NMI_SYNC_D and INT_RDY) when BR_LAST = '1' else (NMI_SYNC and INT_RDY);\t-- T241\n")
     return t
 
 
@@ -213,6 +244,7 @@ def cpu(t):
     t = rmw_write(t)
     t = rti_emul(t)
     t = branch_int(t)
+    t = held_int(t)
     i = t.index('port(')
     j = t.index('end P65C816;') if 'end P65C816;' in t else t.index('end s816_cpu;')
     t = t[:i] + t[i:j].lower().replace('std_logic_vector', 'std_logic_vector') + t[j:]      # port names in lower case: the Verilog that instantiates the entity spells them so

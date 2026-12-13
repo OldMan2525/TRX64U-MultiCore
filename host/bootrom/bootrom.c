@@ -21,15 +21,21 @@
  *     record the application starts as before; with one, a length or CRC that
  *     differs starts the recovery program from its slot instead. A request
  *     over JTAG skips the guard.
+ *   - The fast start (T290): when the flash holds an unused one-shot fast-start record (faststart_rec.h) the boot ROM starts a stock firmware from the
+ *     power-on instead of the host application: it copies the staged application from the flash drive to DDR2, writes the hand-over page and the clock
+ *     synthesizer bytes, marks the record used and issues IPROG to the bitstream copy. Any doubt (no or damaged record, a persistent record (D9), a used
+ *     one-shot, C= or fire held, a JTAG request, a bitstream in flash that is not this one) is the normal start below. The only flash write of this ROM is
+ *     the used word of a one-shot record (programmed, no erase).
  *   - Requests over JTAG at 0xFFF4/0xFFF0/0xFFEC (T15 §5): check the flash
  *     image, boot a flash-format image staged in DDR2, boot from flash without
  *     the stamp check. Results at 0xFFC0.
  *
- * The flash is only read: opcode 0x03 and the preamble's 0xFF.
+ * The flash is read with opcode 0x03 and the preamble's 0xFF; the one write is the fast start's used word (WREN 0x06, page program 0x02, status 0x05).
  * Everything it prints goes to the console UART (and from there to the JTAG
  * console ring, `trxdbg.sh console`).
  */
 #include <stdint.h>
+#include "../app/lib/faststart_rec.h"
 
 /* T265 P1: the guard. 0 builds the same ROM without the check (the bench's
    negative control, host/sim/flash_boot): the application is started as before. */
@@ -62,6 +68,21 @@
 #define TRX_BUILD(n)        IO8(0x101A0008 + (n))
 
 #define DDR32(a)            (*(volatile uint32_t *)(a))
+
+/* T290 fast start. Addresses as the host application sees them (IO base 0x10100000). */
+#define ITU_MS_HI           IO8(ITU_BASE + 0x22)
+#define ITU_MS_LO           IO8(ITU_BASE + 0x23)
+#define KEYB_JOY            IO8(0x10100406)
+#define KEYB_COL            IO8(0x1010040A)
+#define KEYB_ROW            IO8(0x1010040B)
+#define I2C(n)              IO8(0x10100700 + (n))   /* app_i2c.v: +0 data, +1 status (b7 busy), +3 stop, +6 channel, +8 scan / CDCE open */
+#define ICAP_DATA           IO8(0x10060610)
+#define ICAP_EN             IO8(0x10060614)
+#define ICAP_DC             IO8(0x10060620)
+#define HANDOVER_PAGE       0x03EFF000
+#define FS_MARK_VALUE       0x54535446          /* "FTST": a fast start was tried; DDR2 keeps it over the IPROG and a fall-back to this bitstream */
+#define FS_MARK0            DDR32(0x0000FF40)
+#define FS_MARK1            DDR32(0x0000FF44)
 #define BOOT_MAGIC_LOCATION DDR32(0x0000FFFC)
 #define BOOT_MAGIC_JUMPADDR DDR32(0x0000FFF8)
 #define BOOT_MAGIC_VALUE    0x1571BABE
@@ -501,6 +522,209 @@ static void guard_recover(uint32_t appl)
 }
 #endif
 
+
+/* ---- T290: the fast start --------------------------------------------------------------------------------------------------------------------- */
+
+static int fs_failed;                           /* the marker was seen at this boot: a fast start failed, the normal start follows (once only) */
+
+static uint16_t ms_now(void)
+{
+    uint16_t a, b;
+    do {
+        a = ((uint16_t)ITU_MS_HI << 8) | ITU_MS_LO;
+        b = ((uint16_t)ITU_MS_HI << 8) | ITU_MS_LO;
+    } while (a != b);
+    return a;
+}
+
+/* As menukeys_sample(): C= (column 7, row bit 5) or fire on joystick port 1 held. The C64U keyboard board reports its keys only after its announce,
+   some 1.5 s after power-on, so C= may not be seen yet; fire is read at once. */
+static int keys_held(void)
+{
+    uint8_t j, r;
+    int held;
+    KEYB_ROW = 0xFF; KEYB_ROW = 0xFF; KEYB_COL = 0xFF; KEYB_COL = 0xFF;
+    KEYB_JOY = 1;
+    j = KEYB_JOY;
+    j = KEYB_JOY;
+    KEYB_COL = 0x7F;
+    KEYB_COL = 0x7F;
+    do {
+        r = KEYB_ROW;
+        KEYB_COL = 0x7F;
+    } while (r != KEYB_ROW);
+    held = !(j & 0x10) || !(r & 0x20) || (ITU_BUTTON_REG & ITU_BUTTON2);
+    KEYB_COL = 0xFF;
+    KEYB_JOY = 0;
+    return held;
+}
+
+static void flash_frame(int on)
+{
+    SPI_FLASH_CTRL = SPI_FORCE_SS | SPI_LEVEL_SS;
+    if (on)
+        SPI_FLASH_CTRL = SPI_FORCE_SS;
+}
+
+/* Programs the used word of the one-shot record to 0 (bits only go 1 -> 0: no erase). */
+static int flash_mark_used(void)
+{
+    uint32_t a = FSR_ADDR + FSR_OFF_USED;
+    uint8_t st;
+    uint16_t t;
+    uint32_t w;
+    flash_frame(1);
+    SPI_FLASH_DATA = 0x06;                      /* WREN */
+    flash_frame(0);
+    flash_frame(1);
+    SPI_FLASH_DATA = 0x02;                      /* page program */
+    SPI_FLASH_DATA = (uint8_t)(a >> 16);
+    SPI_FLASH_DATA = (uint8_t)(a >> 8);
+    SPI_FLASH_DATA = (uint8_t)a;
+    for (int i = 0; i < 4; i++)
+        SPI_FLASH_DATA = 0;
+    flash_frame(0);
+    t = ms_now();
+    do {
+        flash_frame(1);
+        SPI_FLASH_DATA = 0x05;                  /* status register 1 */
+        st = SPI_FLASH_DATA;
+        flash_frame(0);
+    } while ((st & 1) && (uint16_t)(ms_now() - t) < 100);
+    SPI_FLASH_CTRL = 0;
+    if (st & 1)
+        return 0;
+    flash_read_at(a);                           /* protected flash: the word stays armed, then no IPROG */
+    w = SPI_FLASH_DATA_32;
+    SPI_FLASH_CTRL = 0;
+    return w == 0;
+}
+
+/* waits for the I2C master, at most about 20 ms; 0 = timed out */
+static int i2c_wait(void)
+{
+    uint16_t t = ms_now();
+    while (I2C(1) & 0x80)
+        if ((uint16_t)(ms_now() - t) > 20)
+            return 0;
+    return 1;
+}
+
+static int i2c_byte(uint8_t b)
+{
+    I2C(0) = b;
+    return i2c_wait();
+}
+
+/* legacy_clocks() of the host application: CDCE open, scanner off, two block writes of 8 bytes to register 0x14 of device 0xC8, then 20 ms. */
+static int fast_clocks(const uint32_t *h)
+{
+    const uint8_t *r = (const uint8_t *)h;
+    uint16_t t;
+    int ok = 1;
+    I2C(8) = 0x02;
+    for (int k = 0; k < 2; k++) {
+        I2C(6) = r[32 + k];
+        ok &= i2c_wait();
+        ok &= i2c_byte(0xC8);
+        ok &= i2c_byte(0x14);
+        ok &= i2c_byte(8);
+        for (int i = 0; i < 8; i++)
+            ok &= i2c_byte(r[36 + 8 * k + i]);
+        I2C(3) = 1;
+        ok &= i2c_wait();
+    }
+    t = ms_now();
+    while ((uint16_t)(ms_now() - t) < 20)
+        ;
+    return ok;
+}
+
+/* IPROG with WBSTAR = the bitstream copy (cfw.cc cfw_iprog_seq), through the ICAP loader as the host application's hand-over code does. Does not return. */
+static void fast_iprog(uint32_t faddr)
+{
+    static const uint8_t seq[36] = {
+        0xFF, 0xFF, 0xFF, 0xFF, 0xAA, 0x99, 0x55, 0x66, 0x20, 0x00, 0x00, 0x00, 0x30, 0x02, 0x00, 0x01, 0, 0, 0, 0,
+        0x30, 0x00, 0x80, 0x01, 0x00, 0x00, 0x00, 0x0F, 0x20, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00 };
+    ICAP_DC = 0;
+    ICAP_EN = 1;
+    for (int i = 0; i < 36; i++)
+        ICAP_DATA = (i >= 16 && i < 20) ? (uint8_t)(faddr >> (8 * (19 - i))) : seq[i];
+    while (1)
+        ;
+}
+
+/* Returns only when the normal start has to follow. What the host application then sees (legacy.cc legacy_fast_failed): up to the second key look the
+   one-shot is still unused (faststart_oneshot_pending) and nothing outside DDR2 is written. Then, in this order: the failed form of the marker (FS_MARK0 = 0,
+   FS_MARK1 = ~FS_MARK_VALUE, the form main() leaves after a fall-back), the used word, the clock bytes, the full marker, the boot magic, IPROG. So a used
+   word that does not program leaves the synthesizers as they were, and every return once the header names an unused one-shot shows the host a failed
+   fast start: the menu, no second power cycle. */
+static void fast_start(void)
+{
+    uint32_t h[16], hl, app, alen, dest, bit, i;
+    volatile uint32_t *d;
+
+    src_flash = 1;
+    flash_read_at(FSR_ADDR);
+    for (i = 0; i < 16; i++)
+        h[i] = SPI_FLASH_DATA_32;
+    bit = h[2]; app = h[4]; alen = h[5]; dest = h[6]; hl = h[7];
+    if (h[0] != FSR_MAGIC || (h[1] & 0xFF) != FSR_VERSION || ((h[1] >> 8) & 0xFF) != FSR_ONESHOT || h[14] != 0xFFFFFFFF)
+        goto out;                               /* D9: a one-shot only; a persistent record is a doubt like any other */
+    if (hl > FSR_HAND_MAX || (hl & 127) || alen == 0 || alen > FSR_APP_MAX || (alen & 127) || (dest & 3) || dest < FSR_APP_DEST_MIN ||
+        dest > FSR_DDR_APP_END - alen || app < FSR_FLASH_MIN || app > FSR_FLASH_END || alen > FSR_FLASH_END - app || (app & 3) ||
+        bit < FSR_FLASH_MIN || bit >= FSR_FLASH_END || (bit & 3))
+        goto out;
+    crc = 0xFFFFFFFF;
+    for (i = 0; i < 14; i++)
+        crc_word(h[i]);
+    d = (volatile uint32_t *)HANDOVER_PAGE;
+    for (i = 0; i < hl / 4; i++) {
+        uint32_t w = SPI_FLASH_DATA_32;
+        d[i] = w;
+        crc_word(w);
+    }
+    if (~crc != h[15])
+        goto out;
+    for (; i < 1024; i++)
+        d[i] = 0;
+    SPI_FLASH_CTRL = 0;
+    if (keys_held())
+        goto out;
+    flash_read_at(bit);                         /* the copy must look like a bitstream: the sync word within its first 1 KiB, at any byte offset */
+    {
+        uint32_t v = 0;
+        for (i = 0; i < 1024 && v != 0xAA995566; i++)
+            v = (v << 8) | SPI_FLASH_DATA;
+        SPI_FLASH_CTRL = 0;
+        if (v != 0xAA995566)
+            goto out;
+    }
+    my_puts("Fast start\n");
+    flash_read_at(app);
+    d = (volatile uint32_t *)dest;
+    for (i = alen / 4; i; i--)
+        *(d++) = SPI_FLASH_DATA_32;
+    SPI_FLASH_CTRL = 0;
+    if (keys_held())                            /* the last look: the keyboard board may have reported by now */
+        goto out;
+    FS_MARK1 = ~(uint32_t)FS_MARK_VALUE;        /* the failed form first: the used word may change from here on */
+    FS_MARK0 = 0;
+    if (!flash_mark_used())
+        goto out;                               /* the synthesizers are untouched */
+    if ((h[1] & (FSR_F_CLOCKS << 16)) && !fast_clocks(h))
+        goto out;                               /* used word and failed marker: the menu; the synthesizers may hold part of the stock bytes */
+    FS_MARK0 = FS_MARK_VALUE;                   /* tried: main() finds it after a fall-back to this bitstream */
+    BOOT_MAGIC_LOCATION = BOOT_MAGIC_VALUE;
+    BOOT_MAGIC_JUMPADDR = dest;
+    (void)DDR32(dest + alen - 4);               /* the stores are done in DDR2 before the FPGA is touched */
+    (void)DDR32(HANDOVER_PAGE + 0xFFC);
+    (void)BOOT_MAGIC_LOCATION;
+    fast_iprog(bit);
+out:
+    SPI_FLASH_CTRL = 0;
+}
+
 int main(void)
 {
     uint32_t caps, build = 0, axss = 0, appl;
@@ -533,6 +757,15 @@ int main(void)
     crc_init();
     test_access(0x10000, 0x12345678);
 
+    /* T290: a fast start that came back (the bitstream copy did not configure: the FPGA fell back to this one) left its marker and the boot magic
+       in DDR2; the magic would send us into a firmware that has no hardware under it. Once only: the normal start follows. FS_MARK1 stays: with
+       FS_MARK0 = 0 it is the failed form the host application reads (legacy_fast_failed). */
+    if (FS_MARK0 == FS_MARK_VALUE && FS_MARK1 == ~(uint32_t)FS_MARK_VALUE) {
+        fs_failed = 1;
+        FS_MARK0 = 0;
+        BOOT_MAGIC_LOCATION = 0;
+        my_puts("Fast start failed\n");
+    }
     if (BOOT_MAGIC_LOCATION == BOOT_MAGIC_VALUE) {
         uint32_t a = BOOT_MAGIC_JUMPADDR;
         BOOT_MAGIC_LOCATION = 0;
@@ -563,6 +796,9 @@ int main(void)
     else
         my_puts("(no stamp) ");
     outbyte('\n');
+
+    if (!fs_failed && TRX_REQ_MAGIC != TRX_REQ_VALUE && !(caps & CAPAB_BOOT_FPGA) && has_build && found && axss == build)
+        fast_start();                       /* T290: only on the host's own flash bitstream, as the flash boot below */
 
     if (TRX_REQ_MAGIC == TRX_REQ_VALUE) {
         uint32_t mode = TRX_REQ_MODE;

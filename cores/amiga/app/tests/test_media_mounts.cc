@@ -541,15 +541,15 @@ int main()
         a.boot();
         a.open_menu();
         char foot[240], buf[200];
-        // S1: no information lines on Home; the cursor walks Reset / Reload, the six drives and the two config rows, every row takes it
+        // S1: no information lines on Home; the cursor walks Reset / Reload, the seven drives and the two config rows, every row takes it
         CHECK_STR(a.m->tab_id(), "home");
         CHECK_STR(a.left(0).c_str(), "Reset Amiga");
         CHECK_STR(a.left(1).c_str(), "Reload Kickstart, Reset");
         const char *gone[] = { "Core", "Application", "Network", "Media", "ROMs", "Libraries", "Build", "Eject DF0", "Create blank ADF" };
         for (const char *g : gone) CHECK(a.find_row(g) < 0);
-        const char *drives[] = { "DF0", "DF1", "DF2", "DF3", "HD0", "HD1" };
-        for (int i = 0; i < 6; i++) CHECK_EQ(a.find_row(drives[i]), 2 + i);
-        CHECK(a.find_row("Save as config...") == 8 && a.find_row("Load config...") == 9);        // S5
+        const char *drives[] = { "DF0", "DF1", "DF2", "DF3", "HD0", "HD1", "HD2" };       // T295: HD2 is a drive like HD0 and HD1
+        for (int i = 0; i < 7; i++) CHECK_EQ(a.find_row(drives[i]), 2 + i);
+        CHECK(a.find_row("Save as config...") == 9 && a.find_row("Load config...") == 10);        // S5
         for (int i = 0; i < a.m->tree().a[0].tabs[0].count; i++) {
             const MenuEntry &e = a.m->tree().e[a.m->tree().a[0].tabs[0].first + i];
             CHECK(e.kind == EK_TASK || e.kind == EK_MEDIA || e.kind == EK_SAVE_SET || e.kind == EK_LOAD_SET);      // nothing the cursor walks does nothing
@@ -576,6 +576,10 @@ int main()
         CHECK(a.go_to("HD0"));
         a.m->key(KEY_RETURN);
         CHECK(a.left(0) == "Mount from Library..." && a.left(1) == "Mount folder as HD0" && a.m->rows() == 2);
+        a.m->key(KEY_ESCAPE);
+        CHECK(a.go_to("HD2"));
+        a.m->key(KEY_RETURN);
+        CHECK(a.left(0) == "Mount from Library..." && a.left(1) == "Mount folder as HD2" && a.m->rows() == 2);        // T295
         a.m->key(KEY_ESCAPE);
         // S3: Mount from Library: the Library lists the folders and the types of the drive only; RETURN on a file mounts it into that drive
         CHECK(a.go_to("DF0"));

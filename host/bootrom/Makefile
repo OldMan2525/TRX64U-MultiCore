@@ -10,7 +10,7 @@ NOGUARD = ../sim/flash_boot/bootrom_noguard_pkg.vhd
 
 all: $(PKG) $(NOGUARD)
 
-$(OUT)/bootrom.elf: crt0.S bootrom.c linker.ld
+$(OUT)/bootrom.elf: crt0.S bootrom.c ../app/lib/faststart_rec.h linker.ld
 	mkdir -p $(OUT)
 	$(CROSS)gcc $(CFLAGS) -T linker.ld -Wl,--gc-sections -o $@ crt0.S bootrom.c
 	$(CROSS)size $@
@@ -21,7 +21,7 @@ $(OUT)/bootrom.bin: $(OUT)/bootrom.elf
 $(PKG): $(OUT)/bootrom.bin mkpkg.py
 	python3 mkpkg.py $< $@
 
-$(OUT)/noguard.elf: crt0.S bootrom.c linker.ld
+$(OUT)/noguard.elf: crt0.S bootrom.c ../app/lib/faststart_rec.h linker.ld
 	mkdir -p $(OUT)
 	$(CROSS)gcc $(CFLAGS) -DTRX_GUARD=0 -T linker.ld -Wl,--gc-sections -o $@ crt0.S bootrom.c
 	$(CROSS)size $@

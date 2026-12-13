@@ -68,7 +68,7 @@ init = "mouse_lib_init"
 # T239.5 D4: the mouse library's report stream into the Amiga's counters (the A1200's record)
 tests = { unit = ["a12_mouselib"] }
 
-# A folder of a medium as an Amiga hard disk (the tasks Mount folder as HD0 and HD1, sectors.mount_folder, T128)
+# A folder of a medium as an Amiga hard disk (the tasks Mount folder as HD0, HD1 and HD2, sectors.mount_folder, T128)
 [[library]]
 name = "folderhd"
 sources = ["folderhd.cc", "folderhd_fold.cc", "amiga_ffs.cc", "folderhd_exports.cc"]

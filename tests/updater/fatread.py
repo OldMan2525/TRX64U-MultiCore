@@ -1,4 +1,5 @@
-"""A small read-only FAT12/16/32 reader (superfloppy image, no MBR) for the updater test: list a directory and read a file by short or long name."""
+"""A small read-only FAT12/16/32 reader (superfloppy image, no MBR) for the updater test: list a directory and read a file by short or long name. The /flash
+volume of a flash image: flash_volume (by its content) or mounted_volume (the region the firmware mounts); fatwrite.py is the writing half."""
 import struct
 class Fat:
     def __init__(self, data):
@@ -63,3 +64,51 @@ class Fat:
             if not ent: return None
             c = ent["cl"]
         return ent
+
+
+def flash_volume(raw):
+    """(offset, Fat) of the /flash volume of a 16 MiB flash image: the emulator puts it at 0x400000 on a 50T (type-2 FPGA, what --caps 24E40226 makes) and at 0x580000
+    on a 100T (ue2emu c64roms.rs locate_flash_disk). The volume that holds boot.cfg wins, else the first with entries (the other offset can hold what an
+    older image left, so a parseable directory alone does not decide)."""
+    found = []
+    for off in (0x400000, 0x580000):
+        try:
+            f = Fat(bytes(raw[off:]))
+            if f.entries(): found.append((off, f))
+        except Exception: pass
+    for off, f in found:
+        if f.find("boot.cfg"): return off, f
+    if found: return found[0]
+    raise ValueError("no /flash volume at 0x400000 or 0x580000")
+
+
+SECTOR = 0x1000             # a flash sector is a sector of the /flash volume
+C64U_CAPS = 0x24E40226      # the capability word of the emulator flows (--board c64u --caps 24E40226): FPGA type 2, the XC7A50T
+
+
+def flash_disk(caps):
+    """(offset, sectors) of the /flash region on a machine with the capability word `caps`: 0x580000 when the FPGA type (bits 29:28) is 3, else 0x400000
+    (ue2emu c64roms.rs flash_disk)."""
+    return (0x580000, 0xA68000 // SECTOR) if (caps >> 28) & 3 >= 3 else (0x400000, 0xBE8000 // SECTOR)
+
+
+def holds_volume(raw, region):
+    """The region starts with the boot sector of a volume of its size (ue2emu c64roms.rs locate_flash_disk: 0x55AA, 4096-byte sectors, its sector count)."""
+    off, n = region
+    b = bytes(raw[off:off + SECTOR])
+    return len(b) == SECTOR and b[510:512] == b"\x55\xAA" and struct.unpack_from("<H", b, 11)[0] == SECTOR and struct.unpack_from("<H", b, 19)[0] == n
+
+
+def mounted_region(raw, caps=C64U_CAPS):
+    """(offset, sectors) of the region the firmware mounts as /flash (ue2emu c64roms.rs locate_flash_disk): flash_disk's; on a type-3 FPGA the 50T one instead
+    when only that one holds a volume. Unlike flash_volume it does not guess from the content: an erased region is the one the firmware formats at boot."""
+    pref, older = flash_disk(caps), flash_disk(0)
+    return older if pref != older and not holds_volume(raw, pref) and holds_volume(raw, older) else pref
+
+
+def mounted_volume(raw, caps=C64U_CAPS):
+    """(offset, Fat) of the volume the firmware mounts (mounted_region); ValueError when the region holds none yet."""
+    off, n = mounted_region(raw, caps)
+    if not holds_volume(raw, (off, n)):
+        raise ValueError("no /flash volume at %#x" % off)
+    return off, Fat(bytes(raw[off:off + n * SECTOR]))

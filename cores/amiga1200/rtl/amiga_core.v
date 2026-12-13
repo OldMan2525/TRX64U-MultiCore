@@ -94,8 +94,8 @@ module amiga_core #(
     // ---------------------------------------------------------------- registers (cpu_clk) and their sync
     wire [7:0] r_ctrl, r_mem, r_fast, r_cpu, r_chipset, r_floppy, r_ide, r_joy, r_lace;
     wire r_rtc_en; wire [8:0] r_rtc_ld; wire rtc_loaded_c;
-    wire [3:0] r_adf_present, r_adf_tgl; wire [1:0] r_hdf_present, r_hdf_tgl;
-    wire [31:0] r_hdf0, r_hdf1;
+    wire [3:0] r_adf_present, r_adf_tgl; wire [2:0] r_hdf_present, r_hdf_tgl;
+    wire [31:0] r_hdf0, r_hdf1, r_hdf2;
     wire [7:0] r_mdx, r_mdy; wire [2:0] r_mbtn; wire r_mtgl, r_mbdone, r_ovfclr;
     wire [1:0] r_wb;
     wire dlog_empty; wire [9:0] dlog_head; wire dlog_pop;
@@ -103,7 +103,7 @@ module amiga_core #(
     wire [7:0] status;
     wire [31:0] s_reads, s_miss, s_writes, s_pf, s_hold, s_age, s_info, s_gap, s_debt;
     wire [3:0] r_statsel; wire [31:0] stat_val; wire r_cfgtgl;
-    wire mb_tgl, mb_we, mb_drv; wire [31:0] mb_lba; wire dlog_ovf;
+    wire mb_tgl, mb_we; wire [1:0] mb_drv; wire [31:0] mb_lba; wire dlog_ovf;
     wire [10:0] r_padw; wire [1:0] r_padm; wire cd32p2;   // T225: the USB pad for game port 2
     wire [7:0] r_rkd; wire r_rkt, rk_room;            // T141: raw key events of the application into amiga_input
     wire [39:0] diw; wire [32:0] r_fbwin;           // T97 5.10: the display window out of Agnus, the crop window the application writes
@@ -114,7 +114,7 @@ module amiga_core #(
         .ev_vsync(px_ev_vsync), .ev_flip(px_ev_flip),
         .ctrl(r_ctrl), .mem_cfg(r_mem), .fast_cfg(r_fast), .cpu_cfg(r_cpu), .chipset_cfg(r_chipset),
         .floppy_cfg(r_floppy), .ide_cfg(r_ide), .joy_cfg(r_joy), .lace_cfg(r_lace), .rtc_en(r_rtc_en), .rtc_ld(r_rtc_ld), .rtc_loaded(rtc_loaded_c), .adf_present(r_adf_present), .adf_mount_tgl(r_adf_tgl),
-        .hdf_present(r_hdf_present), .hdf_mount_tgl(r_hdf_tgl), .hdf_size0(r_hdf0), .hdf_size1(r_hdf1),
+        .hdf_present(r_hdf_present), .hdf_mount_tgl(r_hdf_tgl), .hdf_size0(r_hdf0), .hdf_size1(r_hdf1), .hdf_size2(r_hdf2),
         .mouse_dx(r_mdx), .mouse_dy(r_mdy), .mouse_btn(r_mbtn), .mouse_tgl(r_mtgl), .rk_data(r_rkd), .rk_tgl(r_rkt), .rk_room(rk_room), .pad_word(r_padw), .pad_mode(r_padm), .mb_done_tgl(r_mbdone),
         .dlog_ovf_clr_tgl(r_ovfclr),
         .status(status), .frame_start_tgl(fs_tgl), .frame_done_tgl(fd_tgl), .frames(fb_frames), .overruns(fb_over),
@@ -130,15 +130,15 @@ module amiga_core #(
     (* ASYNC_REG = "TRUE" *) reg [2:0] mbd_s = 0, ovf_s = 0;
     reg [7:0] ctrl_b = 8'h01, mem_b = MEM_INIT[7:0], fast_b = 0, cpu_b = 0, chs_b = CHS_INIT[7:0], flp_b = 0, ide_b = 0;
     reg [3:0] adfp_b = 0, adft_b = 0;
-    reg [1:0] hdfp_b = 0, hdft_b = 0;
-    reg [31:0] h0_b = 0, h1_b = 0;
+    reg [2:0] hdfp_b = 0, hdft_b = 0;
+    reg [31:0] h0_b = 0, h1_b = 0, h2_b = 0;
     reg [32:0] win_b = {9'd270, 7'd90, 8'd10, 9'd36};   // the crop window (amiga_fb's fixed one until the application writes)
     always @(posedge sys_clk) begin
         cfg_s <= {cfg_s[1:0], r_cfgtgl};
         if (cfg_s[2] ^ cfg_s[1]) begin
             ctrl_b <= r_ctrl; mem_b <= r_mem; fast_b <= r_fast; cpu_b <= r_cpu; chs_b <= r_chipset; flp_b <= r_floppy;
             ide_b <= r_ide; adfp_b <= r_adf_present; adft_b <= r_adf_tgl; hdfp_b <= r_hdf_present; hdft_b <= r_hdf_tgl;
-            h0_b <= r_hdf0; h1_b <= r_hdf1; win_b <= r_fbwin;
+            h0_b <= r_hdf0; h1_b <= r_hdf1; h2_b <= r_hdf2; win_b <= r_fbwin;
         end
         wb_a <= r_wb; wb_b <= wb_a;
         mbd_s <= {mbd_s[1:0], r_mbdone}; ovf_s <= {ovf_s[1:0], r_ovfclr};
@@ -291,7 +291,7 @@ module amiga_core #(
         .sdc_busy(sdc_busy), .sdc_done(sdc_done), .sdc_byte_in_strobe(sdc_bstrobe), .sdc_byte_addr(sdc_baddr),
         .sdc_byte_in_data(sdc_bin), .sdc_byte_out_data(sdc_bout),
         .adf_mount_tgl(adft_b), .adf_present(adfp_b), .hdf_mount_tgl(hdft_b), .hdf_present(hdfp_b),
-        .hdf_size0(h0_b), .hdf_size1(h1_b), .dirty_wr(dirty_wr), .dirty_val(dirty_val),
+        .hdf_size0(h0_b), .hdf_size1(h1_b), .hdf_size2(h2_b), .dirty_wr(dirty_wr), .dirty_val(dirty_val),
         .mb_req_tgl(mb_tgl), .mb_req_we(mb_we), .mb_req_drv(mb_drv), .mb_req_lba(mb_lba), .mb_done_tgl(mbd_s[2]),
         .busy_o(sdc_busy_o), .quiet(q_sdc),
         .ui_clk(ui_clk), .ui_rst(ui_rst), .b_valid(b_valid), .b_we(b_we), .b_addr(b_addr), .b_data(b_data),

@@ -1164,8 +1164,9 @@ int main(int argc, char **argv)
         r.m->key(KEY_END);
         CHECK_EQ(r.m->selected(), 46);
         CHECK_STR(r.left(46).c_str(), "Year 1947");
+        r.m->set_page_rows(10);                                                     // T296: a page is the rows the screen's window shows; this rig draws none, so it names 10
         r.m->key(KEY_PAGEUP);
-        CHECK_EQ(r.m->selected(), 36);
+        CHECK_EQ(r.m->selected(), 34);                                              // window 37-46 -> 27-36, the selection keeps the T209 margin of 2 rows (listwin_page)
         r.m->key(KEY_END);
         r.m->key(KEY_RETURN);                                                        // the list closes, the operation got the value
         CHECK(!r.m->picking());

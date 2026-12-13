@@ -219,7 +219,11 @@ bool txu_stage(CorSource &src, const TxuInfo &ci, uint8_t *bit_dst, uint8_t *app
         }
         MemSrc ms(bit_dst, hp->size);
         uint32_t id = 0;
-        if (!cfw_bit_idcode(ms, data_off, hp->size - data_off, &id) || ((id ^ CFW_IDCODE_XC7A50T) & CFW_IDCODE_MASK)) {
+        uint32_t host_id = cfw_host_idcode();
+        if (!(host_id & CFW_IDCODE_MASK)) {
+            return fail(o, "this board's FPGA is not a supported part");
+        }
+        if (!cfw_bit_idcode(ms, data_off, hp->size - data_off, &id) || ((id ^ host_id) & CFW_IDCODE_MASK)) {
             return fail(o, "the host part is not a bitstream for this FPGA");
         }
         if (!fw_axss(bit_dst, hp->size, &ax) || ax != ci.host_key) {

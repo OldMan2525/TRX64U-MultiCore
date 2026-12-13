@@ -2,6 +2,7 @@
 // model of the SD card: startrec_init, startrec_cfg, the samples through startrec_key (the call menukeys_sample ends with), directboot_decide,
 // startrec_decide, startfile_store. S1-S5 here; S6 (the bug report) is in test_report.cc.
 #include "startfile.h"
+#include "bootcfg.h"
 #include <stdio.h>
 #include <string.h>
 #include <string>
@@ -39,7 +40,7 @@ static bool has(const std::string &t, const char *s) { return t.find(s) != std::
 static int blocks(const std::string &t) { int n = 0; size_t p = 0; while ((p = t.find("=== start #", p)) != std::string::npos) { n++; p++; } return n; }
 
 // A start as direct_phase takes it. fire_at/cbm_at: from when the key is down (ms, 0xFFFFFFFF = never); cfg_at: when boot.cfg is readable.
-struct Run { uint32_t fire_at, cbm_at, cfg_at; int direct; };
+struct Run { uint32_t fire_at, cbm_at, cfg_at; int direct; };    // direct 1 = boot behaviour Auto, 0 = Menu
 static DbReason run_start(const Run &r)
 {
     const uint32_t WIN = 500;
@@ -55,14 +56,14 @@ static DbReason run_start(const Run &r)
         if (g_ms >= r.cbm_at) { in.key_cbm = true; }
     };
     while (!cfg && g_ms < 1500) {                          // the cfg wait loop
-        if (g_ms >= r.cfg_at) { cfg = true; startrec_cfg(3, 1, r.direct, 5); break; }
+        if (g_ms >= r.cfg_at) { cfg = true; startrec_cfg(3, 1, r.direct ? BOOT_AUTO : BOOT_MENU); break; }
         sample();
         g_ms += 20;
     }
     in.cfg_loaded = cfg;
-    in.direct = cfg ? r.direct : 0;
+    in.boot = r.direct ? BOOT_AUTO : BOOT_MENU;
     in.n = cfg ? 3 : 0;
-    in.def = cfg ? 1 : -1;
+    in.target = cfg ? 1 : -1;
     in.dstate = DD_OK;
     sample();
     while (g_ms < WIN && !in.key_cbm && !in.key_fire) {
@@ -79,7 +80,7 @@ static void fresh() { g_files.clear(); g_sd = true; g_ro = false; g_saves = 0; }
 
 int main()
 {
-    // S1: fire held from t=240 ms -> menu, the block names fire seen at its sample, the countdown stopped
+    // S1: fire held from t=240 ms -> menu, the block names fire seen at its sample, the menu waits
     {
         fresh();
         DbReason w = run_start({ 240, 0xFFFFFFFF, 0, 1 });
@@ -89,21 +90,21 @@ int main()
         CHECK(has(f, "=== start #1 | host app abc1234 built 2026-11-11 | clock 2026-11-11 14:05:09 ==="));
         CHECK(has(f, "fire: low in 1 samples, first at sample 25 (t=240 ms)"));
         CHECK(has(f, "C=: never seen"));
-        CHECK(has(f, "decision: Menu: fire on port 1 was held (countdown stopped)"));
+        CHECK(has(f, "decision: Menu: fire on port 1 was held (the menu waits)"));
         CHECK(has(f, "raw port 1 first 0xFF last 0xEF"));
         CHECK(!has(f, "started by"));
         printf("--- example block ---\n%s---\n", f.c_str());
     }
-    // S2: no key, direct boot on -> START, started by direct start
+    // S2: no key, boot behaviour Auto -> START, started by direct start
     {
         fresh();
         CHECK(run_start({ 0xFFFFFFFF, 0xFFFFFFFF, 0, 1 }) == DB_START);
         CHECK(store());
         std::string f = file();
-        CHECK(has(f, "decision: START the auto core"));
+        CHECK(has(f, "decision: START the core"));
         CHECK(has(f, "started by: direct start"));
         CHECK(has(f, "fire: never seen") && has(f, "C=: never seen"));
-        CHECK(has(f, "boot.cfg read: cores 3, default 1, direct 1, countdown 5\n"));
+        CHECK(has(f, "boot.cfg read: cores 3, default 1, boot Auto\n"));
     }
     // S3: boot.cfg readable only at 1200 ms (after the 500 ms window), fire held throughout -> the late read and the decision are in the block
     {
@@ -112,7 +113,7 @@ int main()
         CHECK(w == DB_KEY_FIRE);
         CHECK(store());
         std::string f = file();
-        CHECK(has(f, "t=  1200 ms boot.cfg read: cores 3, default 1, direct 1, countdown 5 (LATE: after the key window ended)"));
+        CHECK(has(f, "t=  1200 ms boot.cfg read: cores 3, default 1, boot Auto (LATE: after the key window ended)"));
         CHECK(has(f, "fire: low in ") && has(f, "first at sample 1 (t=0 ms)"));
         CHECK(has(f, "decision: Menu: fire on port 1 was held"));
         // never readable: the block says so, a held key still wins (#69)
@@ -121,24 +122,24 @@ int main()
         CHECK(store());
         CHECK(has(file(), "boot.cfg: not read before the decision"));
     }
-    // S4: menu shown (direct=0), the countdown runs out later -> "started by: countdown" with its time, in the same block
+    // S13: boot behaviour Menu -> the menu waits; a start by a key later adds "started by" with its time, in the same block
     {
         fresh();
         CHECK(run_start({ 0xFFFFFFFF, 0xFFFFFFFF, 0, 0 }) == DB_OFF);
         CHECK(store());
         CHECK(!has(file(), "started by"));
-        CHECK(has(file(), "decision: Direct boot is off (countdown runs)"));
+        CHECK(has(file(), "decision: Boot behaviour: Menu (the menu waits)"));
         g_ms = 5530;
-        startrec_event("started by: %s", "countdown");
+        startrec_event("started by: %s", "menu (key or network request)");
         CHECK(store());
         std::string f = file();
         CHECK(blocks(f) == 1);
-        CHECK(has(f, "t=  5530 ms started by: countdown"));
+        CHECK(has(f, "t=  5530 ms started by: menu (key or network request)"));
         // a late boot.cfg read after the decision is a line of its own
         fresh();
         run_start({ 0xFFFFFFFF, 0xFFFFFFFF, 99999, 1 });
         g_ms = 3000;
-        startrec_cfg(3, 1, 1, 5);
+        startrec_cfg(3, 1, BOOT_AUTO);
         CHECK(has(startrec_body(), "t=  3000 ms boot.cfg read AFTER the decision"));
     }
     // S5: 11 starts keep the last 10, in order; no SD / read-only SD: no error, nothing written, the block stays and goes out when the card is back
@@ -191,47 +192,47 @@ int main()
         fresh();
         run_start({ 0xFFFFFFFF, 0xFFFFFFFF, 0, 0 });
         for (int i = 0; i < 60; i++) { startrec_event("filler event number %d with some text to take room", i); }
-        startrec_event("started by: countdown");
+        startrec_event("started by: menu (key or network request)");
         CHECK(strlen(startrec_body()) < STARTREC_BODY);
-        CHECK(has(startrec_body(), "started by: countdown"));
-        CHECK(store() && has(file(), "started by: countdown"));
+        CHECK(has(startrec_body(), "started by: menu (key or network request)"));
+        CHECK(store() && has(file(), "started by: menu (key or network request)"));
         // cfg: false before the decision / second call, true only for a line added after the decision
         startrec_init(clk);
-        CHECK(!startrec_cfg(3, 1, 1, 5));
-        CHECK(!startrec_cfg(3, 1, 1, 5));
+        CHECK(!startrec_cfg(3, 1, BOOT_AUTO));
+        CHECK(!startrec_cfg(3, 1, BOOT_AUTO));
         startrec_init(clk);
         DirectIn in2;
         memset(&in2, 0, sizeof(in2));
         startrec_decide(in2, DB_KEY_FIRE);
-        CHECK(startrec_cfg(3, 1, 1, 5));
-        CHECK(!startrec_cfg(3, 1, 1, 5));
+        CHECK(startrec_cfg(3, 1, BOOT_AUTO));
+        CHECK(!startrec_cfg(3, 1, BOOT_AUTO));
     }
-    // T271 D20: countdown 0 and direct off: the menu waits, the decision line must not say a countdown runs; a question due names itself
+    // T271 D20, T290 D8: boot behaviour Menu: the menu waits; a question due names itself
     {
         fresh();
         startrec_init(clk);
         g_ms = 0;
         startrec_window_open(500);
-        startrec_cfg(3, 1, 0, 0);
+        startrec_cfg(3, 1, BOOT_MENU);
         DirectIn in;
         memset(&in, 0, sizeof(in));
-        in.cfg_loaded = true; in.direct = 0; in.n = 3; in.def = 1; in.dstate = DD_OK;
+        in.cfg_loaded = true; in.boot = BOOT_MENU; in.n = 3; in.target = 1; in.dstate = DD_OK;
         startrec_window_close();
         startrec_decide(in, directboot_decide(in));
         CHECK(store());
-        CHECK(has(file(), "decision: Direct boot is off (countdown is 0: the menu waits)") && !has(file(), "countdown runs"));
+        CHECK(has(file(), "decision: Boot behaviour: Menu (the menu waits)") && !has(file(), "countdown"));
         fresh();
         startrec_init(clk);
         g_ms = 0;
         startrec_window_open(500);
-        startrec_cfg(3, 1, 1, 0);
-        in.direct = 1; in.ask = true;
+        startrec_cfg(3, 1, BOOT_AUTO);
+        in.boot = BOOT_AUTO; in.ask = true;
         startrec_window_close();
         DbReason w = directboot_decide(in);
         CHECK(w == DB_ASK);
         startrec_decide(in, w);
         CHECK(store());
-        CHECK(has(file(), "decision: Auto core: ESP32 question due, the menu asks it and starts the core (countdown stopped)"));
+        CHECK(has(file(), "decision: Auto core: ESP32 question due, the menu asks it and starts the core (the menu waits)"));
     }
     printf("test_startfile: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

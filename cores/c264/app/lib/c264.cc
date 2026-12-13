@@ -12,6 +12,7 @@
 #include "c264_regs.h"
 #include "cbm_run.h"
 #include "cbm1541.h"
+#include "d1541_drive.h"
 #include "cbm1541_desc.h"
 #include "cores.h"
 #include <stdio.h>
@@ -108,6 +109,9 @@ static int c264_init(CoreCtx *c, char *, int)
 {
     cbm_run_clear(&c264_state(c)->run);                // a reset ends a program that was still waiting for READY
     c->io->mode_reset(true);
+    if (c->drive) {
+        ((CbmDrive *)c->drive)->machine_reset();        // T170 F1 (#278): drive A resets with the machine, also when the menu holds both (a reset from the menu)
+    }
     return 0;
 }
 

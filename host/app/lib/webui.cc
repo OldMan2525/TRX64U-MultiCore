@@ -208,8 +208,6 @@ int web_page(const WebSnapshot *s, const char *note, char *out, int max)
         EMIT("<form method=\"post\" action=\"/v1/menu/remove\"><input type=\"hidden\" name=\"index\" value=\"%d\">"
              "<button class=\"s\">remove</button></form></div>", i);
     }
-    EMIT("<form method=\"post\" action=\"/v1/countdown\" class=\"r\"><span class=\"g\">countdown</span>"
-         "<input name=\"seconds\" value=\"%d\" size=\"3\"><button class=\"s\">set</button></form>", s->countdown);
     EMIT("</div>");
 
     EMIT("<h2>Picture</h2><div class=\"p\"><form method=\"post\" action=\"/v1/video\" class=\"r\">");
@@ -271,7 +269,7 @@ int web_json(const WebSnapshot *s, const char *note, char *out, int max)
     EMIT("]},");
     EMIT("\"media\":{\"usb\":%s,\"sd\":%s,\"text\":\"%s\"},",
          s->usb ? "true" : "false", s->sd ? "true" : "false", jesc(s->media));
-    EMIT("\"countdown\":%d,\"default\":%d,\"note\":\"%s\",\"menu\":[", s->countdown, s->def,
+    EMIT("\"boot\":\"%s\",\"default\":%d,\"note\":\"%s\",\"menu\":[", bootcfg_boot_name(s->boot), s->def,
          jesc(note ? note : ""));
     for (int i = 0; i < s->n; i++) {
         EMIT("%s{\"name\":\"%s\"", i ? "," : "", jesc(s->name[i]));
@@ -357,7 +355,7 @@ bool web_parse(const char *uri, const char *body, WebCmd *cmd, const WebSnapshot
         cmd->a = i;
         cmd->config[0] = 0;
         char cfgname[96];
-        if (field(body, "config", cfgname, sizeof(cfgname)) && cfgname[0]) {                 // T198 S13: the same start as the overlay's RETURN on a config; absent = plain
+        if (field(body, "config", cfgname, sizeof(cfgname)) && cfgname[0]) {                 // T198 S13: the same start as the overlay's RETURN on a config; absent = the entry's auto config, as RETURN on its row
             const char *why = config_name_why(cfgname);                       // a name that is not a config name is refused, never cut to 32 characters
             if (why[0]) {
                 snprintf(g_parse_why, sizeof(g_parse_why), "%s", why);
@@ -385,14 +383,8 @@ bool web_parse(const char *uri, const char *body, WebCmd *cmd, const WebSnapshot
         *status = 202;
         return true;
     }
-    if (!strcmp(path, "/v1/countdown")) {
-        int sec = field_int(body, "seconds", -1);
-        if (sec < 0 || sec > 60) {
-            *status = 400;
-            return false;
-        }
-        cmd->kind = WEB_COUNTDOWN;
-        cmd->a = sec;
+    if (!strcmp(path, "/v1/powercycle")) {                       // T290 D6: the ESP32 power cycle, as the stock firmware's menu item (the board starts again from the power-on)
+        cmd->kind = WEB_POWERCYCLE;
         *status = 202;
         return true;
     }

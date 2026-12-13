@@ -3,17 +3,24 @@
 //  D6  the file operations (SPACE marks, Mark all / none, Copy to, Move to, clipboard, Paste here, Rename, Delete, New folder) work here: the common
 //      part of the application registers them, the descriptor carries none (GitHub #20: Neo Geo answered "no operation files.rename").
 //  D7  in the F3 browser the bare "+" / "-" page the list (a page is the rows the list shows, clamped at both ends); the volume there is SHIFT only
-//      ('{' / '}' on the C64 keyboard, '_' on a USB keyboard); elsewhere in the menu the T160 keys are unchanged.
+//      (T296 D2: by key and modifier: '{' / '}' = the C64 keyboard's SHIFT+ / SHIFT-, a USB keyboard's SHIFT with the + / - key of the main row or the keypad); where nothing pages the bare keys are the volume (T160).
 #include <string>
 #include "check.h"
+#include "listwin.h"
 #include "sio_model.h"
 #include "menuctl.h"
 #include "cores.h"
 #include "keyboard.h"
+#include "rawkeys.h"
 #include "volume.h"
 #include "ops_glue.h"
 #include "atari_media.h"
 extern const CoreDesc atari800_desc;          // cores.h lists the shared app's cores; the Atari 800 XL is its own app (cores/atari800/app/lib)
+
+// A USB keyboard report: the modifier byte and one usage down (0x2D the main row's -, 0x2E its =, 0x56 / 0x57 the keypad's - / +); then the key's character reaches the menu as the driver delivers it.
+static void usb_down(uint8_t mods, uint8_t usage) { uint8_t r[8] = { mods, 0, usage, 0, 0, 0, 0, 0 }; rawkeys_usb_report(r); }
+static void usb_up() { uint8_t r[8] = { 0, 0, 0, 0, 0, 0, 0, 0 }; rawkeys_usb_report(r); }
+#define USB_SHIFT 0x02
 
 struct Host : MenuHost {
     void info(int, char *out, int) { out[0] = 0; }
@@ -564,13 +571,18 @@ int main()
         CHECK_EQ(p.m->selected(), 0);
         p.m->key('+'); scr();
         CHECK_EQ(p.m->selected(), 10);                             // the window 0..7 -> 8..15, the selection on its row 2 (the margin)
+        CHECK_EQ(p.m->page_first(), 8);                            // T296 S6: the first row the screen starts its window at: exactly the 8 rows shown, not the selection's
+        uint32_t rev1 = p.m->page_rev();
         p.m->key('+'); scr();
         CHECK_EQ(p.m->selected(), 18);                             // the last window 16..23
+        CHECK_EQ(p.m->page_first(), 16);
+        CHECK(p.m->page_rev() != rev1);
         p.m->key('+'); scr();
         CHECK_EQ(p.m->selected(), 23);                             // already on the last window: the last row
         p.m->key('+'); scr();
         CHECK_EQ(p.m->selected(), 23);
         p.m->key('-'); scr();
+        CHECK_EQ(p.m->page_first(), 8);                            // T296 S6: one window up: 8 rows
         CHECK_EQ(p.m->selected(), 13);                             // one window up (8..15), the row it stood on (7) held inside the margin: 5
         p.m->key('-'); scr();
         CHECK_EQ(p.m->selected(), 5);
@@ -582,23 +594,120 @@ int main()
         p.m->key(KEY_PAGEUP); scr();
         CHECK_EQ(p.m->selected(), 2);
         p.m->key(KEY_HOME); scr();
-        // the volume on the C64 keyboard's keys and the USB SHIFT+- key; the selection stays
-        p.m->key('{');
-        CHECK_EQ(vol >= 0 ? p.st->value(vol) : -1, v0 + 1);
-        p.m->key('}');
-        CHECK_EQ(vol >= 0 ? p.st->value(vol) : -1, v0);
-        p.m->key('}');
-        CHECK_EQ(vol >= 0 ? p.st->value(vol) : -1, v0 - 1);
-        p.m->key('{');
-        p.m->key('_');                                             // USB SHIFT+-
-        CHECK_EQ(vol >= 0 ? p.st->value(vol) : -1, v0 - 1);
+        // T296 D2: the volume is by key and modifier; the selection stays
+        CHECK(vol >= 0);
+        p.m->key('{');                                             // C64 keyboard SHIFT+
+        CHECK_EQ(p.st->value(vol), v0 + 1);
+        p.m->key('}');                                             // C64 keyboard SHIFT-
+        CHECK_EQ(p.st->value(vol), v0);
+        usb_down(USB_SHIFT, 0x2E); p.m->key('+'); usb_up();        // USB SHIFT+= (the main row's + is SHIFT and the = key)
+        CHECK_EQ(p.st->value(vol), v0 + 1);
+        usb_down(USB_SHIFT, 0x2D); p.m->key('_'); usb_up();        // USB SHIFT+- (main row)
+        CHECK_EQ(p.st->value(vol), v0);
+        usb_down(USB_SHIFT, 0x57); p.m->key('+'); usb_up();        // USB SHIFT with the keypad +
+        CHECK_EQ(p.st->value(vol), v0 + 1);
+        usb_down(0x20, 0x56); p.m->key('-'); usb_up();             // USB right SHIFT with the keypad -
+        CHECK_EQ(p.st->value(vol), v0);
+        p.io.t += 1000;                                            // a tap too short for the menu task: SHIFT was down at the press, gone when the key is read
+        usb_down(USB_SHIFT, 0x57); usb_up(); p.m->key('+');
+        CHECK_EQ(p.st->value(vol), v0 + 1);
         CHECK_EQ(p.m->selected(), 0);
-        // elsewhere in the menu the T160 keys stay: on Home the bare "+" and "-" are the volume
+        p.io.t += 1000;                                            // the latch runs out: the next bare key is a page again
+        usb_down(0, 0x57); p.m->key('+'); usb_up();                // the keypad + alone
+        CHECK_EQ(p.st->value(vol), v0 + 1);
+        CHECK(p.m->selected() > 0);
+        p.m->key(KEY_HOME);
+        usb_down(0, 0x56); p.m->key('-'); usb_up();                // the keypad - alone: a page up from the first row stays on it
+        CHECK_EQ(p.st->value(vol), v0 + 1);
+        // the same characters from the other keyboard's SHIFT are no volume keys
+        p.io.t += 1000;
+        p.m->key('_');                                             // the C64's SHIFT+POUND: no USB SHIFT
+        CHECK_EQ(p.st->value(vol), v0 + 1);
+        usb_down(USB_SHIFT, 0x30); p.m->key('}'); usb_up();        // USB SHIFT+] (a German keyboard's + key): the character is not the volume
+        usb_down(USB_SHIFT, 0x2F); p.m->key('{'); usb_up();
+        CHECK_EQ(p.st->value(vol), v0 + 1);
+        p.io.t += 1000;
+        // elsewhere in the menu the T160 keys stay: on Home the bare "+" and "-" are the volume (no list pages there)
         p.m->key(KEY_F1);
         p.m->key('+');
-        CHECK_EQ(vol >= 0 ? p.st->value(vol) : -1, v0);
+        CHECK_EQ(p.st->value(vol), v0 + 2);
         p.m->key('-');
-        CHECK_EQ(vol >= 0 ? p.st->value(vol) : -1, v0 - 1);
+        CHECK_EQ(p.st->value(vol), v0 + 1);
+    }
+    // ---- T296: a generic page (rows of a tab, the flat list of ui.cc) pages by the rows its window shows, + and - page while the list is longer than the window, else they are the volume
+    {
+        Rig p(&gd);
+        p.m->open();
+        p.m->key(KEY_F8);                                          // the longest tab of the core's menu
+        int vol = p.st->find(VOLUME_KEY);
+        int v0 = vol >= 0 ? p.st->value(vol) : -1;
+        const int n = p.m->rows();
+        CHECK(n > 8);                                              // longer than the window of 4 below, so there are pages
+        p.m->set_page_rows(4);                                     // what ui.cc's list_window tells: the rows its window shows
+        p.m->note_first(0);
+        p.m->note_paged(true);                                     // ... and that the list is longer than the window
+        const int s0 = p.m->selected();
+        int want = s0, f = 0;
+        CHECK(listwin_page(&want, &f, n, 4, 1));
+        CHECK(want > s0 && f == 4);                                // the model: the window moves 0 -> 4, the selection onto its row 2 (margin)
+        p.m->key('+');
+        CHECK_EQ(p.m->page_first(), 4);                            // T296 S6: the window starts exactly the 4 rows shown further down, whatever the selection
+        CHECK(p.m->selected() >= want && p.m->selected() <= want + 1);       // a heading under the target takes no focus: the next row
+        CHECK(p.m->selected() != s0 + 10);                         // not ten rows, the window's four
+        CHECK_EQ(vol >= 0 ? p.st->value(vol) : -1, v0);            // the bare key did not touch the volume
+        const int s1 = p.m->selected();
+        p.m->note_first(f);                                        // the screen follows: its window now starts at 4
+        p.m->key(KEY_PAGEDOWN);                                    // the same page as '+'
+        const int s2 = p.m->selected();
+        int want2 = want, f2 = f;
+        listwin_page(&want2, &f2, n, 4, 1);
+        CHECK(s2 >= want2 && s2 <= want2 + 1);
+        CHECK(s2 > s1);
+        CHECK_EQ(p.m->page_first(), f2);
+        p.m->note_first(f2);
+        p.m->key('-');
+        CHECK_EQ(p.m->page_first(), f2 - 4 > 0 ? f2 - 4 : 0);
+        CHECK(p.m->selected() < s2);
+        p.m->note_paged(false);                                    // a list that fits: the bare keys are the volume again
+        const int s3 = p.m->selected();
+        p.m->key('+');
+        CHECK_EQ(p.m->selected(), s3);
+        CHECK_EQ(vol >= 0 ? p.st->value(vol) : -1, v0 + 1);
+        // Home after a long page: the page's "longer than its window" does not follow to Home (the bare keys are the volume there)
+        p.m->note_paged(true);
+        p.m->key(KEY_F1);
+        CHECK(!p.m->paged());
+        p.m->key('+');
+        CHECK_EQ(vol >= 0 ? p.st->value(vol) : -1, v0 + 2);
+    }
+    // ---- T296: the sheet of a file's actions pages by the rows its window shows (it paged by ten rows before)
+    {
+        Rig p(&gd);
+        p.fs.put("/usb0/sh/a.atr", bytes(300, 1));
+        p.m->open();
+        p.m->key(KEY_F3);
+        p.enter("usb0/"); p.enter("sh/");
+        p.go_to("a.atr");
+        p.m->key(KEY_RETURN);
+        CHECK(p.m->chooser());
+        const int n = p.m->chooser_count();
+        CHECK(n > 6);
+        p.m->set_page_rows(3);                                     // what the screen tells for the sheet: its window shows three rows
+        p.m->note_paged(true);
+        int vol = p.st->find(VOLUME_KEY);
+        int v0 = vol >= 0 ? p.st->value(vol) : -1;
+        int want = 0, f = 0;
+        CHECK(listwin_page(&want, &f, n, 3, 1));
+        CHECK_EQ(p.m->selected(), 0);
+        p.m->key('+');                                             // the sheet's window moves 0 -> 3 and the selection is on its row 2
+        CHECK_EQ(p.m->selected(), want);
+        CHECK(want != 10 && p.m->selected() < 10);                 // not ten rows
+        CHECK_EQ(vol >= 0 ? p.st->value(vol) : -1, v0);
+        CHECK_EQ(p.m->scroll_first(), f);                          // the screen starts its window there
+        p.m->key(KEY_PAGEUP);
+        CHECK(p.m->selected() < want);
+        p.m->key(KEY_ESCAPE);
+        CHECK(!p.m->chooser());
     }
     DONE("test_f3");
 }

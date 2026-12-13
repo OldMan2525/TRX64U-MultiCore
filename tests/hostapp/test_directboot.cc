@@ -9,14 +9,20 @@
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 
+// T294 nit 7: the wizard's state in host.cfg as directboot_setup_due sees it through hs_wizard_due / hs_wizard_mark
+static bool fk_due, fk_lands;
+static int fk_marks;
+static bool fk_due_fn(void) { return fk_due; }
+static bool fk_mark_fn(void) { fk_marks++; return fk_lands; }
+
 static DirectIn base()
 {
     DirectIn in;
     memset(&in, 0, sizeof(in));
     in.cfg_loaded = true;
-    in.direct = 1;
+    in.boot = BOOT_AUTO;
     in.n = 3;
-    in.def = 1;
+    in.target = 1;
     in.dstate = DD_OK;
     return in;
 }
@@ -79,54 +85,85 @@ int main()
         FakeMedium m = { 0, 0, true, 0xFFFFFFFF, 0, 0 };
         CHECK(fm_run(m, true, NEW_WAIT, DB_GRACE_MS) == DD_OK && m.t == 0 && m.waiting_on == 0);
     }
-    // S1: direct=1, a good default, nothing held, no marker -> start
+    // S8: boot=auto, a good default, nothing held, no marker -> start
     DirectIn in = base();
     CHECK(directboot_decide(in) == DB_START);
-    CHECK(!directboot_stops_countdown(DB_START));
-    // S2 / S3: C= or fire -> the menu, countdown stopped, the default not started
+    // S2 / S3: C= or fire -> the menu, the default not started
     in = base(); in.key_cbm = true;
-    CHECK(directboot_decide(in) == DB_KEY_CBM && directboot_stops_countdown(DB_KEY_CBM));
+    CHECK(directboot_decide(in) == DB_KEY_CBM);
     in = base(); in.key_fire = true;
-    CHECK(directboot_decide(in) == DB_KEY_FIRE && directboot_stops_countdown(DB_KEY_FIRE));
-    // S4: the default is missing / changed / refused -> the menu with the reason, no countdown
+    CHECK(directboot_decide(in) == DB_KEY_FIRE);
+    // S4: the default is missing / changed / refused -> the menu with the reason
     in = base(); in.dstate = DD_MISSING;
-    CHECK(directboot_decide(in) == DB_MISSING && directboot_stops_countdown(DB_MISSING));
+    CHECK(directboot_decide(in) == DB_MISSING);
     in = base(); in.dstate = DD_CHANGED;
-    CHECK(directboot_decide(in) == DB_CHANGED && directboot_stops_countdown(DB_CHANGED));
+    CHECK(directboot_decide(in) == DB_CHANGED);
     in = base(); in.dstate = DD_REFUSED;
-    CHECK(directboot_decide(in) == DB_REFUSED && directboot_stops_countdown(DB_REFUSED));
+    CHECK(directboot_decide(in) == DB_REFUSED);
     // S5: the return marker holds the menu; without it the same inputs start (the control)
     in = base(); in.marker = true;
-    CHECK(directboot_decide(in) == DB_RETURN && directboot_stops_countdown(DB_RETURN));
+    CHECK(directboot_decide(in) == DB_RETURN);
     in.marker = false;
     CHECK(directboot_decide(in) == DB_START);
-    // S6: direct=0 -> today's menu with its countdown
-    in = base(); in.direct = 0;
-    CHECK(directboot_decide(in) == DB_OFF && !directboot_stops_countdown(DB_OFF));
-    // the marker and the keys win over direct=0 too (the person asked for the menu)
+    // T290 D9: a failed fast start (an unused one-shot is still there, or the marker says the bitstream did not come up): the menu with a note, no start
+    in.fast_failed = true;
+    CHECK(directboot_decide(in) == DB_FASTFAIL && !directboot_needs_file(in) && !strcmp(directboot_text(DB_FASTFAIL), "Fast start failed - menu"));
+    in.cfg_loaded = false;
+    CHECK(directboot_decide(in) == DB_FASTFAIL);
+    in = base();
+    CHECK(directboot_decide(in) == DB_START);
+    // T294 S1 / S15, review nit 7: directboot_setup_due, the condition direct_phase takes: due and the mark landed -> set (one mark); due and the mark did not
+    // land -> not set (the boot behaviour decides); not due -> not set and no mark is written
+    fk_due = true; fk_lands = true; fk_marks = 0;
+    CHECK(directboot_setup_due(fk_due_fn, fk_mark_fn) && fk_marks == 1);
+    fk_lands = false; fk_marks = 0;
+    CHECK(!directboot_setup_due(fk_due_fn, fk_mark_fn) && fk_marks == 1);
+    fk_due = false; fk_lands = true; fk_marks = 0;
+    CHECK(!directboot_setup_due(fk_due_fn, fk_mark_fn) && fk_marks == 0);
+    printf("T294: setup due: due+landed set, due+failed not set, not due not set (no mark written)\n");
+    // T294 S1 / S2, D9: the first start of a new installation whose mark landed (directboot_setup_due) -> the menu with the wizard, no start and no file look,
+    // no note; a held key or the marker still win; not due (an update, every later start, or a mark that did not land) -> start
+    in = base(); in.setup_due = true;
+    CHECK(directboot_decide(in) == DB_SETUP && !directboot_needs_file(in) && !directboot_has_note(DB_SETUP));
+    in.key_cbm = true;
+    CHECK(directboot_decide(in) == DB_KEY_CBM);
+    in.key_cbm = false; in.marker = true;
+    CHECK(directboot_decide(in) == DB_RETURN);
+    in.marker = false; in.setup_due = false;
+    CHECK(directboot_decide(in) == DB_START);
+    printf("T294: first start of a new installation: %s; not due (an update, a later start, a mark that did not land): start\n", directboot_text(DB_SETUP));
+    // S13: boot=menu -> the menu
+    in = base(); in.boot = BOOT_MENU;
+    CHECK(directboot_decide(in) == DB_OFF);
+    // the marker and the keys win over boot=menu too (the person asked for the menu)
     in.marker = true;
     CHECK(directboot_decide(in) == DB_RETURN);
     // no boot.cfg: today's menu, which keeps trying to read it
     in = base(); in.cfg_loaded = false;
-    CHECK(directboot_decide(in) == DB_NOCFG && !directboot_stops_countdown(DB_NOCFG));
-    // issue #69: C= or fire held while boot.cfg is not readable (yet): the menu, countdown stopped
+    CHECK(directboot_decide(in) == DB_NOCFG);
+    CHECK(!strcmp(directboot_text(DB_NOCFG), "boot.cfg could not be read - menu"));
+    for (int r = DB_START; r <= DB_FASTFAIL; r++) {                              // the menu shows a note for exactly the reasons the person did not cause
+        bool note = r == DB_NOCFG || r == DB_NODEFAULT || r == DB_NOLAST || r == DB_MISSING || r == DB_CHANGED || r == DB_REFUSED || r == DB_FASTFAIL;
+        CHECK(directboot_has_note((DbReason)r) == note);
+    }
+    // issue #69: C= or fire held while boot.cfg is not readable (yet): the menu
     in = base(); in.cfg_loaded = false; in.key_fire = true;
-    CHECK(directboot_decide(in) == DB_KEY_FIRE && directboot_stops_countdown(DB_KEY_FIRE));
+    CHECK(directboot_decide(in) == DB_KEY_FIRE);
     in = base(); in.cfg_loaded = false; in.key_cbm = true;
-    CHECK(directboot_decide(in) == DB_KEY_CBM && directboot_stops_countdown(DB_KEY_CBM));
+    CHECK(directboot_decide(in) == DB_KEY_CBM);
     // no default / no entries / a default index outside the list
-    in = base(); in.def = -1;
+    in = base(); in.target = -1;
     CHECK(directboot_decide(in) == DB_NODEFAULT);
     in = base(); in.n = 0;
     CHECK(directboot_decide(in) == DB_NODEFAULT);
-    in = base(); in.def = 3;
+    in = base(); in.target = 3;
     CHECK(directboot_decide(in) == DB_NODEFAULT);
     // the file is only looked at when everything before it says start
     in = base();
     CHECK(directboot_needs_file(in));
     in.key_cbm = true;
     CHECK(!directboot_needs_file(in));
-    in = base(); in.direct = 0;
+    in = base(); in.boot = BOOT_MENU;
     CHECK(!directboot_needs_file(in));
     // the file's state does not matter once a key is held
     in = base(); in.key_fire = true; in.dstate = DD_MISSING;
@@ -148,20 +185,31 @@ int main()
     CHECK(!handover_menu_take(page));
     CHECK(HANDOVER_MENU_OFFSET >= sizeof(Handover) && HANDOVER_MENU_OFFSET + 8 == 4096);
 
-    // D4/D7: direct= is on without the line, round-trips, and unknown keys do not hurt
-    BootCfg c, d;
-    bootcfg_parse(&c, "countdown=3\ndefault=-1\n");
-    CHECK(c.direct == 1);
-    bootcfg_parse(&c, "countdown=3\ndirect=0\n");
-    CHECK(c.direct == 0);
-    char buf[512];
-    CHECK(bootcfg_format(&c, buf, sizeof(buf)) > 0 && strstr(buf, "direct=0\n"));
-    bootcfg_parse(&d, buf);
-    CHECK(d.direct == 0 && d.countdown == 3);
-    c.direct = 1;
-    bootcfg_format(&c, buf, sizeof(buf));
-    bootcfg_parse(&d, buf);
-    CHECK(d.direct == 1);
+    // T290 D8 S10, S12: Last starts the entry recorded last; with none recorded (or the entry gone) the menu with its own note
+    {
+        DirectIn l = base();
+        l.boot = BOOT_LAST; l.target = 2;
+        CHECK(directboot_decide(l) == DB_START && directboot_needs_file(l));
+        l.target = -1;
+        CHECK(directboot_decide(l) == DB_NOLAST && !directboot_needs_file(l) && strstr(directboot_text(DB_NOLAST), "Last core"));
+        CHECK(directboot_decide(base()) == DB_START);
+        // the notes of the file rules name the behaviour in force: under Last "Last core", under Auto "Auto core"
+        static const DbReason file_rules[] = { DB_MISSING, DB_CHANGED, DB_REFUSED, DB_ASK };
+        for (DbReason r : file_rules) {
+            CHECK(!strncmp(directboot_text(r, BOOT_LAST), "Last core: ", 11) && !strncmp(directboot_text(r, BOOT_AUTO), "Auto core: ", 11) && !strncmp(directboot_text(r), "Auto core: ", 11));
+        }
+        DirectIn a = base();
+        a.target = -1;
+        CHECK(directboot_decide(a) == DB_NODEFAULT);                                  // Auto without a default keeps its own note
+        l.target = 5;
+        CHECK(directboot_decide(l) == DB_NOLAST);                                     // an index outside the list is no core either
+        l.target = 0; l.key_cbm = true;
+        CHECK(directboot_decide(l) == DB_KEY_CBM);                                    // a held key still wins
+        l = base(); l.boot = BOOT_LAST; l.dstate = DD_MISSING;
+        CHECK(directboot_decide(l) == DB_MISSING);                                    // the file of the recorded core rules like the default's
+        l = base(); l.boot = BOOT_LAST; l.fast_failed = true;
+        CHECK(directboot_decide(l) == DB_FASTFAIL);
+    }
 
     // D5: one line when it fits 40 columns, else two
     char rows[2][41];
@@ -189,21 +237,21 @@ int main()
         CHECK(scr[0] == ' ' && scr[OVTEXT_BOX_COLS * OVTEXT_BOX_ROWS - 1] == ' ');
     }
 
-    // T271 D20: a patch as the default starts from the direct boot when no question is due; when it is due the menu comes up and starts it at once
+    // T271 D20: a patch as the core to start starts from the direct boot when no question is due; when it is due the menu comes up and starts it at once
     {
         DirectIn in = base();
         in.ask = false;
         CHECK(directboot_decide(in) == DB_START);                                  // patch default, pair remembered or module fits: the direct start
         in.ask = true;
         CHECK(directboot_decide(in) == DB_ASK && directboot_needs_file(in));       // question due: the menu; the file is still looked at first
-        CHECK(directboot_stops_countdown(DB_ASK) && directboot_text(DB_ASK)[0] && strstr(directboot_text(DB_ASK), "ESP32"));
+        CHECK(directboot_text(DB_ASK)[0] && strstr(directboot_text(DB_ASK), "ESP32"));
         in.dstate = DD_MISSING;
         CHECK(directboot_decide(in) == DB_MISSING);                                // the file rules come first
         in.dstate = DD_OK;
         in.key_cbm = true;
         CHECK(directboot_decide(in) == DB_KEY_CBM);                                // a held key still wins over the question
         in.key_cbm = false;
-        in.direct = 0;
+        in.boot = BOOT_MENU;
         CHECK(directboot_decide(in) == DB_OFF);
     }
 

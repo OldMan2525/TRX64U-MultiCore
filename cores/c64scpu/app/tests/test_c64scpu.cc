@@ -97,8 +97,11 @@ struct ScpuIo : FakeIo {
         FakeIo::mode_reset(on);
         if (!on && !(e[T_ROM_VALID] & 1)) released_unvalid = true;
     }
+    struct DrvReset { uint8_t v; bool held, stopped; };
+    std::vector<DrvReset> drv_resets;     // T170 F1: each write of the drive's reset register, with the machine's reset line and C64_STOP at that moment
     void drv_wr(uint32_t off, uint8_t v)
     {
+        if (off == 1) drv_resets.push_back({ v, in_reset, stopped });
         dm.wr(off, v);
         if (off == 4) events.push_back(v ? "disk_in" : "disk_out");
     }
@@ -693,5 +696,37 @@ int main()
         CHECK_EQ(r.io.ddr[0x01020000u], 0xC0);
         CHECK_EQ(r.io.flushes, f0 + 3);
     }
+    // ---- T170 F1 (#278): a reset from the menu resets drive A. The menu holds the machine with C64_STOP, so the drive's clock stands still and its gateware never takes
+    // the machine's reset: the hold of every reset pulses the drive's own reset (b0 of its reset register) while the machine is held and stopped, then gives the register back
+    // (6: resets with the machine, stands still in the menu). A drive that does not reset with the machine gets no pulse.
+    {
+        Rig r;
+        r.all();
+        r.io.dm.multi = true;
+        r.fs.put(OWN "1541.rom", pattern(5, 32768));
+        r.fs.put("/usb0/t.d64", Bytes(174848, 0));
+        CHECK(r.boot());
+        OpIn m64[3] = { in_str("slot", "iec:drive_a"), in_str("path", "/usb0/t.d64"), in_str("mode", "rw") };
+        CHECK_EQ(ops_call(&r.c, "drive.mount", m64, 3, &res), OPE_OK);
+        char msg[160];
+        auto reset_in_menu = [&]() {
+            r.io.stop(true);                                  // Freeze::enter: the menu is open
+            r.io.drv_resets.clear();
+            int roms = r.io.dm.abs_writes;
+            CHECK(boot_cold_reset(&r.c, msg, sizeof(msg)) == 0);
+            CHECK_EQ(r.io.dm.abs_writes, roms);               // a plain reset: no ROM went into the drive again (that would reset it too)
+            r.io.stop(false);                                 // the menu closes
+            bool pulsed = false;
+            for (const ScpuIo::DrvReset &w : r.io.drv_resets) {
+                if ((w.v & 1) && w.held && w.stopped) pulsed = true;
+            }
+            return pulsed;
+        };
+        CHECK(reset_in_menu());
+        CHECK(!r.io.drv_resets.empty() && r.io.drv_resets.back().v == 6);
+        ((CbmDrive *)r.c.drive)->set_reset_with_c64(false);
+        CHECK(!reset_in_menu());
+    }
+
     DONE("test_c64scpu");
 }

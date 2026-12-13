@@ -11,11 +11,11 @@ This manual follows `main` as of 2026-11-13 (commit `5a87975ed`).
 | [1](01-safety-and-applicability.md) | Safety and applicability | Know the warnings, the boards and what you need |
 | [2](02-installation.md) | Installation | Install the host from the Commodore firmware |
 | [3](03-first-start.md) | First start | Open the host menu, add a core and start it |
-| [4](04-boot-menu.md) | Boot menu (F1) | Start an entry, read the badges, set direct boot |
+| [4](04-boot-menu.md) | Boot menu (F1) | Start an entry, read the badges, the boot behaviour at power-on |
 | [5](05-file-browser.md) | File Browser (F3) | Add, start, copy, move, delete, format |
 | [6](06-edit-menu.md) | Edit menu (F5) | Order, rename and remove entries, set the default |
 | [7](07-network-web-colours.md) | Network, web page and colour test (F7) | Find the address, use FTP and the web page |
-| [8](08-settings.md) | Settings (F8) | Set direct boot, picture, flash protection, ROM folders |
+| [8](08-settings.md) | Settings (F8) | Set the boot behaviour, picture, flash protection, ROM folders |
 | [9](09-update-restore-package.md) | Update, restore and package (U, R, P) | Update the host, restore the vendor firmware, package a firmware |
 | [10](10-bug-report.md) | Bug report | Write the report of a fault |
 | [11](11-cores.md) | Cores | Find ROMs, media, keys and state of each core |

@@ -183,7 +183,7 @@ bool hv_load_default(int boot_sys, int boot_hdmi)
         printf("[video] boot.cfg's picture %d,%d moved into host.cfg\n", s, h);
     }
     st.def_hdmi = h;
-    st.def_sys = s;
+    st.def_sys = (s == VID_SYS_NTSC60 || s == VID_SYS_PAL60) ? VID_SYS_NTSC60 : VID_SYS_PAL50;     // T294 D7: host.cfg may hold the cores' PAL 60 Hz / NTSC 50 Hz: the host runs its family
     st.migrated = moved;
     st.loaded = true;
     return moved;

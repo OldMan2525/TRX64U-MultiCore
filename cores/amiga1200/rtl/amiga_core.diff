@@ -5,9 +5,9 @@
 >     output wire         frame_done_o,               // T188 D3: a toggle (sys_clk) when a frame or, interlaced, a field is complete in the DDR2 (amiga_fb field_tgl, the machine's field rate also in interlace, where frame_done_tgl is half of it); the host's HDMI timing follows it
 >     // the chipset's raw line and frame syncs (sys_clk, high = active): top.v counts the lines of a frame from them for the machine's rate (50 / 60 Hz)
 105a106
->     wire mb_tgl, mb_we, mb_drv; wire [31:0] mb_lba; wire dlog_ovf;
+>     wire mb_tgl, mb_we; wire [1:0] mb_drv; wire [31:0] mb_lba; wire dlog_ovf;
 108c109
-<     wire mb_tgl, mb_we, mb_drv; wire [31:0] mb_lba; wire dlog_ovf;
+<     wire mb_tgl, mb_we; wire [1:0] mb_drv; wire [31:0] mb_lba; wire dlog_ovf;
 ---
 >     wire [39:0] diw; wire [32:0] r_fbwin;           // T97 5.10: the display window out of Agnus, the crop window the application writes
 110c111
@@ -22,9 +22,9 @@
 132a135
 >     reg [32:0] win_b = {9'd270, 7'd90, 8'd10, 9'd36};   // the crop window (amiga_fb's fixed one until the application writes)
 138c141
-<             h0_b <= r_hdf0; h1_b <= r_hdf1;
+<             h0_b <= r_hdf0; h1_b <= r_hdf1; h2_b <= r_hdf2;
 ---
->             h0_b <= r_hdf0; h1_b <= r_hdf1; win_b <= r_fbwin;
+>             h0_b <= r_hdf0; h1_b <= r_hdf1; h2_b <= r_hdf2; win_b <= r_fbwin;
 190c193
 <     wire hs, vs, cs; wire [3:0] vr, vg, vb; wire hbl_o, vbl_o, lace_o, field1_o, spr_w; wire [1:0] hires_o;
 ---

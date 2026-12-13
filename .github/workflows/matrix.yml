@@ -12,7 +12,8 @@ run-name: "matrix @${{ github.event.pull_request.head.sha || github.sha }}"
 # Where the plan's scope is full, or the update files are asked for, the matrix makes the whole package (D14: the jobs collect and package, the artifact `package`
 # with the .cor of every core lane). On a feature branch without a package only the lanes the push touched run (ci/dispatch.py); a documentation-only push runs
 # no lane. Input tests (T239.1 D51): false on a push to main or a v* tag, where no test runs - the lanes build, pack and deliver; their test steps (1 lint, 2, 4, 7 of
-# the SDK, 8-10), the jobs keys, apptests and sims and the emulator jobs (12) are left out.
+# the SDK, 8-10), the jobs keys, apptests and sims and the emulator jobs (12) are left out. The same holds, per run, where the dispatcher's output
+# run_tests is false (T293: a push of version files only; lint stays).
 permissions:
   contents: read
 
@@ -20,7 +21,7 @@ on:
   workflow_call:
     inputs:
       tests:
-        description: "false on a push to main or a v* tag (T239.1 D51: no test job there); the lanes then skip their test steps and the emulator jobs"
+        description: "false on a push to main or a v* tag (T239.1 D51: no test job there; also off per run where the dispatcher says run_tests=false, T293); the lanes then skip their test steps and the emulator jobs"
         type: boolean
         default: true
 
@@ -43,6 +44,7 @@ jobs:
       cor_legs: ${{ steps.dispatch.outputs.cor_legs }}
       update: ${{ steps.dispatch.outputs.update }}
       apptests: ${{ steps.dispatch.outputs.apptests }}
+      run_tests: ${{ steps.dispatch.outputs.run_tests }}
       sdk: ${{ steps.dispatch.outputs.sdk }}
       host: ${{ steps.dispatch.outputs.host }}
       package: ${{ steps.dispatch.outputs.package }}
@@ -253,7 +255,7 @@ jobs:
       actions: write
     name: Key tests (ci/test_keys.sh)
     needs: dispatch
-    if: ${{ !cancelled() && inputs.tests && needs.dispatch.result == 'success' && needs.dispatch.outputs.lint_groups != '[]' }}
+    if: ${{ !cancelled() && (inputs.tests && needs.dispatch.outputs.run_tests != 'false') && needs.dispatch.result == 'success' && needs.dispatch.outputs.lint_groups != '[]' }}
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/jondalar/trx64u-build@sha256:706a976b56de400970d5af3bac9358d063c1d87defe6a3630d3ed26c5bae0c08
@@ -288,7 +290,7 @@ jobs:
       contents: read
       actions: write
     needs: dispatch
-    if: ${{ !cancelled() && inputs.tests && needs.dispatch.result == 'success' && needs.dispatch.outputs.apptests == 'true' }}
+    if: ${{ !cancelled() && (inputs.tests && needs.dispatch.outputs.run_tests != 'false') && needs.dispatch.result == 'success' && needs.dispatch.outputs.apptests == 'true' }}
     uses: ./.github/workflows/apptests.yml
 
   # A: the SDK lane - 2 unit tests, 6 build, 7 test, 11 package, 13 deploy (the artifact `sdk`; later the registry, T239.4)
@@ -341,15 +343,15 @@ jobs:
           restore-keys: |
             ccache-
       - name: 2 Unit tests (the base and the shared libraries)
-        if: ${{ inputs.tests }}
+        if: ${{ (inputs.tests && needs.dispatch.outputs.run_tests != 'false') }}
         run: ci/lane.sh sdk unit
       - name: 6 Build (the base, the shared libraries, the sub-apps, the package)
         run: ci/lane.sh sdk build
       - name: 7 Test (the package checks itself)
-        if: ${{ inputs.tests }}
+        if: ${{ (inputs.tests && needs.dispatch.outputs.run_tests != 'false') }}
         run: ci/lane.sh sdk test
       - name: 7 Test (the overlay test app, the artifact ovtest-app of ovtest-emu)
-        if: ${{ inputs.tests }}
+        if: ${{ (inputs.tests && needs.dispatch.outputs.run_tests != 'false') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         with:
           name: ovtest-app
@@ -481,7 +483,7 @@ jobs:
           name: sdk
           path: ${{ env.CI_TEMP }}/handoff/sdk
       - name: 2 Unit tests (tests/hostapp)
-        if: ${{ inputs.tests }}
+        if: ${{ (inputs.tests && needs.dispatch.outputs.run_tests != 'false') }}
         run: ci/lane.sh host unit
       - name: 6 Build (the host app and its emulator build)
         run: ci/lane.sh host build
@@ -504,13 +506,13 @@ jobs:
           print('cancel the run:', u.urlopen(r).status)" || echo "cancel the run: refused (a fork's token cannot)"
 
   # the bitstream lanes, step 2: the benches of every owner the plan names (ci/sims.lane: the host, a core, a large core), on release/*, the dispatch input `sims`
-  # and "[sims]" (ci/select.sh sims-tier), before Vivado; not on main, integration (D30) or a v* tag (D51)
+  # and "[sims]" (ci/select.sh sims-tier), before Vivado; not on main, integration (D30), a v* tag (D51) or a push of version files only (T293 run_tests)
   sims:
     permissions:     # T239.5 D25: the stop step cancels the run
       contents: read
       actions: write
     needs: dispatch
-    if: ${{ !cancelled() && inputs.tests && needs.dispatch.result == 'success' && needs.dispatch.outputs.sim_owners != '[]' }}
+    if: ${{ !cancelled() && (inputs.tests && needs.dispatch.outputs.run_tests != 'false') && needs.dispatch.result == 'success' && needs.dispatch.outputs.sim_owners != '[]' }}
     strategy:
       fail-fast: false
       max-parallel: 6
@@ -736,12 +738,12 @@ jobs:
           name: bits-${{ matrix.core }}
           path: ${{ env.CI_TEMP }}/bit
       - name: 2 Unit tests (its own libraries)
-        if: ${{ inputs.tests }}
+        if: ${{ (inputs.tests && needs.dispatch.outputs.run_tests != 'false') }}
         run: ci/lane.sh "core:$CORE" unit
       - name: 3 What has changed
         run: ci/lane.sh "core:$CORE" changed
       - name: 4 Comparison (the gateware, the TOML A against the RTL, the app)
-        if: ${{ inputs.tests }}
+        if: ${{ (inputs.tests && needs.dispatch.outputs.run_tests != 'false') }}
         run: ci/lane.sh "core:$CORE" compare
       - name: 5 What must be in the app (TOML A and TOML B against the building blocks)
         run: ci/lane.sh "core:$CORE" needs
@@ -750,13 +752,13 @@ jobs:
       - name: 7 Complete and fits (the link map, the application region and the heap, the shared libraries)
         run: ci/lane.sh "core:$CORE" fits
       - name: 8 Tests mock bitstream -> service
-        if: ${{ inputs.tests }}
+        if: ${{ (inputs.tests && needs.dispatch.outputs.run_tests != 'false') }}
         run: ci/lane.sh "core:$CORE" service
       - name: 9 Tests service -> UI
-        if: ${{ inputs.tests }}
+        if: ${{ (inputs.tests && needs.dispatch.outputs.run_tests != 'false') }}
         run: ci/lane.sh "core:$CORE" ui
       - name: 10 Tests service -> API
-        if: ${{ inputs.tests }}
+        if: ${{ (inputs.tests && needs.dispatch.outputs.run_tests != 'false') }}
         run: ci/lane.sh "core:$CORE" api
       - name: 11 Package (the .cor with the bitstream)
         run: ci/lane.sh "core:$CORE" package
@@ -789,7 +791,7 @@ jobs:
       actions: write
     name: "12 Emulator tests: ${{ matrix.core }}"
     needs: [dispatch, core]
-    if: ${{ !cancelled() && inputs.tests && needs.dispatch.result == 'success' && needs.dispatch.outputs.cores != '[]' && needs.core.result != 'skipped' }}
+    if: ${{ !cancelled() && (inputs.tests && needs.dispatch.outputs.run_tests != 'false') && needs.dispatch.result == 'success' && needs.dispatch.outputs.cores != '[]' && needs.core.result != 'skipped' }}
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/jondalar/trx64u-emu@sha256:250f08bb1a00e66fccec6c136e3e132ad542b430ab668cd98ccf87b541382281
@@ -879,7 +881,7 @@ jobs:
       actions: write
     name: "12 Emulator tests: the overlay service (the SDK example with ovtest)"
     needs: [dispatch, sdk]
-    if: ${{ !cancelled() && inputs.tests && needs.dispatch.result == 'success' && needs.sdk.result == 'success' }}
+    if: ${{ !cancelled() && (inputs.tests && needs.dispatch.outputs.run_tests != 'false') && needs.dispatch.result == 'success' && needs.sdk.result == 'success' }}
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/jondalar/trx64u-emu@sha256:250f08bb1a00e66fccec6c136e3e132ad542b430ab668cd98ccf87b541382281
@@ -949,7 +951,7 @@ jobs:
       actions: write
     name: "12 Emulator tests: the host menu (with the .cor of ${{ needs.dispatch.outputs.host_emu_core }})"
     needs: [dispatch, host, core]
-    if: ${{ !cancelled() && inputs.tests && needs.dispatch.result == 'success' && contains(fromJSON(needs.dispatch.outputs.cores), needs.dispatch.outputs.host_emu_core) && needs.host.result == 'success' }}
+    if: ${{ !cancelled() && (inputs.tests && needs.dispatch.outputs.run_tests != 'false') && needs.dispatch.result == 'success' && contains(fromJSON(needs.dispatch.outputs.cores), needs.dispatch.outputs.host_emu_core) && needs.host.result == 'success' }}
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/jondalar/trx64u-emu@sha256:250f08bb1a00e66fccec6c136e3e132ad542b430ab668cd98ccf87b541382281

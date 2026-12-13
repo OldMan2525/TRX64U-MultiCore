@@ -68,10 +68,17 @@ struct HcRenameEnv {
 };
 HcJob *hc_rename_job(const HcFlowEnv &flow, const HcRenameEnv &re, int entry);
 
-// The argument of the old web page's picture and countdown commands (web.video, web.countdown): set just before the intent is queued.
+// The argument of the old web page's picture command (web.video): set just before the intent is queued.
 void hc_ui_web_arg(int a);
-void hc_ui_web_config(const char *path, const char *name);   // T198 S13: the config a web start hands the entry at `path` (consumed by HCA_WEB_START, "" = plain)
+void hc_ui_web_config(const char *path, const char *name);   // T198 S13: the config a web start hands the entry at `path` (consumed by HCA_WEB_START, "" = the entry's auto config)
 bool hc_ui_remote_ask(void);                      // true while a remote client's command (web.start) runs: the question it raises times out (D19a)
+
+// T192.4: the search overlay (C= SPACE; find.h). The screen draws hc_find_state() when hc_find_rev() moved; every key is the overlay's while it is open (context HCX_FIND).
+struct FindState;
+bool hc_find_open(void);
+void hc_find_close(void);                         // a picture question comes up over the page: its card is resident and lies under the overlay's box, so the overlay goes
+const FindState &hc_find_state(void);
+uint32_t hc_find_rev(void);
 
 // What one input leaves for the screen to do.
 struct HcUiResult {

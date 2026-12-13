@@ -498,6 +498,34 @@ int main(int argc, char **argv)
         CHECK(!w.probed && w.desc == 0);
     }
 
+    // ---- T239.4.4 S3: a bundle with a record of a type the reader does not know (11) is read as it is without it: its description and libraries come out
+    {
+        std::vector<uint8_t> plain = slurp(dir + "/new.cor");
+        std::vector<uint8_t> more = plain;
+        const uint8_t extra[12] = { 11, 0, 0, 0, 4, 0, 0, 0, 0xAA, 0xBB, 0xCC, 0xDD };
+        more.insert(more.end(), extra, extra + 12);
+        uint32_t len = (uint32_t)more.size() - 12;
+        memcpy(&more[8], &len, 4);
+        fs.put("/usb0/cores/unknown_rec.cor", more);
+        CoreCtx c0, c1;
+        ctx_for(&c0, &fs, &io, "/usb0/cores/new.cor");
+        ctx_for(&c1, &fs, &io, "/usb0/cores/unknown_rec.cor");
+        BundleExtras x0, x1;
+        bundle_read(&c0, &x0);
+        bundle_read(&c1, &x1);
+        CHECK(x1.probed);
+        CHECK_STR(x1.why, "");
+        CHECK(x1.desc != 0 && x0.desc != 0);
+        CHECK_EQ(x1.ci.size[COR_PART_DESC], x0.ci.size[COR_PART_DESC]);
+        CHECK_EQ(x1.ci.size[COR_PART_LIBS], x0.ci.size[COR_PART_LIBS]);
+        CHECK(x1.ci.size[COR_PART_LIBS] > 0);
+        if (x1.desc && x0.desc) {
+            CHECK_EQ(x1.desc->rec.nnodes, x0.desc->rec.nnodes);
+        }
+        free_extras(&x0);
+        free_extras(&x1);
+    }
+
     // ---- T175, record 8: the files a core installs on the card (the fixture core instfiles carries files, T260 D6: a real core ships its files as a folder of its delivery)
     {
         fs.put("/usb0/cores/instfiles.cor", slurp(dir + "/instfiles.cor"));

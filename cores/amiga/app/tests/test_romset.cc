@@ -238,6 +238,25 @@ int main()
         CHECK_EQ(romset_choice(&r.c), 2);
     }
 
+    // ---- T294 D8: in the fallback start the .cfg gives no value, and the scan does not read it again; nothing is written
+    {
+        for (int i = 1; i <= ROMSET_MAX; i++) strcpy(amiga_desc.romset->labels->text[i], "-");
+        FakeFs fs;
+        stock(fs);
+        fs.put_text("/sd/cores/amiga.cfg", "[Amiga Settings]\nKickstart file (at reload)=MegaAGS-Kickstart.rom\nChip RAM (at next reset)=1M\n");
+        AmigaRig r(&fs);
+        r.st = new Settings(amiga_desc.settings, amiga_desc.nsettings, amiga_desc.store, &fs, "/sd/cores/amiga.cfg", 0);
+        settings_start(r.st, SS_FALLBACK);
+        r.c.settings = r.st;
+        char sum[200];
+        romset_scan(&r.c, sum, sizeof(sum));
+        CHECK(strcmp(amiga_desc.romset->labels->text[3], "MegaAGS-Kickstart.rom") == 0);   // the labels changed, as above
+        CHECK_EQ(r.st->layer(0), Settings::L_DEFAULT);
+        CHECK_EQ(r.st->layer(1), Settings::L_DEFAULT);
+        CHECK_EQ(romset_choice(&r.c), 1);                                           // Auto: 1.3, not the .cfg's file
+        CHECK_EQ(fs.writes, 0);
+    }
+
     // ---- the core's memory does not take the ROM: read back, refused, and the start waits instead of running without it
     {
         struct Bad : AmigaIo {

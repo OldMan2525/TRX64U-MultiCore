@@ -1633,3 +1633,147 @@ void trx_splash_close(void)
     }
     sp_root = sp_bar = sp_label = 0;
 }
+
+
+// ---- the search overlay (T192.4) ---------------------------------------------------------------------
+#define FIND_QSHOW 31
+static lv_obj_t *g_find, *g_find_pn;                 // the backdrop (kept across keys) and the panel (made again per state)
+static int g_find_x, g_find_w, g_find_bottom, g_find_cw, g_find_ch;
+
+// The backdrop is a child of trx_overlay(): the last child of the active screen, which LVGL's search for the topmost covering object finds, so nothing under the panel is drawn (on the top layer
+// the page under it is drawn into the frame first, and both applications show that one frame buffer directly). A frame rebuild (lv_obj_clean of the screen) deletes the container with the backdrop:
+// the hook forgets both pointers, trx_find_up() says false, and the caller shows the state again.
+static void find_gone(lv_event_t *)
+{
+    g_find = g_find_pn = 0;
+}
+
+bool trx_find_up(void) { return g_find != 0; }
+
+void trx_find_hide(void)
+{
+    lv_obj_t *o = g_find;
+    g_find = g_find_pn = 0;
+    if (o) {
+        lv_obj_delete(o);
+    }
+}
+
+bool trx_find_probe(int *panel_x, int *panel_w, int *panel_bottom)
+{
+    if (!g_find) {
+        return false;
+    }
+    *panel_x = g_find_x;
+    *panel_w = g_find_w;
+    *panel_bottom = g_find_bottom;
+    return true;
+}
+
+void trx_find_show(const TrxFindView &v)
+{
+    const TrxTheme &t = trx_theme();
+    const int cw = trx_canvas_w(), ch = trx_canvas_h(), gut = 16;
+    const int pw = cw - 2 * gut < 800 ? cw - 2 * gut : 800;
+    const int px = (cw - pw) / 2;
+    const int top = t.topbar_h;
+    const int py = 14;
+    const int rh = trx_row_h() + 6, qh = 44, fh = 30;
+    const int hh = v.empty && v.nrow ? (int)lv_font_get_line_height(t.caption) + 10 : 0;     // "Recent" heading over the first row
+    const int ph = qh + hh + TRX_FIND_ROWS * rh + fh + 6;
+    // One solid box over the whole content area under the top bar (a blend would read the destination: about 100 ms for a full screen on the board): the page's rail, values,
+    // badges, "1-9 of 13" and its own key bar stay behind it; the panel's footer is the only key bar while the overlay is open. The box stays while the state changes; only the panel is made again.
+    if (g_find && (g_find_cw != cw || g_find_ch != ch || lv_obj_get_parent(g_find) != trx_overlay())) {
+        trx_find_hide();
+    }
+    if (!g_find) {
+        g_find = trx_box(trx_overlay(), 0, top, cw, ch - top, t.bg);
+        lv_obj_add_event_cb(g_find, find_gone, LV_EVENT_DELETE, 0);
+        g_find_cw = cw;
+        g_find_ch = ch;
+    }
+    if (g_find_pn) {
+        lv_obj_delete(g_find_pn);
+        g_find_pn = 0;
+    }
+    lv_obj_t *pn = trx_box(g_find, px, py, pw, ph, t.surface, 2, t.accent);
+    g_find_pn = pn;
+    const int iw = pw - 4;                                           // the panel's inside: the 2 px border is not part of it, a child of the full width would paint over the border
+    g_find_x = px;
+    g_find_w = pw;
+    g_find_bottom = top + py + ph;
+    // the query line
+    char q[FIND_QSHOW + 4];
+    snprintf(q, sizeof(q), "%s_", v.query ? v.query : "");
+    trx_txt(pn, 14, (qh - (int)lv_font_get_line_height(t.caption)) / 2, "Find", t.caption, t.muted);
+    trx_txt(pn, 14 + trx_text_w("Find", t.caption) + 12, (qh - (int)lv_font_get_line_height(t.heading)) / 2, q, t.heading, t.ink, iw - 100);
+    trx_box(pn, 0, qh - 1, iw, 1, t.line);
+    if (hh) {
+        trx_txt(pn, 14, qh + 5, "Recent", t.caption, t.muted);
+    }
+    // the rows: tag, label, path, value. The three columns are as wide as the longest text of the window needs (a short value or none leaves its width to the label); when they do not fit,
+    // the label keeps at least 35% of the rest and the value and the path share what is left.
+    const int tagw = 60, lx = 14 + tagw + 10, rw = iw - 28, gap = 8;
+    int lnat = 0, pnat = 0, vnat = 0;
+    for (int i = 0; i < v.nrow; i++) {
+        const int l = trx_text_w(v.row[i].label ? v.row[i].label : "", t.body);
+        const int a = trx_text_w(v.row[i].path ? v.row[i].path : "", t.caption);
+        const int b = v.row[i].value && v.row[i].value[0] ? trx_text_w(v.row[i].value, t.caption) : 0;
+        lnat = l > lnat ? l : lnat;
+        pnat = a > pnat ? a : pnat;
+        vnat = b > vnat ? b : vnat;
+    }
+    const int avail = rw - tagw - 10 - gap * (vnat ? 2 : 1);
+    int pcol = pnat, vcol = vnat, lw = avail - pnat - vnat;
+    if (lnat + pnat + vnat > avail) {
+        const int lmin = lnat < avail * 35 / 100 ? lnat : avail * 35 / 100, rest = avail - lmin;
+        const int vcap = rest * 50 / 100;
+        vcol = vnat < vcap ? vnat : vcap;
+        pcol = pnat < rest - vcol ? pnat : rest - vcol;
+        lw = avail - pcol - vcol;
+    }
+    const int pxc = lx + lw + gap, vx = pxc + pcol + gap;
+    for (int i = 0; i < TRX_FIND_ROWS; i++) {
+        const int y = qh + hh + i * rh;
+        if (i >= v.nrow) {
+            continue;
+        }
+        const TrxFindRow &r = v.row[i];
+        const bool sel = v.first + i == v.selected;
+        if (sel) {
+            trx_box(pn, 0, y, iw, rh, t.accent_soft);
+        }
+        const uint32_t ink = r.dim ? t.muted : t.ink;
+        const int yb = y + (rh - (int)lv_font_get_line_height(t.body)) / 2, yc = y + (rh - (int)lv_font_get_line_height(t.caption)) / 2;
+        trx_txt(pn, 14, yc, r.tag, t.caption, r.dim ? t.muted : t.accent);
+        char b1[96], b2[96], b3[96];
+        trx_txt(pn, lx, yb, trx_fit_mid(r.label, lw, t.body, b1, sizeof(b1)), t.body, ink);
+        trx_txt(pn, pxc, yc, trx_fit_mid(r.path, pcol, t.caption, b2, sizeof(b2)), t.caption, t.muted);
+        if (r.value && r.value[0] && vcol > 20) {
+            trx_txt(pn, vx, yc, trx_fit_mid(r.value, vcol, t.caption, b3, sizeof(b3)), t.caption, t.muted);
+        }
+    }
+    if (v.nrow == 0 && v.empty) {
+        trx_txt(pn, 14, qh + 12, "Type to search settings, pages and actions", t.body, t.muted);
+    } else if (v.nrow == 0) {
+        trx_txt(pn, 14, qh + 12, "No match - try fewer letters", t.body, t.muted);
+    }
+    // the footer: the keys that work in this state (the one key bar while the overlay is open)
+    const int fy = qh + hh + TRX_FIND_ROWS * rh;
+    trx_box(pn, 0, fy, iw, 1, t.line);
+    char f[32];
+    f[0] = 0;
+    if (v.total > 0) {
+        snprintf(f, sizeof(f), "%d of %d", v.selected + 1, v.total);
+    }
+    const int fw = f[0] ? trx_text_w(f, t.caption) + 14 : 0;
+    if (v.reason && v.reason[0]) {                                   // the selected row cannot run now: its reason, once, in place of the key hints (RETURN on it does nothing)
+        char rb[160];
+        trx_txt(pn, 14, fy + 9, trx_fit_mid(v.reason, iw - 28 - fw - 12, t.caption, rb, sizeof(rb)), t.caption, t.warn);
+    } else {
+        trx_txt(pn, 14, fy + 9, v.nrow ? "RETURN open   CRSR move   + - page   ESC close" : "type to search   ESC close", t.caption, t.muted);
+    }
+    if (f[0]) {
+        trx_txt(pn, iw - 14 - trx_text_w(f, t.caption), fy + 9, f, t.caption, t.ink);
+    }
+}

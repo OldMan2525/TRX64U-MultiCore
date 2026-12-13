@@ -43,7 +43,7 @@ static WebSnapshot snap(void)
     s.vid_hdmi = VID_HDMI_1080P;
     s.vid_mask = 0x0007;                    // T164: the screen names 576p, 720p and 1080p at 50 Hz
     s.vid_def = -1;
-    s.countdown = 5;
+    s.boot = BOOT_AUTO;
     s.def = 0;
     s.n = 2;
     snprintf(s.name[0], WEB_NAME_MAX, "TRX64 Ultimate <C64>");
@@ -313,7 +313,7 @@ int main(void)
         CHECK(r.n == -1 && !g_held);
     }
     // other GETs under /v1/ are 405 as before; a PUT or DELETE is 404 JSON
-    for (const char *p : { "/v1/video", "/v1/boot", "/v1/countdown", "/v1/nope", "/v1/menu/remove", "/v1/default" }) {
+    for (const char *p : { "/v1/video", "/v1/boot", "/v1/nope", "/v1/menu/remove", "/v1/default" }) {
         Resp r = ask(get(p));
         CHECK(r.status == 405 && r.body == "{\"error\":405}\n" && r.hdr("Content-Type") == "application/json");
     }
@@ -335,26 +335,26 @@ int main(void)
         CHECK(r.status == 200 && web_take(&c) && c.kind == WEB_REMOVE && c.a == 1);
         r = ask(post("/v1/default", "index=0"));
         CHECK(r.status == 200 && web_take(&c) && c.kind == WEB_DEFAULT && c.a == 0);
-        r = ask(post("/v1/countdown", "seconds=12"));
-        CHECK(r.status == 200 && web_take(&c) && c.kind == WEB_COUNTDOWN && c.a == 12);
-        r = ask("POST /v1/countdown?seconds=7 HTTP/1.1\r\nHost: x\r\n\r\n");        // a form that rode in the query string
-        CHECK(r.status == 200 && web_take(&c) && c.kind == WEB_COUNTDOWN && c.a == 7);
+        r = ask(post("/v1/countdown", "seconds=12"));                 // T290 D8: the countdown is gone with the setting
+        CHECK(r.status == 404 && !web_take(&c));
+        r = ask("POST /v1/default?index=0 HTTP/1.1\r\nHost: x\r\n\r\n");        // a form that rode in the query string
+        CHECK(r.status == 200 && web_take(&c) && c.kind == WEB_DEFAULT && c.a == 0);
         r = ask(post("/v1/video", "hdmi=-1"));
         CHECK(r.status == 200 && web_take(&c) && c.kind == WEB_VIDEO && c.b == -1);
         // a command still waiting: the next POST is told 409 and the first stays
-        r = ask(post("/v1/countdown", "seconds=3"));
+        r = ask(post("/v1/default", "index=0"));
         CHECK(r.status == 200);
-        r = ask(post("/v1/countdown", "seconds=4"));
+        r = ask(post("/v1/default", "index=1"));
         CHECK(r.status == 409 && r.body == "{\"error\":409}\n");
-        CHECK(web_take(&c) && c.kind == WEB_COUNTDOWN && c.a == 3 && !web_take(&c));
-        r = ask(post("/v1/countdown", "seconds=4"));
-        CHECK(r.status == 200 && web_take(&c) && c.a == 4);
+        CHECK(web_take(&c) && c.kind == WEB_DEFAULT && c.a == 0 && !web_take(&c));
+        r = ask(post("/v1/default", "index=1"));
+        CHECK(r.status == 200 && web_take(&c) && c.a == 1);
         // refused: nothing in the mailbox
         r = ask(post("/v1/boot", "index=1"));                   // in the menu, not startable
         CHECK(r.status == 409 && r.body == "{\"error\":409}\n" && !web_take(&c));
         r = ask(post("/v1/boot", "index=9"));
         CHECK(r.status == 400 && r.body == "{\"error\":400}\n" && !web_take(&c));
-        r = ask(post("/v1/countdown", "seconds=61"));
+        r = ask(post("/v1/default", "index=99"));
         CHECK(r.status == 400 && !web_take(&c));
         r = ask(post("/v1/video", "hdmi=99"));
         CHECK(r.status == 400 && !web_take(&c));

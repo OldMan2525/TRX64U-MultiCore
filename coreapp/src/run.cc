@@ -664,7 +664,10 @@ void coreapp_run(const CoreDesc *desc, const Handover *h, const BoardProfile *bo
     }
     start_file_take(&ctx, h, file_config, sizeof(file_config), &file_safe);    // after start_core_folder: it waits for the core's medium, the file lives on it
     start_migrate_cfg(&ctx, board);
-    config_start(&ctx, h && handover_valid(h) && handover_config(h)[0] ? handover_config(h) : file_config);                              // T198 D7: the host named a config in the hand-over page: the settings are read from it
+    // T294 D8: the boot menu's fallback start ("Boot safe graphics mode", the safe flag of the page or the start file): the host's defaults and no medium, no config
+    const bool fallback = file_safe || (h && handover_valid(h) && handover_safe(h));
+    config_start(&ctx, fallback ? "" : h && handover_valid(h) && handover_config(h)[0] ? handover_config(h) : file_config);           // T198 D7: the host named a config in the hand-over page: the settings are read from it
+    static HostCfgLayer host_layer(ctx.fs);              // T294 D7: the host's settings (host.cfg) are the cores' defaults below their own .cfg
     // The machine's stop register lives in the host (C64_CARTREGS_BASE + 1, hw.cc), so it keeps whatever the
     // application before us left in it: a core application that was replaced with its Freeze menu open leaves the
     // machine stopped, and the next one releases its core into a stop nobody can see. Clearing it here is the
@@ -680,7 +683,7 @@ void coreapp_run(const CoreDesc *desc, const Handover *h, const BoardProfile *bo
     matrix_kb = new Keyboard_C64(&matrix_host, &U64II_KEYB_ROW, &U64II_KEYB_COL, &U64II_KEYB_JOY);
 
     cs_step(0, "Reading the settings");           // step 3: the views are built when the menu opens, none at the first open
-    ctx.settings = new Settings(ctx.desc->settings, ctx.desc->nsettings, desc->store, ctx.fs, ctx_settings_path(&ctx), 0);
+    ctx.settings = new Settings(ctx.desc->settings, ctx.desc->nsettings, desc->store, ctx.fs, ctx_settings_path(&ctx), &host_layer);
     bool restore_down = false;                           // T228 R21 (FW components/config.cc:233): RESTORE held at the start = safe mode for the configuration: the defaults, the stored file is not read
     {
         uint8_t km[8];
@@ -694,10 +697,10 @@ void coreapp_run(const CoreDesc *desc, const Handover *h, const BoardProfile *bo
     if (restore_down) {
         printf("[core] RESTORE held: safe mode, the settings file is not read this start\n");
         snprintf(ctx.notice, sizeof(ctx.notice), "Safe mode (RESTORE held): the defaults run for this start. The stored settings are kept.");
-        ctx.settings->set_safe(true);
+        settings_start(ctx.settings, SS_RESTORE);
         ctx.notice_pending = true;
     } else {
-        ctx.settings->load();
+        settings_start(ctx.settings, fallback ? SS_FALLBACK : SS_NORMAL);
     }
     {                                                   // the "Splash" setting (T153, Alex 2026-10-29): Off takes the start screen away as soon as the settings are known
         int ix = ctx.settings->find("Splash");
@@ -706,11 +709,11 @@ void coreapp_run(const CoreDesc *desc, const Handover *h, const BoardProfile *bo
             ui_render_now();
         }
     }
-    if (file_safe || (h && handover_valid(h) && handover_safe(h))) {      // T224 D2: "Boot safe graphics mode": the three video values of this start, stored nowhere
+    if (fallback) {                                     // T224 D2, T294 D8: the host's defaults (above) and the three video values of this start, stored nowhere
         int n = picture_safe(&ctx);
-        printf("[core] safe graphics mode: %d video settings overridden for this start\n", n);
+        printf("[core] fallback start: the host's defaults, no medium, %d video settings overridden for this start\n", n);
         if (!ctx.notice_pending) {
-            snprintf(ctx.notice, sizeof(ctx.notice), "Safe graphics mode: Picture Auto, Scale Integer, Smoothing Off for this start. Your settings are kept.");
+            snprintf(ctx.notice, sizeof(ctx.notice), "Safe start: the host's defaults, no media, Scale Integer for this start. Your saved settings and media are kept; a setting you change is saved.");
             ctx.notice_pending = true;
         }
     }
@@ -809,13 +812,9 @@ void coreapp_run(const CoreDesc *desc, const Handover *h, const BoardProfile *bo
         do_merge();
         if (merge.ncontributed_settings || merged_desc.nsettings != desc->nsettings) {
             delete ctx.settings;
-            ctx.settings = new Settings(ctx.desc->settings, ctx.desc->nsettings, desc->store, ctx.fs, ctx_settings_path(&ctx), 0);
-            if (restore_down) {
-                ctx.settings->set_safe(true);                // safe mode (above): the defaults; the stored file is neither read nor written
-            } else {
-                ctx.settings->load();
-            }
-            if (file_safe || (h && handover_valid(h) && handover_safe(h))) {
+            ctx.settings = new Settings(ctx.desc->settings, ctx.desc->nsettings, desc->store, ctx.fs, ctx_settings_path(&ctx), &host_layer);
+            settings_start(ctx.settings, restore_down ? SS_RESTORE : fallback ? SS_FALLBACK : SS_NORMAL);     // as the first object (above)
+            if (fallback) {
                 picture_safe(&ctx);                          // T224 D2: the overrides of this start belong to the new object too
             }
         }

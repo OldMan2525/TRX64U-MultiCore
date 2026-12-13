@@ -11,7 +11,7 @@ pixel by pixel with tools/render_compare.py (reported; 0 differing pixels is req
                dump must be red, (c) S12: the same build twice gives identical pngs and dumps (no drop is listed; a listed one must differ between the two runs)
 Exit: 0 all equal, 1 a text difference / a layout-unchanged pixel difference / a failed control, 77 = no emulator, kit or ELF (skipped out loud).
 Needs a local ue2emu binary and the kit of tools/ue2emu_kit.sh (default ~/scratch/ue2emu-kit: roms/, flash.bin, cors/vc20.cor)."""
-import json, os, re, shutil, socket, subprocess, sys, tempfile, time, urllib.request, urllib.error
+import glob, json, os, re, shutil, socket, subprocess, sys, tempfile, time, urllib.request, urllib.error
 
 SPEED = os.environ.get('PARITY_SPEED', 'realtime')   # realtime: the wall time between two script lines is small against the waits; at max the machine runs on between steps and a timer (a note, 8 s picture confirm) fires between them
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -27,8 +27,8 @@ def load_rc():
 
 
 # ---- what is dropped from the REST state, and why ---------------------------------------------------------------------------------------------------------
-# NOTHING is dropped: two runs of one build give identical dumps (control (c); the revision counter, countdown, clock and uptime are not in this state, the
-# boot menu is empty at the start so no countdown runs, the network is the emulator's fixed 10.0.2.15). A drop would be listed here as key path -> reason
+# NOTHING is dropped: two runs of one build give identical dumps (control (c); the revision counter, clock and uptime are not in this state, the
+# boot menu is empty at the start so nothing is started, the network is the emulator's fixed 10.0.2.15). A drop would be listed here as key path -> reason
 # and control (c) fails when a listed drop never differs between two runs (a drop must be needed, and must never hide a footer, a label or a row).
 VOLATILE = {
 }
@@ -39,7 +39,7 @@ VOLATILE_TEXT = [
 
 # Declared actions the new build adds on purpose (T192.2 open item 7: the old web page's commands as intents of the service). They are taken out of the
 # new build's action list, nothing else of it: the old build has none of them, and any other difference in the list stays a FAIL.
-NEW_OPS = {'web.start', 'web.default', 'web.video', 'web.countdown'}
+NEW_OPS = {'web.start', 'web.default', 'web.video'}
 
 
 def drop_volatile(o, path=''):
@@ -88,11 +88,12 @@ class Emu:
         os.makedirs(os.path.join(work, 'cors'))
         os.makedirs(os.path.join(work, 'profiles'))
         shutil.copy(os.path.join(kit, 'cors', 'vc20.cor'), os.path.join(work, 'cors', 'vc20.cor'))
-        shutil.copy(os.path.join(kit, 'profiles', 'VIC-20.toml'), os.path.join(work, 'profiles', 'VIC-20.toml'))
+        for t in glob.glob(os.path.join(kit, 'profiles', '*.toml')):   # the kit names a profile as ue2emu looks it up (ci/emu_kit.sh): vc20.toml for a large core, VIC-20.toml for a DFX one
+            shutil.copy(t, os.path.join(work, 'profiles', os.path.basename(t)))
         shutil.copy(os.path.join(kit, 'flash.bin'), os.path.join(work, 'flash.bin'))
         self.ctlport, self.http = free_port(), free_port()
         self.log = open(os.path.join(work, 'emu.log'), 'w')
-        self.p = subprocess.Popen(['nice', '-n', '15', emu, 'run', '--board', 'c64u', '--trx-io=on', '--icap', '--cor-dir', os.path.join(work, 'cors'),
+        self.p = subprocess.Popen(['nice', '-n', '15', emu, 'run', '--board', 'c64u', '--caps', '24E40226', '--trx-io=on', '--icap', '--cor-dir', os.path.join(work, 'cors'),
                                    '--core-dir', os.path.join(work, 'profiles'), '--firmware', elf, '--roms', os.path.join(kit, 'roms'),
                                    '--flash', os.path.join(work, 'flash.bin'), '--usb-dir', stick, '--usb-dir-work', os.path.join(work, 'usbwork'),
                                    '--headless', '--speed', SPEED, '--net', 'user', '--hostfwd', 'tcp:127.0.0.1:%d:80' % self.http,
@@ -426,9 +427,9 @@ def main():
     if a.selftest:
         return selftest()
     need = [a.emu, os.path.join(a.kit, 'roms'), os.path.join(a.kit, 'flash.bin'), os.path.join(a.kit, 'cors', 'vc20.cor'),
-            os.path.join(a.kit, 'profiles', 'VIC-20.toml'), a.walk] + [x for x in (a.old, a.new) if x]
+            a.walk] + [x for x in (a.old, a.new) if x]
     if not a.old or not a.new or not a.out or any(not os.path.exists(x) for x in need):
-        print('parity_walk SKIPPED out loud: need --old, --new, --out, a local ue2emu (%s), the kit (%s: roms/, flash.bin, cors/vc20.cor, profiles/VIC-20.toml) '
+        print('parity_walk SKIPPED out loud: need --old, --new, --out, a local ue2emu (%s), the kit (%s: roms/, flash.bin, cors/vc20.cor, profiles/*.toml) '
               'and the walk (%s)' % (a.emu, a.kit, a.walk))
         return 77
     out = os.path.abspath(a.out)

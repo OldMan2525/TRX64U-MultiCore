@@ -1,6 +1,6 @@
 // The mounted media kept across a restart (T180 D2), and the named configs that hold them with the settings (T198, which replaced the media sets of T180 D5).
 //
-// The slots are the ones the base mounts itself: the window drives (winslot.h, the Amiga's DF0..DF3) and the sector units (sectors.h: HD0, HD1, the Next's SD),
+// The slots are the ones the base mounts itself: the window drives (winslot.h, the Amiga's DF0..DF3) and the sector units (sectors.h: HD0, HD1, HD2, the Next's SD),
 // folder disks included, and then the slots of the core's own media engine (desc.h MountSlots: the Apple's D1/D2/S7.1/S7.2, the Atari's D1..D4 and Cartridge,
 // the CPC's A/B/Tape, the drive library's Drive A, the cartridge ports, a game cartridge). Every slot has a name (the descriptor's prefix and the number: DF0, HD1,
 // or the engine's word) and a "spec", the words the .cfg and a set file use for what is in it: the file's path, or "folder <path>, <GB> GB" for a folder disk (the

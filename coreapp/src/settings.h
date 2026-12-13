@@ -29,9 +29,17 @@ public:
 
     // items/n/store from the descriptor. cfg_path may be "" (no hand-over): the settings then live in memory only.
     Settings(const Setting *items, int n, const char *store, CoreFs *fs, const char *cfg_path, FlashLayer *flash);
+    ~Settings();
+    Settings(const Settings &) = delete;
+    Settings &operator=(const Settings &) = delete;
 
     // Reads the flash layer, then the .cfg. A missing .cfg is the normal case; an unreadable one is told once.
-    void load();
+    // T294 D8: with core_layer false the .cfg's values are not used (no value, no pad map, no mount of the core's own): the host layer and the defaults run.
+    // Its "Seen EDID" (T288 D5, the screens that kept a picture rate) is read all the same: state, not a setting or a medium (T294 D19). Its text is kept aside (the shadow, on the heap) and value() never reads it; a write of the .cfg in this run (a change the person makes, written at once as in a
+    // normal run, or a save) is the shadow with only the items, pad maps and mounts this run changed replaced, so every other saved value and mount stays (T294 review B1).
+    void load(bool core_layer = true);
+    // T294 D8: the last load() was the fallback start's (core_layer false): the .cfg gave no value. A rescan that would read the .cfg again (romset.cc) leaves it so.
+    bool fallback() const { return fallback_; }
 
     int count() const { return n_; }
     // Counts up with every new Settings object and every rebind (a new config): equal generation, equal indexes (SvcSettings::generation).
@@ -51,6 +59,13 @@ public:
 
     // Sets the core layer and writes the .cfg. Returns false when the file could not be written (the value holds anyway).
     bool set(int i, int v);
+    // T294 review SF1: what item i held before the last set(i) changed it - its core layer, its override (override_value), whether it waited for a save.
+    // take_prior hands it out once: false when the last set() was another item's, or it was taken already (load() drops it). restore(i, p) puts it back and
+    // writes the .cfg as set() does, so a change that is taken back (a picture question nobody answered) leaves the file as it was: in the fallback start
+    // the override is in force again and the shadow's line of the item is written again, never the override.
+    struct Prior { int16_t core, ovr; bool held; };
+    bool take_prior(int i, Prior *p);
+    bool restore(int i, const Prior &p);
 
     // A text setting (Setting::kind 1 or 2): the text in force (the core layer, else the default), and a new one. A text setting has no value index.
     const char *text(int i) const;
@@ -87,8 +102,10 @@ public:
     enum { MOUNT_MAX = 12, MOUNT_KEY_LEN = 16, MOUNT_VAL_LEN = 200 };
     bool mount_get(const char *key, char *val, int n) const;
     bool mount_put(const char *key, const char *val);
-    // Removes every stored mount; writes the file when there was one.
-    bool mounts_clear();
+    // Removes every stored mount; writes the file when there was one. stored_too (T294 review nit 6): in the fallback start the .cfg's own mounts (the shadow's)
+    // go too, as a normal run clears every stored mount - the caller passes it when Off is the person's choice of this run, never for the start's own default
+    // (T294 D8: the start writes nothing). Outside the fallback start it changes nothing.
+    bool mounts_clear(bool stored_too);
 
     // T198: a config is a full copy of the settings and the mounts in the text format of the .cfg. export_config writes every item at the value in force and the given mounts
     // ("Mount DF0" -> spec; null/0: the ones the settings keep) to `path`, never to the settings' own file; false when it could not be written. *nsettings: the items written.
@@ -129,10 +146,25 @@ private:
     bool held_[SETTINGS_MAX];         // per setting: changed, not written yet (Auto Save Config Off or Ask)
     enum { EXTRA_MAX = 6 };
     struct Extra { char key[24]; char val[80]; bool used; } extra_[EXTRA_MAX];
-    struct Mount { char key[MOUNT_KEY_LEN]; char val[MOUNT_VAL_LEN]; bool used; } mnt_[MOUNT_MAX];
+    // gone: T294 B1, the fallback start only - this run removed the mount of `key`, so a write leaves the shadow's line of that key out too
+    struct Mount { char key[MOUNT_KEY_LEN]; char val[MOUNT_VAL_LEN]; bool used; bool gone; } mnt_[MOUNT_MAX];
     bool save_failed_;
     bool notice_pending_;
     char notice_[160];
+    // T294 B1: the fallback start's .cfg (load(false)). keep_: a .cfg was there, so a write merges into its text; shadow_ null with keep_ set: it could not be
+    // read or kept, and a write is refused (it would replace values this run never saw).
+    bool keep_ = false;
+    bool fallback_ = false;
+    bool drop_mounts_ = false;        // T294 review nit 6: the person's Persist Off in the fallback start: a write leaves the shadow's mounts out too
+    char *shadow_ = 0;
+    int shadow_len_ = 0;
+    int16_t prior_i_ = -1;            // T294 review SF1: the item of the last set(), -1 none (take_prior)
+    Prior prior_;
+    void shadow_drop();
+    bool mount_touched(const char *key) const;
+    bool shadow_has_mount() const;
+    static void on_shadow(void *user, const char *store, const char *key, const char *value);
+    static void on_seen(void *user, const char *store, const char *key, const char *value);
 
     static bool extra_key(const char *key);
     bool write_cfg();
@@ -144,5 +176,32 @@ private:
     int label_index(int i, const char *label) const;
     int stored_value(int i) const;    // value() without the override
 };
+
+// T294 D7: the host layer of the core application: /Flash/trx/host.cfg, read only (hostshare.h). get(store, key): the item `key` of the section [store]
+// when host.cfg has it; else, for a setting the host shares with the cores (hostshare.h), the host's item with its label mapped to the core's. The file is
+// read once, at the first get (and again for another store); a missing or unreadable host.cfg gives nothing.
+class HostCfgLayer : public FlashLayer {
+public:
+    explicit HostCfgLayer(CoreFs *fs) : fs_(fs) { }
+    bool get(const char *store, const char *key, char *val, int n);
+    enum { ITEMS = 16, KEY = 40, VAL = 40, SHARED = 4 };
+private:
+    struct Item { char key[KEY], val[VAL]; };
+    static void on_item(void *user, const char *store, const char *key, const char *value);
+    void read(const char *store);
+    CoreFs *fs_;
+    bool read_ = false;
+    char store_[48] = "";
+    Item item_[ITEMS];
+    int nitem_ = 0;
+    char shared_[SHARED][VAL];                         // the host's label of each row of hostshare_table, "" when host.cfg has none
+};
+
+// T294 D8, T228 R21: how a start reads the settings. SS_NORMAL both layers; SS_RESTORE (RESTORE held) the defaults, nothing read and nothing written but a save on
+// purpose (safe mode); SS_FALLBACK (the boot menu's fallback start, the hand-over's safe flag) the host layer and the defaults: the core's .cfg gives no value and no
+// mount (load(false); only its screens that kept a picture rate, "Seen EDID") and the start writes nothing; a change the person makes in this run is written at once, as in a normal run, and keeps every saved value and
+// mount the run did not change (the shadow, load); a .cfg that could not be read at the start is not written. run.cc calls it for each Settings object of a start.
+enum SettingsStart { SS_NORMAL = 0, SS_RESTORE, SS_FALLBACK };
+void settings_start(Settings *s, int mode);
 
 #endif

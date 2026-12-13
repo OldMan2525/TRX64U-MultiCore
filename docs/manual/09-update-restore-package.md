@@ -16,7 +16,7 @@ restore write these two areas. They do not write the boot menu, the cores or the
 9.1.3 The update and the restore run in the host. They work with `Protect Flash from updates` `on` (8.5).
 
 > **WARNING** The update and the restore erase and write the flash of the board. Keep the power on until the result page shows.
-> A power failure during the write can leave the board without a working firmware. The way back then is the cable (14.5).
+> A power failure during the write can leave the board without a working firmware. The way back then is the cable (14.6).
 
 ## 9.2 Rules of the update and the restore
 
@@ -54,7 +54,7 @@ has <chip>.`
 
 > **WARNING** If the write or the read-back fails after the first erase, the result page shows `The flash may not boot` and
 > `Do not switch the power off.` Press **RETURN** to write the file again from the copy in memory. **ESC** or **LEFT** leaves the page. The board
-> then needs a JTAG cable (14.5).
+> then needs a JTAG cable (14.6).
 
 9.2.7 While a page is up, it stands alone on the dark content area (the File Browser and its note are not visible), is as high as its lines and
 stands in the middle. The footer shows the keys of that page and nothing else. Every page has at most eight lines. A refusal has an amber frame; red is for the
@@ -244,3 +244,16 @@ firmware file without its extension.
 | `There is no room for it on that medium.` | The medium is full. The page shows `The .cor needs <size>, the medium has <size> free.` |
 | `The medium cannot take the .cor.` | The medium refused the file |
 | `Cancelled while reading the file.` | You cancelled |
+
+9.5.6 A `.cfw` or `.ue2` that holds an application and no bitstream is a patch for a vendor firmware (a Commodore or a Gideon firmware in the boot menu). The panel shows `An application only, no bitstream` and `P writes a .txp for a core of the menu`. **P** makes a `.txp` patch (4.7.6) from it, not a `.cor`. The function reads the firmware file and writes one new file in `/SD/patches`. It writes no flash. The firmware file stays as it is. The patches are kept on the SD card; without one the host says `There is no SD card: the patches are kept on it.`
+
+9.5.7 To make a patch:
+
+1. Open the File Browser. Select the file. Press **P**.
+2. The page `Which core does this patch change?` lists the cores of the boot menu that hold a Commodore or Gideon firmware, each with its version, and the file name when two rows would read the same. **UP** and **DOWN** pick, **RETURN** takes the core, **ESC** cancels. The patch takes the bitstream of that core (its IDCODE and SHA-256). If no such firmware is in the boot menu, the page says so; add the firmware (A in the File Browser) and press **P** again.
+3. The page `Patch fields` is one form with the six fields, each with its value, prefilled where the host knows it: `name` and `version` (from the file name), `author` (empty, to type), `base product` and `base version` (from the picked firmware), `ESP32 version` (`1.14` or `V1.14`). The last row is `Write patch`. **UP** and **DOWN** pick a row. **RETURN** on a field opens its line editor: type, **BACKSPACE** deletes, **RETURN** takes the value and moves to the next row, **ESC** keeps the old value. A field must be 1 to 63 plain characters; the ESP32 version must read `<major>.<minor>`. A field that is empty or invalid shows in the warning colour; while one is, `Write patch` shows `(not yet)` and RETURN on it names the first field to fix instead of writing. **ESC** on the form cancels; nothing is written.
+4. If a patch with that file name is there already, the page `Replace the patch that is there?` asks. **RETURN** or **Y** replaces it after the new file is written and checked. Any other key cancels.
+5. The page `Writing <name>.txp` shows the progress. **ESC** or **LEFT** cancels; nothing is left behind.
+6. The page `Patch written` names the file, the patch and the core it is for. The host reads the file back the way it reads every patch (header, manifest, the application's SHA-256, the bitstream it names). A patch that fails this check shows `Writing the patch failed` and the reason: a new file is removed again; a patch that was there before is replaced by the new file, and the page says so and asks you to delete it in `/SD/patches`.
+
+9.5.8 The file is `/SD/patches/<name>-<version>.txp`, named after the firmware file. The host offers it at once: the Config menu of every core whose bitstream the patch names shows it as a patch in its list (4.7). If the core is marked changed in the boot menu, press **R** on it first; the page `Patch written` says so.

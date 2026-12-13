@@ -151,7 +151,7 @@ PARAS = {
     ],
     "amiga1200": [
         "Needs its own copy of a Kickstart in `cores/amiga1200/roms/` (not shared with the Amiga core): one `.rom` of 256 or 512 KB. Its **Auto**",
-        "setting takes **Kickstart 3.1**. The hard disk (`.hdf`, or a folder mounted as HD0/HD1) needs a 3.x Kickstart.",
+        "setting takes **Kickstart 3.1**. The hard disk (`.hdf`, or a folder mounted as HD0, HD1 or HD2) needs a 3.x Kickstart.",
     ],
     "c128": [
         "Needs **one system ROM image** of exactly 73,728 bytes in `cores/c128/roms/`, named",
@@ -313,12 +313,12 @@ PARAS = {
 
 MEDIA = {
     "c64scpu": "`.prg` `.p00` (Load, Load + run: into the 65816's own RAM), `.d64` `.g64` on drive 8 (the 1541), `.d81` on the 1581; `.rom` sets the 1541 ROM.",
-    "amiga1200": "`.adf` (Mount DF0 ... DF3), `.hdf` (Mount HD0, HD1), or a folder as a hard disk (Mount folder as HD0/HD1).",
+    "amiga1200": "`.adf` (Mount DF0 ... DF3), `.hdf` (Mount HD0, HD1, HD2), or a folder as a hard disk (Mount folder as HD0/HD1/HD2).",
     "c128": "`.d64` `.g64` on drive 8 (the 1541), `.d81` on the 1581; `.rom` loads a system ROM image.",
     "vc20": "`.prg` `.p00` (Run PRG: reset and run; Load PRG: into the running machine, nothing typed). The RAM expansion is a setting in F5. No disk drive yet.",
     "pet": "`.prg` `.p00` (Run PRG, Load PRG), `.d64` on the 4040, `.d80` `.d82` on the 8250, `.tap` (Datasette).",
     "c264": "`.prg` `.p00` (Run PRG, Load PRG), `.bin` of 16 or 32 KB (Load as cartridge: the Plus/4 model). No disk drive yet.",
-    "amiga": "`.adf` (Mount DF0 ... DF3) and `.hdf` (Mount HD0, HD1) from the **F3 Library**.",
+    "amiga": "`.adf` (Mount DF0 ... DF3) and `.hdf` (Mount HD0, HD1, HD2) from the **F3 Library**.",
     "atari800": "`.atr` `.xfd` (Mount D1: ... D4:; the first entry also cold-starts), `.xex` `.obx` `.com` (Run), `.car` `.rom` `.bin` (cartridge).",
     "nes": "`.nes` (Run).",
     "ddt_mandel": "none (no disk, no tape, no file).",

@@ -67,7 +67,7 @@ void setmsg(const char *m, int tone)
     g_ov.msgtone = tone;
 }
 
-int rows_total(void) { return g_ov.l.n + g_ov.np + (g_ov.fw ? 1 : 2); }          // Plain start, configs, patches, the safe row (not for a foreign firmware)
+int rows_total(void) { return g_ov.l.n + g_ov.np + (g_ov.fw ? 1 : 2); }          // No config, configs, patches, the safe row (not for a foreign firmware)
 
 void window(void)
 {
@@ -94,6 +94,11 @@ void follow_default(const char *from, const char *to)
         if (c.e[i].defcfg[0] && !strcmp(c.e[i].defcfg, from) && config_core_dir(c.e[i].path, d, sizeof(d)) && !strcmp(d, g_ov.dir)) {
             hc_entry_defcfg(i, to);
         }
+    }
+    int li = bootcfg_last_index(&c);                     // T290 D8: Last starts the core with the config it was recorded with: that one follows too
+    char d[200];
+    if (li >= 0 && config_core_dir(c.e[li].path, d, sizeof(d)) && !strcmp(d, g_ov.dir)) {
+        hc_last_follow(from, to);
     }
 }
 }
@@ -240,7 +245,7 @@ bool hc_cfgov_open(const char *cor_path, const char *title, int entry, bool brow
             d = o.l.n + k;
         }
     }
-    o.cur = d >= 0 ? d + 1 : 0;                         // D14: the cursor opens on the default config (or patch), else on "Plain start"
+    o.cur = d >= 0 ? d + 1 : 0;                         // D14: the cursor opens on the default config (or patch), else on "No config"
     g_ov = o;
     window();
     return true;
@@ -266,6 +271,20 @@ void hc_cfgov_move(int dir)
     if (c >= 0 && c <= rows_total() - 1) {
         g_ov.cur = c;
     }
+    if (hc_cfgov_on_safe()) {
+        setmsg("This start only: Auto picture, Integer scale, no smoothing.", HCT_MUTED);
+    }
+    window();
+}
+
+bool hc_cfgov_paged(void) { return rows_total() > HC_CFGOV_ROWS; }
+
+// T296: a page of the overlay's rows
+void hc_cfgov_page(int dir)
+{
+    hc_cfgov_disarm();
+    g_ov.msg[0] = 0;
+    listwin_page(&g_ov.cur, &g_ov.top, rows_total(), HC_CFGOV_ROWS, dir);
     if (hc_cfgov_on_safe()) {
         setmsg("This start only: Auto picture, Integer scale, no smoothing.", HCT_MUTED);
     }
@@ -313,9 +332,9 @@ bool hc_cfgov_default(void)
     if (r == HCR_SAVE_FAILED) {
         setmsg("Could not write boot.cfg.", HCT_BAD);
     } else if (!to[0]) {
-        setmsg(nm[0] ? "No auto config any more." : "No auto config: the countdown starts plain.", HCT_OK);
+        setmsg(nm[0] ? "No auto config any more." : "No auto config: the core starts without one.", HCT_OK);
     } else {
-        setmsg("Auto config set. The countdown and direct boot use it.", HCT_OK);
+        setmsg("Auto config set. Auto, Last and RETURN on the row use it.", HCT_OK);
     }
     return true;
 }
@@ -327,7 +346,7 @@ int hc_cfgov_delete(void)
         return 0;
     }
     if (g_ov.cur == 0 || hc_cfgov_on_safe()) {
-        setmsg(g_ov.cur == 0 ? "\"Plain start\" is not a config." : "\"Boot safe graphics mode\" is not a config.", HCT_MUTED);
+        setmsg(g_ov.cur == 0 ? "\"No config\" is not a config." : "\"Boot safe graphics mode\" is not a config.", HCT_MUTED);
         return 0;
     }
     if (!g_ov.ask) {
@@ -503,7 +522,7 @@ void hc_cfgov_pick(HcWifiPick *p)
         memcpy(who + k, " - ", 4);
     }
     if (total > HC_CFGOV_ROWS) {
-        snprintf(p->sub, sizeof(p->sub), "%s%d configs   %d-%d of %d", who, g_ov.l.n, g_ov.top + 1,
+        snprintf(p->sub, sizeof(p->sub), "%s%d-%d of %d", who, g_ov.top + 1,               // rows, "No config" and the safe start included (R5)
                  g_ov.top + HC_CFGOV_ROWS < total ? g_ov.top + HC_CFGOV_ROWS : total, total);
     } else if (g_ov.np > 0) {                                                       // T271: "2 configs   2 patches" / "2 patches"
         char cn[24] = "";
@@ -521,7 +540,7 @@ void hc_cfgov_pick(HcWifiPick *p)
     for (int r = g_ov.top; r < total && n < HC_CFGOV_ROWS; r++, n++) {
         HcWifiItem &it = p->item[n];
         if (r == 0) {
-            snprintf(it.a, sizeof(it.a), "Plain start");
+            snprintf(it.a, sizeof(it.a), "No config");
         } else if (r > g_ov.l.n + g_ov.np) {
             snprintf(it.a, sizeof(it.a), "Boot safe graphics mode");
         } else if (r > g_ov.l.n) {                                                  // T271 D12, D14: a patch row, by its manifest's name and version

@@ -37,7 +37,7 @@ LEGEND_ALLOWED = set()                                  # no legend is written b
 
 # S1: functions that write the state the core owns. hostui.cc calls hc_* instead.
 STATE_WRITERS = [
-    r"bootcfg_(?:init|parse|add|remove|rename|autostart|move)", r"startcheck_migrate",
+    r"bootcfg_(?:init|parse|add|remove|rename|set_boot|set_last|move)", r"startcheck_migrate",
     r"hv_(?:user_set|keep|start|tick|init|load_default)", r"hv_saved_store", r"flashprot_set", r"ftp_state_set",
 ]
 # N1: the names of the navigation state (host_core_nav.h)

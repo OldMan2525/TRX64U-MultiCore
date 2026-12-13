@@ -48,7 +48,7 @@ start.
 |---|---|
 | Header | Build of the host application, host key, address |
 | Question | A question that the page raised (remove), with `Yes` and `No` |
-| Boot menu | One row per entry with name, path and state. The button `start` starts the entry (for a startable entry). The button `remove` asks first: the page shows the question with `Yes` and `No`, and the entry goes only after `Yes` (60 s without an answer cancel). A field `countdown` and the button `set` set the countdown |
+| Boot menu | One row per entry with name, path and state. The button `start` starts the entry (for a startable entry). The button `remove` asks first: the page shows the question with `Yes` and `No`, and the entry goes only after `Yes` (60 s without an answer cancel). |
 | Picture | One list (`from the screen` and the HDMI modes that the screen names) and the button `apply`. A change goes back after 8 s unless a key is pressed on the host (8.4.8) |
 | Media | `USB`, `SD` and the media text |
 | Also | The text `FTP is open on port 21 for files.` and a link to `/v1/status`. With no entry the Boot menu part reads `empty - nothing starts by itself` |
@@ -58,9 +58,9 @@ start.
 7.3.4 After a command the page shows `accepted - the menu applies it in a moment`. The host applies the command when the
 menu is idle. During a format, a copy, a package, a restore or an update, the host answers `busy` and drops the command.
 
-7.3.5 A start from the web page has no question and no countdown. A `.cfw` or `.ue2` entry starts without `Start full firmware?`.
+7.3.5 A start from the web page asks as RETURN does: a `.cfw` or `.ue2` entry asks `Start full firmware?` on the screen, and nothing starts before the answer is yes (without an answer the start is `no` after 60 seconds). It starts the entry with its auto config when no config is named. A start at power-on asks nothing (4.6.2).
 
-> **WARNING** A start of a full firmware from the web page replaces the host at once. The way back is a power cycle.
+> **WARNING** A start of a full firmware from the web page replaces the host as soon as the question is answered with yes. The way back is a power cycle.
 
 ## 7.4 JSON routes
 
@@ -68,7 +68,7 @@ menu is idle. During a format, a copy, a package, a restore or an update, the ho
 
 | Route | Method | Fields | Effect |
 |---|---|---|---|
-| `/v1/status` | GET | none | The state as JSON: app, host key, network, address, picture (the mode that is up, the stored default, the list of the modes the screen names), media, countdown, default, note, and the menu with name, path, state, startable |
+| `/v1/status` | GET | none | The state as JSON: app, host key, network, address, picture (the mode that is up, the stored default, the list of the modes the screen names), media, boot behaviour (`boot`: `Auto`, `Last` or `Menu`), default, note, and the menu with name, path, state, startable |
 | `/v1/report` | GET | none | The text of the bug report (10.4) |
 | `/v1/video` | POST | `hdmi` -1 to 5 | Set the picture. -1 is `from the screen`. A mode that the screen does not name is refused. A change goes back after 8 s unless a key is pressed on the host (8.4.8); the answer says so |
 | `/v1/boot` | POST | `index`, optional `config` | Start the entry, with the named config (4.11) |
@@ -76,7 +76,7 @@ menu is idle. During a format, a copy, a package, a restore or an update, the ho
 | `/v1/answer` | POST | `q`, `choice` (`yes` or `no`) | Answer the question that the page raised |
 | `/v1/ui/...`, `/v1/ui/ws` | | token | The UI service (state, intents, WebSocket). A token is granted once by `POST /v1/ui/grant` and kept in `Flash:/trx/ui.token` |
 | `/v1/default` | POST | `index` | Make the entry the default entry |
-| `/v1/countdown` | POST | `seconds` 0 to 60 | Set the countdown. 0 switches autostart off |
+| `/v1/powercycle` | POST | none | Ask the ESP32 control module for a power cycle of the board, as the Power Cycle item of the stock firmware's menu does. The board loses its power and starts again |
 
 7.4.2 Answers of a POST:
 

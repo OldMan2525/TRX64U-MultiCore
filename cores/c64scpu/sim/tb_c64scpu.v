@@ -263,7 +263,20 @@ module tb_c64scpu;
         if (trace) $display("cy %0d a=%04x %s d=%02x", cyc, b_addr, b_we ? "W" : "R", b_we ? b_dout : b_din);
         // T182 step 2: the markers of the cycle bench (run_emu.sh): a write to $0B00-$0B03 prints the PHI2 cycle it happened in
         if (b_we && b_addr[15:2] == 14'h2C0) $display("mark|%0d|%0d", b_addr[1:0], cyc);
+        // +BAPROBE: the VIC's BA / AEC, the CPU's RDY and the IRQ line at every PHI2 fall of the raster lines 144-146 (T241 D5, the scpu5 d difference): "bap|y|x|cyc|ba|aec|rdy|irq|addr R/W"
+        if ($test$plusargs("BAPROBE") && pix_y >= 144 && pix_y <= 146) $display("bap|y %0d|x %0d|cyc %0d|ba %b|aec %b|rdy %b|irq %b|%04x %s", pix_y, pix_x, cyc, dut.c64.vic_ba, dut.c64.vic_aec, dut.c64.cpu_rdy, dut.c64.cpu_irq, b_addr, b_we ? "W" : "R");
     end
+    // +BAPROBE, the CPU's side (T241 D5, second pass): at every clock enable of the CPU core in lines 144-146 what the core takes: its own address (the 65816's 24-bit a_out; a cycle in
+    // its own memory is 0000 on the C64 bus), R/W, the RDY and the IRQ level it is given (6510: rdy_latched / irq_latched into proc_core; 65816: rdy_in / irq_pen into s816_cpu), the
+    // opcode fetch (6510 SYNC, 65816 VDA and VPA) and the 6510's interrupt decision (proc_core intg_out). "bce|cyc|addr R/W|rdy|irq|sync|..." (cyc = the PHI2 cycle that just ended)
+    always @(posedge clk2x_r) if ($test$plusargs("BAPROBE") && !rst && dut.c64.cpu_0.core_ce && pix_y >= 144 && pix_y <= 146)
+`ifdef C64SCPU_CPU6510
+        $display("bce|cyc %0d|%04x %s|rdy %b|irq %b|sync %b|intg %b", cyc, dut.c64.cpu_0.addr, dut.c64.cpu_0.we ? "W" : "R", dut.c64.cpu_0.rdy_latched, dut.c64.cpu_0.irq_latched,
+                 dut.c64.cpu_0.st_sync, dut.c64.cpu_0.st_intg);
+`else
+        $display("bce|cyc %0d|%06x %s|rdy %b|irq %b|sync %b|vda %b vpa %b", cyc, dut.c64.cpu_0.a_out, dut.c64.cpu_0.wr_cyc ? "W" : "R", dut.c64.cpu_0.rdy_in, dut.c64.cpu_0.irq_pen,
+                 dut.c64.cpu_0.vda && dut.c64.cpu_0.vpa, dut.c64.cpu_0.vda, dut.c64.cpu_0.vpa);
+`endif
 
     // T182 step 4 (spec 5.6, D8): the C64 bus of an I/O cycle at 20 MHz is a 6510's: address and R/W are the same at the PHI2 rise and at the PHI2 fall of the cycle they land in (they are on the
     // bus before the chips look at the rise, and stay), and a write shows its byte at the fall: "bw|addr|data" for every write to $D020 (check_speed.py compares the sequence with the program's).
@@ -368,12 +381,15 @@ module tb_c64scpu;
         if (dut.c64.cpu_0.smem.arm_go) $display("arm|%0d|ph %0d|skip %0d|past_n %0d|a %04x", c2x, dut.c64.cpu_0.smem.ph, dut.c64.cpu_0.smem.skip_now, dut.c64.cpu_0.smem.past_n, dut.c64.cpu_0.a_out[15:0]);
         if (dut.c64.cpu_0.core_ce) $display("sce|%0d|ph %0d|a %04x|%s|bus %0d|sync %0d|acc %0d|wb %0d", c2x, dut.c64.cpu_0.smem.ph, dut.c64.cpu_0.a_out[15:0], dut.c64.cpu_0.wr_cyc ? "W" : "R", dut.c64.cpu_0.bus_cyc, dut.c64.cpu_0.smem.sync_cyc, dut.c64.cpu_0.smem.acc, dut.c64.cpu_0.smem.wb_st);
     end
-    // +PFDBG (T208 S5): a CPU write (wr_go) to line stream + 1 in the very clock a next-line prefetch would start (the condition of scpu_cache.v pgo without its !wr_go): printed as pfcoin|.
-    // No bench program reached it (0 in the smc bench; the CPU enables are at least 3 clk2x apart); tb_scpu_cache.v drives that race on the module's ports
+    // +PFDBG (T208 S5, T241 D6): a CPU write (wr_go) to the line a next-line prefetch would fetch, in the very clock it would start (the condition of scpu_cache.v pgo, or of dpgo when only the
+    // data prefetch waits, without their !wr_go): stream + 1 printed as `pfcoin|<clk>|stream <line>`, dstream + 1 as `pfcoin|<clk>|dstream <line>`.
+    // T208: the program-stream case 0 times in the smc bench (the CPU enables are at least 3 clk2x apart); the data case is not counted. tb_scpu_cache.v drives both races on the module's ports
     always @(posedge clk2x_r) if (!rst && $test$plusargs("PFDBG")) begin
-        if (dut.c64.cpu_0.smem.cache.pf_pend && !dut.c64.cpu_0.smem.cache.f_go && !dut.c64.cpu_0.smem.cache.st_wait && !dut.c64.cpu_0.smem.cache.flushing && !dut.c64.cpu_0.smem.cache.wb
-            && dut.c64.cpu_0.smem.cache.quiet == 3'd0 && dut.c64.cpu_0.smem.cache.wr_go && dut.c64.cpu_0.smem.cache.w_p[24:4] == dut.c64.cpu_0.smem.cache.stream_nx)
-            $display("pfcoin|%0d|stream %0x", c2x, dut.c64.cpu_0.smem.cache.stream);
+        if ((dut.c64.cpu_0.smem.cache.pf_pend || dut.c64.cpu_0.smem.cache.dpf_pend) && !dut.c64.cpu_0.smem.cache.f_go && !dut.c64.cpu_0.smem.cache.st_wait && !dut.c64.cpu_0.smem.cache.flushing
+            && !dut.c64.cpu_0.smem.cache.wb && dut.c64.cpu_0.smem.cache.quiet == 3'd0 && dut.c64.cpu_0.smem.cache.wr_go
+            && dut.c64.cpu_0.smem.cache.w_p[24:4] == (dut.c64.cpu_0.smem.cache.pf_pend ? dut.c64.cpu_0.smem.cache.stream_nx : dut.c64.cpu_0.smem.cache.dstream_nx))
+            $display("pfcoin|%0d|%s %0x", c2x, dut.c64.cpu_0.smem.cache.pf_pend ? "stream" : "dstream",
+                     dut.c64.cpu_0.smem.cache.pf_pend ? dut.c64.cpu_0.smem.cache.stream : dut.c64.cpu_0.smem.cache.dstream);
     end
     reg [7:0] sh_d [0:65535];
     reg       sh_in [0:65535];

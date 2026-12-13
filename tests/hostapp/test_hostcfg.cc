@@ -2,8 +2,11 @@
 // fake SPI flash (Gideon's config pages: counts every read and write) and a fake file. Store definitions are those of "Network Settings"
 // in miniature (same FTP item: id 0x24, "FTP File Service", Disabled / Enabled, default Enabled).
 #include "hostcfg.h"
+#include "hostsetup.h"
+#include "init_function.h"
 #include "filemanager.h"
 #include <stdio.h>
+#include <unistd.h>
 #include <string.h>
 
 int FileManager::calls = 0;
@@ -43,6 +46,7 @@ static char file[HOSTCFG_MAX];
 static int  flen = -1;              // -1: no file
 static int  read_err = 0;           // 1: the read fails although the file may exist
 static int  fwrites = 0;
+static int  write_err = 0;          // 1: the write fails (a host.cfg that reads but cannot be written)
 static int  io_read(char *buf, int max)
 {
     if (read_err) return -2;
@@ -51,7 +55,7 @@ static int  io_read(char *buf, int max)
     (void)max;
     return flen;
 }
-static bool io_write(const char *buf, int len) { memcpy(file, buf, len); flen = len; fwrites++; return true; }
+static bool io_write(const char *buf, int len) { if (write_err) return false; memcpy(file, buf, len); flen = len; fwrites++; return true; }
 static const HostCfgIo memio = { io_read, io_write };
 static void set_file(const char *t) { strcpy(file, t); flen = (int)strlen(t); }
 static bool has(const char *s) { return flen >= 0 && (file[flen] = 0, strstr(file, s) != NULL); }
@@ -184,8 +188,95 @@ int main()
         }
     }
 
+    // T294 D6, D20 (S1): the [Setup] store of hostsetup_board.cc, registered as the board does (its init function): the boot that makes host.cfg writes
+    // Wizard=new into it, the mark writes none, and the next start reads it back
+    {
+        ConfigManager *cm = ConfigManager::getConfigManager();
+        flen = -1;
+        read_err = 0;
+        hostcfg_install(&memio);
+        InitFunction::executeAll();                                      // the only init function linked here: the [Setup] store
+        CHECK(has("[Setup]") && has("Wizard=new"));                      // written by the boot that made the file
+        CHECK(hs_wizard_due());
+        CHECK(hs_wizard_mark());
+        CHECK(!hs_wizard_due() && has("Wizard=none"));
+        cm->remove_store(cm->find_store("Setup"));
+        hostcfg_install(&memio);                                         // the next start: the file is read again
+        InitFunction::executeAll();
+        CHECK(!hs_wizard_due());
+        printf("T294 D20 [Setup]: a new file says new, marked none, not due at the next start\n");
+        cm->remove_store(cm->find_store("Setup"));
+    }
+    // T294 D20: the recovery program's start makes host.cfg and takes no direct phase (no mark): the next normal boot finds new and shows the wizard once
+    {
+        ConfigManager *cm = ConfigManager::getConfigManager();
+        flen = -1;
+        read_err = 0;
+        hostcfg_install(&memio);
+        InitFunction::executeAll();                                      // the recovery boot: the store registers, nothing asks or marks
+        cm->remove_store(cm->find_store("Setup"));
+        hostcfg_install(&memio);                                         // the next boot, a normal one: the file is there
+        InitFunction::executeAll();
+        CHECK(hs_wizard_due());
+        CHECK(hs_wizard_mark());
+        cm->remove_store(cm->find_store("Setup"));
+        hostcfg_install(&memio);
+        InitFunction::executeAll();
+        CHECK(!hs_wizard_due());
+        printf("T294 D20 [Setup]: a recovery boot made the file: the next normal boot is due once, then not\n");
+        cm->remove_store(cm->find_store("Setup"));
+    }
+    // T294 D9, D20: an update of an installed host (0.3.1 wrote host.cfg, without [Setup]) reads none: not due; the file is not changed by asking
+    {
+        ConfigManager *cm = ConfigManager::getConfigManager();
+        set_file("[Video]\nMode=From the screen\nSystem=PAL 50 Hz\n");
+        read_err = 0;
+        hostcfg_install(&memio);
+        int w0 = fwrites;
+        InitFunction::executeAll();
+        CHECK(!hs_wizard_due());
+        CHECK(fwrites == w0 && !has("[Setup]"));                          // a store without its section in an existing file: its defaults, nothing written
+        cm->remove_store(cm->find_store("Setup"));
+        printf("T294 D9 [Setup]: an update (host.cfg of 0.3.1, no [Setup]): not due\n");
+    }
+    // T294 D20: Wizard=update (T299 sets it, from 0.3.3): nothing is shown in 0.3.2 and the value is kept
+    {
+        ConfigManager *cm = ConfigManager::getConfigManager();
+        set_file("[Video]\nSystem=PAL 50 Hz\n\n[Setup]\nWizard=update\n");
+        read_err = 0;
+        hostcfg_install(&memio);
+        int w0 = fwrites;
+        InitFunction::executeAll();
+        CHECK(!hs_wizard_due());
+        CHECK(fwrites == w0 && has("Wizard=update"));
+        cm->remove_store(cm->find_store("Setup"));
+        printf("T294 D20 [Setup]: Wizard=update: not due, kept\n");
+    }
+    // review S1: a new installation whose host.cfg cannot be written: the mark does not land and says so (direct_phase then takes no first start), and the next
+    // start is "new" again with no mark either - so the mark's answer, not the file, keeps the auto core starting
+    {
+        ConfigManager *cm = ConfigManager::getConfigManager();
+        flen = -1;
+        read_err = 0;
+        write_err = 1;
+        hostcfg_install(&memio);
+        InitFunction::executeAll();
+        CHECK(hs_wizard_due());
+        CHECK(!hs_wizard_mark());
+        CHECK(flen < 0);
+        cm->remove_store(cm->find_store("Setup"));
+        hostcfg_install(&memio);
+        InitFunction::executeAll();
+        CHECK(hs_wizard_due());
+        CHECK(!hs_wizard_mark());
+        write_err = 0;
+        cm->remove_store(cm->find_store("Setup"));
+        printf("T294 S1 [Setup]: a new host.cfg that cannot be written: the mark reports it did not land, at every start\n");
+    }
+
     // the page files of the original's fallback and the FileManager are never touched
     CHECK(FileManager::calls == 1);                                 // the one create_dir of the ConfigManager constructor
     printf("%d checks, %d failed\n", checks, fails);
-    return fails != 0;
+    fflush(stdout);
+    _exit(fails != 0);              // T294: the board never destroys its statics; here the [Setup] store's object would outlive the ConfigManager at exit
 }

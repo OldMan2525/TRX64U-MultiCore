@@ -5,10 +5,10 @@
 6.1.1 The Edit menu changes the order, the auto entry and the names of the boot menu entries, and removes entries. The
 host writes every change to `Flash:/boot.cfg` at once.
 
-6.1.2 The page does not change the countdown or direct boot. These are on the Settings page (8.2, 8.3).
+6.1.2 The page does not change the boot behaviour. It is on the Settings page (8.2).
 
-6.1.3 The page shows an info box of two lines and the list of the entries (4 at 960 x 540). The footer reads `UP/DOWN select    +/- move    A auto    C rename    DEL twice removes`, with `LEFT/RIGHT config of this core` for a core with configs. The title bar shows the position (`1-5 of 12`) when the
-list is longer than the window. Each entry shows its name, under it its path, and at the right the `N configs` and `auto`
+6.1.3 The page shows an info box of two lines and the list of the entries (4 at 960 x 540). The footer reads `UP/DOWN select    +/- move    A auto    C rename    DEL twice removes`, with `LEFT/RIGHT config of this core` for a core with configs. **Page Down** and **Page Up** page the list by the rows the window shows (the footer does not name them: **+** and **-** move an entry here). The title bar shows the position (`1-5 of 12`) when the
+list is longer than the window. Each entry shows its name, under it its path, and at the right the config marker `C` and `auto`
 markers, the pictogram of its state (4.3) and its version (without a leading `v`), the pictogram directly beside the version. The word of the
 state of the selected entry shows in the status line.
 
@@ -28,6 +28,7 @@ state of the selected entry shows in the status line.
 | **UP**, **DOWN** | Select an entry |
 | **+** (or **=**) | Move the entry up one place |
 | **-** | Move the entry down one place |
+| **PAGE DOWN**, **PAGE UP** | One page down, one page up through a longer list (here **+** and **-** move an entry) |
 | **A** | Make the selected entry the auto entry |
 | **LEFT**, **RIGHT** | Auto config of the entry: none, then the configs of its core, backwards or forwards. `This core has no configs.` when it has none |
 | **C** | Rename the entry (6.3) |

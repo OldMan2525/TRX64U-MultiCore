@@ -65,7 +65,10 @@ typedef struct CoreHooks {
     //     the medium keeps what it held.
     //   - slot_eject empties the slot after the write-back: 0, or non-zero and the reason (the medium stays).
     // While ctx.state has CTX_MEDIA_RESTORING the base mounts what a start or a media set stores: the machine is held and the base releases it later, so slot_mount
-    // neither resets nor releases it. The engine calls ctx.mount_notify(<slot name>) whenever one of its slots changes by its own doing; a change a shared library makes (cbm1541, c64cart) is
+    // neither resets nor releases it.
+    // The same holds for a core with `needs_program` whose slot was empty: slot_mount neither resets nor releases (the base releases once, after the operation that mounted;
+    // inside it "a program is loaded" is still false, so a machine.cold_reset asked there is refused). slot_spec may be called at the start before the library's start hook,
+    // with "Persist medium mounts" on or off. The engine calls ctx.mount_notify(<slot name>) whenever one of its slots changes by its own doing; a change a shared library makes (cbm1541, c64cart) is
     // notified by that library. A record with a [mount] list needs all
     // three. Task: lock.
     int (*slot_spec)(int slot, char *buf, int n);

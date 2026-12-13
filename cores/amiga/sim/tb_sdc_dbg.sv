@@ -41,15 +41,15 @@ module tb_sdc;
 
     wire [7:0] mounted; wire [63:0] img_size; reg [7:0] sdc_rd = 0, sdc_wr = 0; reg [31:0] sdc_sector = 0;
     wire busy, done, bstrobe; wire [8:0] baddr; wire [7:0] bin; reg [7:0] bout = 0;
-    reg [3:0] adf_tgl = 0, adf_pres = 0; reg [1:0] hdf_tgl = 0, hdf_pres = 0;
-    wire dirty_wr; wire [9:0] dirty_val; wire mb_tgl, mb_we, mb_drv; wire [31:0] mb_lba; reg mb_done = 0;
+    reg [3:0] adf_tgl = 0, adf_pres = 0; reg [2:0] hdf_tgl = 0, hdf_pres = 0;
+    wire dirty_wr; wire [9:0] dirty_val; wire mb_tgl, mb_we; wire [1:0] mb_drv; wire [31:0] mb_lba; reg mb_done = 0;
     amiga_sdc #(.WIN_W(27'd0)) sdc (
         .sys_clk(sys_clk), .sys_rst(sys_rst), .ce28(ce28),
         .sdc_img_mounted(mounted), .sdc_img_size(img_size), .sdc_rd(sdc_rd), .sdc_wr(sdc_wr), .sdc_sector(sdc_sector),
         .sdc_busy(busy), .sdc_done(done), .sdc_byte_in_strobe(bstrobe), .sdc_byte_addr(baddr), .sdc_byte_in_data(bin),
         .sdc_byte_out_data(bout),
         .adf_mount_tgl(adf_tgl), .adf_present(adf_pres), .hdf_mount_tgl(hdf_tgl), .hdf_present(hdf_pres),
-        .hdf_size0(32'd4194304), .hdf_size1(32'd0), .dirty_wr(dirty_wr), .dirty_val(dirty_val),
+        .hdf_size0(32'd4194304), .hdf_size1(32'd0), .hdf_size2(32'd0), .dirty_wr(dirty_wr), .dirty_val(dirty_val),
         .mb_req_tgl(mb_tgl), .mb_req_we(mb_we), .mb_req_drv(mb_drv), .mb_req_lba(mb_lba), .mb_done_tgl(mb_done),
         .busy_o(),
         .ui_clk(ui_clk), .ui_rst(ui_rst_m | ~calib), .b_valid(b_valid), .b_we(b_we), .b_addr(b_addr), .b_data(b_data),

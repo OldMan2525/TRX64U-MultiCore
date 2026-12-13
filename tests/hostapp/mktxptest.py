@@ -31,6 +31,7 @@ b100x = TC.full_bit(0x03631093, 0x44444444, frames=410)
 put("b50.bit", b50)
 put("fw121.ue2", ue2([b50, b100]))
 put("fw130.ue2", ue2([b50x, b100x]))
+put("prkl-1.2.1s2p30.ue2", ue2([]))                           # T292 P2: a vendor-style file that holds an application only
 open(os.path.join(d, "bits.txt"), "w").write("%s\n%s\n%s\n" % (hashlib.sha256(b50).hexdigest(), hashlib.sha256(b100).hexdigest(), hashlib.sha256(b50x).hexdigest()))
 
 app = bytes((i * 7 + 3) & 0xFF for i in range(0x12345))      # 74,565 bytes: not a multiple of 128, as the staging has to cope with

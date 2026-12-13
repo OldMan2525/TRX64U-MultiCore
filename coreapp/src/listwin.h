@@ -69,4 +69,14 @@ static inline bool listwin_page(int *sel, int *first, int n, int rows, int dir)
     return ch;
 }
 
+// T296: the default keys of every list, one place for the host's and the core application's key tables and the raw pick handlers: "+" pages down, "-" pages up
+// (Page Down / Page Up do the same where the keyboard has them). Returns +1 / -1, 0 for a key that is not one of them. A view that gives these keys another
+// meaning (the boot menu editor: they move an entry) puts its own row before the default in its own key table; this function is only the default.
+#define LISTWIN_KEY_DOWN '+'
+#define LISTWIN_KEY_UP '-'
+static inline int listwin_key(int key)
+{
+    return key == LISTWIN_KEY_DOWN ? 1 : (key == LISTWIN_KEY_UP ? -1 : 0);
+}
+
 #endif

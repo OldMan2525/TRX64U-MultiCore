@@ -61,6 +61,7 @@ public:
     bool wifi_page() override { return nv.wm_mode != 0; }
     bool cores_page() override { return nv.cm_mode != HCM_OFF; }
     bool picture_pending() override { return hv_state()->pending; }
+    bool find_open() override { return hc_find_open(); }
     bool key(int k) override { return g_env.key ? g_env.key(g_env.ctx, k) : false; }
 
     int rows(const char *src) override
@@ -101,7 +102,8 @@ public:
         if (!strcmp(src, "cmline")) {
             if (i < 0 || i >= hc_cm_lines()) return false;
             snprintf(r->ident, sizeof(r->ident), "%d", i);
-            snprintf(r->title, sizeof(r->title), "%s", hc_cm_line(i, 0));
+            char fl[HC_CM_LINE + 8];
+            snprintf(r->title, sizeof(r->title), "%s", hc_cm_flat(i, 0, fl, sizeof(fl)));
             return true;
         }
         return false;
@@ -294,7 +296,18 @@ public:
             touched();
             return 0;
         }
-        if (kind == SK_DIRECT || kind == SK_AUTO || kind == SK_PROTECT || kind == SK_FTP) {
+        if (kind == SK_BOOT) {                            // T290 D8: Auto, Last or Menu by name
+            int m = !strcasecmp(value, "auto") || !strcmp(value, "0") ? BOOT_AUTO : !strcasecmp(value, "last") || !strcmp(value, "1") ? BOOT_LAST
+                  : !strcasecmp(value, "menu") || !strcmp(value, "2") ? BOOT_MENU : -1;
+            if (m < 0) {
+                snprintf(why, n, "auto, last or menu");
+                return 1;
+            }
+            hc_ui_cfg_after(hc_boot_set(m));
+            touched();
+            return 0;
+        }
+        if (kind == SK_PROTECT || kind == SK_FTP) {
             bool want;
             if (!parse_bool(value, &want)) {
                 snprintf(why, n, "on or off");
@@ -304,27 +317,9 @@ public:
                 snprintf(why, n, "this build has no flash lock");
                 return 1;
             }
-            if (kind == SK_AUTO && cfg.direct) {
-                snprintf(why, n, "autostart needs direct boot off");
-                return 1;
-            }
             if (hc_set_toggle_state(kind) != want) {
                 return field_step(key, 1, why, n);
             }
-            return 0;
-        }
-        if (kind == SK_SECS) {
-            int v = atoi(value);
-            if (cfg.direct || cfg.countdown <= 0) {
-                snprintf(why, n, "the delay exists while autostart is on");
-                return 1;
-            }
-            if (v < 1 || v > 60) {
-                snprintf(why, n, "1 to 60 seconds");
-                return 1;
-            }
-            hc_ui_cfg_after(hc_autostart(true, v));
-            touched();
             return 0;
         }
         if (kind == SK_HDMI) {
@@ -407,12 +402,6 @@ public:
             snprintf(out, n, "%s", nv.note);
             return true;
         }
-        if (!strcmp(what, "countdown")) {
-            if (!hc_cd_running()) return false;
-            int left = hc_cd_left_ms(hc_now_ms()) / 1000;
-            snprintf(out, n, "%d", left < 0 ? 0 : left);
-            return true;
-        }
         if (!strcmp(what, "chips")) {
             snprintf(out, n, "%s%s%s", hc_chip_net_text(), c_media[0] ? " | " : "", c_media);
             return true;
@@ -460,7 +449,6 @@ public:
     // wf_forget_try_arm; the *_run functions); this part only gets the screen to the right place and keeps the token.
     int arm(int act, int row, const char *ident, uint32_t *token, char *why, int n) override
     {
-        hc_countdown_stop();                                   // an API ask is activity like a local key: the auto-boot countdown would boot away and drop the arm
         if (hv_state()->pending) {
             snprintf(why, n, "a picture change waits for a key");
             return HARM_BUSY;

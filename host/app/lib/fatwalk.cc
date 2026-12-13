@@ -113,6 +113,26 @@ fat_result_t fat_contiguous(const FatGeo *g, fat_read_t rd, void *ctx, uint32_t 
     return FAT_OK;
 }
 
+fat_result_t fat_largest_free(const FatGeo *g, fat_read_t rd, void *ctx, uint32_t *run)
+{
+    FatWin w;
+    w.valid = false;
+    w.at = 0;
+    uint32_t best = 0, cur = 0;
+    for (uint32_t k = 0; k < g->nclust; k++) {
+        uint32_t next;
+        if (!fat_entry(g, rd, ctx, &w, k + 2, &next)) {
+            return FAT_ERR_IO;
+        }
+        cur = next == 0 ? cur + 1 : 0;
+        if (cur > best) {
+            best = cur;
+        }
+    }
+    *run = best;
+    return FAT_OK;
+}
+
 uint32_t fat_run_bytes(const FatGeo *g, uint32_t size)
 {
     return (size + g->csize - 1) / g->csize * g->csize;

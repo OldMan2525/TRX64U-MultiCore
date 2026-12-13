@@ -10,14 +10,14 @@
 > //   0D0-0D1 FB_SKIP_X (W only, 9 bit, hires pixels after hblank)  0D2 FB_SKIP_Y (W, 8 bit, lines after vblank)
 > //   0D4 FB_COLS_W (W, 7 bit, words of 8 hires pixels, <= 90)  0D6-0D7 FB_LINES (W, 9 bit, <= 270)
 > //         the cropped window (it lands at the top left of the 720 x 540 buffer; the application positions the pixel layer); defaults 36, 10, 90, 270
-106a113,114
+107a114,115
 >     input  wire [39:0] diw,                          // {vdiwstop[10:0], vdiwstrt[10:0], hdiwstop[8:0], hdiwstrt[8:0]} (sys_clk, live)
 >     output wire [32:0] fbwin,                        // {lines[8:0], cols_w[6:0], skip_y[7:0], skip_x[8:0]}
-110c118
+111c119
 <     // >>> generated from cores/amiga/app/gateware.toml (T264 S2): do not edit, `tools/toml_a_gen.py gen` rewrites it
 ---
 >     // >>> generated from cores/amiga1200/app/gateware.toml (T264 S2): do not edit, `tools/toml_a_gen.py gen` rewrites it
-116,158c124,172
+117,159c125,173
 <     localparam [11:0] R_AM_FEAT_FEATURES = 12'h00C;
 <     localparam [11:0] R_AM_IRQ_IRQ_EN = 12'h010;
 <     localparam [11:0] R_AM_IRQ_IRQ_CAUSE = 12'h014;
@@ -111,24 +111,24 @@
 >     localparam [11:0] R_DLOG_TRACK = 12'h1F1;
 >     localparam [11:0] R_DLOG_DRIVE = 12'h1F2;
 >     localparam [11:0] R_DLOG_POP = 12'h1F3;
-170d183
+171d184
 <     (* ASYNC_REG = "TRUE" *) reg [1:0] rr_s = 2'b00;
-176d188
+177d189
 <         rr_s <= {rr_s[0], rk_room};
-186a199
+187a200
 >     reg [39:0] d_a, d_q;                            // the display window, two flops deep (it changes on a register write; the application reads it twice)
-187a201
+188a202
 >     (* ASYNC_REG = "TRUE" *) reg [1:0] rr_s = 2'b00;
-193a208,209
+194a209,210
 >         d_a <= diw; d_q <= d_a;
 >         rr_s <= {rr_s[0], rk_room};
-223a240,244
+224a241,245
 >     reg [8:0] w_skx = 9'd36;
 >     reg [7:0] w_sky = 8'd10;
 >     reg [6:0] w_cols = 7'd90;
 >     reg [8:0] w_lines = 9'd270;
 >     assign fbwin = {w_lines, w_cols, w_sky, w_skx};
-253,268c274,289
+254,269c275,290
 <             R_AM_IRQ_IRQ_EN: irq_en <= wdata;
 <             R_AM_IRQ_IRQ_CAUSE: cause <= (cause & ~wdata) | {ev_flip, ev_vsync, 3'b000, mb_ev, (dne_d & ~de_s[1]), fd_ev};
 <             R_AM_MACHINE_CTRL: begin ctrl <= wdata; cfg_tgl <= ~cfg_tgl; end
@@ -162,13 +162,16 @@
 >             R_RTC_RTC_IDX: begin rtc_ld[7:4] <= wdata[3:0]; rtc_ld[8] <= ~rtc_ld[8]; end
 >             R_STAT_STAT_SEL: stat_sel <= wdata[3:0];
 >             R_FLOPPY_MOUNT, R_FLOPPY_MOUNT + 12'd16, R_FLOPPY_MOUNT + 12'd32, R_FLOPPY_MOUNT + 12'd48: begin
-271,286c292,313
+272,290c293,317
 <             R_AM_HDF_MOUNT: begin hdf_present[0] <= wdata[0]; hdf_mount_tgl[0] <= ~hdf_mount_tgl[0]; cfg_tgl <= ~cfg_tgl; end
 <             R_AM_HDF_MOUNT + 12'd8: begin hdf_present[1] <= wdata[0]; hdf_mount_tgl[1] <= ~hdf_mount_tgl[1]; cfg_tgl <= ~cfg_tgl; end
+<             R_AM_HDF_MOUNT + 12'd16: begin hdf_present[2] <= wdata[0]; hdf_mount_tgl[2] <= ~hdf_mount_tgl[2]; cfg_tgl <= ~cfg_tgl; end
 <             R_AM_HDF_SIZE: hdf_size0[7:0] <= wdata;   R_AM_HDF_SIZE + 12'd1: hdf_size0[15:8] <= wdata;
 <             R_AM_HDF_SIZE + 12'd2: hdf_size0[23:16] <= wdata; R_AM_HDF_SIZE + 12'd3: hdf_size0[31:24] <= wdata;
 <             R_AM_HDF_SIZE + 12'd8: hdf_size1[7:0] <= wdata;   R_AM_HDF_SIZE + 12'd9: hdf_size1[15:8] <= wdata;
 <             R_AM_HDF_SIZE + 12'd10: hdf_size1[23:16] <= wdata; R_AM_HDF_SIZE + 12'd11: hdf_size1[31:24] <= wdata;
+<             R_AM_HDF_SIZE + 12'd16: hdf_size2[7:0] <= wdata;   R_AM_HDF_SIZE + 12'd17: hdf_size2[15:8] <= wdata;
+<             R_AM_HDF_SIZE + 12'd18: hdf_size2[23:16] <= wdata; R_AM_HDF_SIZE + 12'd19: hdf_size2[31:24] <= wdata;
 <             R_AM_MBOX_DONE: mb_done_tgl <= ~mb_done_tgl;
 <             R_AM_MOUSE_DX: mouse_dx <= wdata;
 <             R_AM_MOUSE_DY: begin mouse_dy <= wdata; mouse_tgl <= ~mouse_tgl; end
@@ -182,10 +185,13 @@
 ---
 >             R_HDF_MOUNT: begin hdf_present[0] <= wdata[0]; hdf_mount_tgl[0] <= ~hdf_mount_tgl[0]; cfg_tgl <= ~cfg_tgl; end
 >             R_HDF_MOUNT + 12'd8: begin hdf_present[1] <= wdata[0]; hdf_mount_tgl[1] <= ~hdf_mount_tgl[1]; cfg_tgl <= ~cfg_tgl; end
+>             R_HDF_MOUNT + 12'd16: begin hdf_present[2] <= wdata[0]; hdf_mount_tgl[2] <= ~hdf_mount_tgl[2]; cfg_tgl <= ~cfg_tgl; end
 >             R_HDF_SIZE: hdf_size0[7:0] <= wdata;   R_HDF_SIZE + 12'd1: hdf_size0[15:8] <= wdata;
 >             R_HDF_SIZE + 12'd2: hdf_size0[23:16] <= wdata; R_HDF_SIZE + 12'd3: hdf_size0[31:24] <= wdata;
 >             R_HDF_SIZE + 12'd8: hdf_size1[7:0] <= wdata;   R_HDF_SIZE + 12'd9: hdf_size1[15:8] <= wdata;
 >             R_HDF_SIZE + 12'd10: hdf_size1[23:16] <= wdata; R_HDF_SIZE + 12'd11: hdf_size1[31:24] <= wdata;
+>             R_HDF_SIZE + 12'd16: hdf_size2[7:0] <= wdata;   R_HDF_SIZE + 12'd17: hdf_size2[15:8] <= wdata;
+>             R_HDF_SIZE + 12'd18: hdf_size2[23:16] <= wdata; R_HDF_SIZE + 12'd19: hdf_size2[31:24] <= wdata;
 >             R_CROP_SKIP_X: begin w_skx[7:0] <= wdata; cfg_tgl <= ~cfg_tgl; end
 >             R_CROP_SKIP_X + 12'd1: begin w_skx[8] <= wdata[0]; cfg_tgl <= ~cfg_tgl; end
 >             R_CROP_SKIP_Y: begin w_sky <= wdata; cfg_tgl <= ~cfg_tgl; end
@@ -202,7 +208,7 @@
 >             R_PAD2_MODE: pad_mode <= wdata[1:0];
 >             R_DLOG_STATUS: if (wdata[1]) dlog_ovf_clr_tgl <= ~dlog_ovf_clr_tgl;
 >             R_DLOG_POP: dlog_pop <= 1'b1;
-302,325c329,354
+306,330c333,359
 <             R_AM_FEAT_FEATURES >> 2: wq <= {26'd0, 1'b1, 1'b1, 1'b0, 1'b1, 1'b1, HDF_SECT != 0};   // b5: PAD2 (1D0, T225), b4: RAWKEY (1C4)
 <             R_AM_IRQ_IRQ_EN >> 2: wq <= {24'd0, irq_en};
 <             R_AM_IRQ_IRQ_CAUSE >> 2: wq <= {24'd0, cause};
@@ -222,7 +228,8 @@
 <             (R_AM_FLOPPY_MOUNT + 48) >> 2: wq <= {24'd0, 7'd0, adf_present[3]};
 <             R_AM_HDF_MOUNT >> 2: wq <= {24'd0, 7'd0, hdf_present[0]};
 <             (R_AM_HDF_MOUNT + 8) >> 2: wq <= {24'd0, 7'd0, hdf_present[1]};
-<             R_AM_MBOX_STATUS >> 2: wq <= {24'd0, 5'd0, dr_q, wr_q, mb_pend};
+<             (R_AM_HDF_MOUNT + 16) >> 2: wq <= {24'd0, 7'd0, hdf_present[2]};
+<             R_AM_MBOX_STATUS >> 2: wq <= {24'd0, 4'd0, dr_q, wr_q, mb_pend};
 <             R_AM_MBOX_LBA >> 2: wq <= l_q;
 <             R_AM_RAWKEY_RAWKEY >> 2: wq <= {31'd0, rr_s[1]};
 <             R_AM_MOUSE_DX >> 2: wq <= {8'd0, 5'd0, mouse_btn, 16'd0};
@@ -249,7 +256,8 @@
 >             (R_FLOPPY_MOUNT + 48) >> 2: wq <= {24'd0, 7'd0, adf_present[3]};
 >             R_HDF_MOUNT >> 2: wq <= {24'd0, 7'd0, hdf_present[0]};
 >             (R_HDF_MOUNT + 8) >> 2: wq <= {24'd0, 7'd0, hdf_present[1]};
->             R_MBOX_STATUS >> 2: wq <= {24'd0, 5'd0, dr_q, wr_q, mb_pend};
+>             (R_HDF_MOUNT + 16) >> 2: wq <= {24'd0, 7'd0, hdf_present[2]};
+>             R_MBOX_STATUS >> 2: wq <= {24'd0, 4'd0, dr_q, wr_q, mb_pend};
 >             R_MBOX_LBA >> 2: wq <= l_q;
 >             R_MOUSE_DX >> 2: wq <= {8'd0, 5'd0, mouse_btn, 16'd0};
 >             R_RAWKEY_RAWKEY >> 2: wq <= {31'd0, rr_s[1]};

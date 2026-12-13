@@ -1,6 +1,7 @@
 // The host application's headless core: the key map, the intents' names and the generated legends (host_core.h).
 #include "host_core.h"
 #include "keyboard.h"
+#include "listwin.h"
 #include <string.h>
 #include <stdio.h>
 #include <strings.h>
@@ -29,6 +30,12 @@ int hc_act_by_name(const char *name)
             return i;
         }
     }
+    if (!strcmp(name, "menu.page_down") || !strcmp(name, "browse.page_down")) {         // T296: the names the per-view page actions were published under
+        return HCA_LIST_PAGE_DOWN;
+    }
+    if (!strcmp(name, "menu.page_up") || !strcmp(name, "browse.page_up")) {
+        return HCA_LIST_PAGE_UP;
+    }
     return HCA_NONE;
 }
 
@@ -42,27 +49,34 @@ static const HcKey KEYMAP[] = {
     // every context
     K(HCX_GLOBAL, KEY_F1, NAV_MENU), K(HCX_GLOBAL, KEY_F3, NAV_BROWSE), K(HCX_GLOBAL, KEY_F5, NAV_EDIT), K(HCX_GLOBAL, KEY_F7, NAV_NET), K(HCX_GLOBAL, KEY_F8, NAV_SETTINGS),
     LET(HCX_GLOBAL, 'v', PICTURE_STEP),
-    // the old web page's commands (T106): intents no key reaches; the service queues them from the page's form (web.start / default: the row is focused first; video / countdown: the argument is hc_ui_web_arg)
-    K(HCX_GLOBAL, HC_KEY_NONE, WEB_START), K(HCX_GLOBAL, HC_KEY_NONE - 1, WEB_DEFAULT), K(HCX_GLOBAL, HC_KEY_NONE - 2, WEB_VIDEO), K(HCX_GLOBAL, HC_KEY_NONE - 3, WEB_COUNTDOWN),
+    // the old web page's commands (T106): intents no key reaches; the service queues them from the page's form (web.start / default: the row is focused first; video: the argument is hc_ui_web_arg)
+    K(HCX_GLOBAL, HC_KEY_NONE, WEB_START), K(HCX_GLOBAL, HC_KEY_NONE - 1, WEB_DEFAULT), K(HCX_GLOBAL, HC_KEY_NONE - 2, WEB_VIDEO),
     // a picture change waits: LEFT / ESC goes back at once (T187 D5, Q-D5.2), any other key keeps it (and is spent on that)
     K(HCX_PICTURE, KEY_LEFT, PICTURE_REVERT), K(HCX_PICTURE, KEY_ESCAPE, PICTURE_REVERT), K(HCX_PICTURE, KEY_BREAK, PICTURE_REVERT), K(HCX_PICTURE, HC_KEY_ANY, PICTURE_KEEP),
+    // T296: the default of every list context (hc_ctx_is_list), consulted after the context's own entries: + and - page (the first entry of an intent names it in the legends), Page Down / Page Up too
+    K(HCX_LIST, LISTWIN_KEY_DOWN, LIST_PAGE_DOWN), K(HCX_LIST, LISTWIN_KEY_UP, LIST_PAGE_UP), K(HCX_LIST, KEY_PAGEDOWN, LIST_PAGE_DOWN), K(HCX_LIST, KEY_PAGEUP, LIST_PAGE_UP),
+    // T192.4: C= SPACE opens the search overlay from the pages that are lists or the network page; not from a picture question, the config overlay, a replace / delete question, the pick modes or the colour test.
+    // While it is open every key is its own (the global keys are not consulted in HCX_FIND).
+    K(HCX_MENU, KEY_CBM_SPACE, FIND_OPEN), K(HCX_BROWSE, KEY_CBM_SPACE, FIND_OPEN), K(HCX_EDIT, KEY_CBM_SPACE, FIND_OPEN), K(HCX_SET, KEY_CBM_SPACE, FIND_OPEN),
+    K(HCX_WIFI, KEY_CBM_SPACE, FIND_OPEN), K(HCX_CORES, KEY_CBM_SPACE, FIND_OPEN), K(HCX_NET, KEY_CBM_SPACE, FIND_OPEN),
+    K(HCX_FIND, HC_KEY_ANY, FIND_KEY),
     // F1
     K(HCX_MENU, KEY_UP, CURSOR_UP), K(HCX_MENU, KEY_DOWN, CURSOR_DOWN), K(HCX_MENU, KEY_RETURN, ENTRY_START), LET(HCX_MENU, 'r', ENTRY_RECHECK),
-    K(HCX_MENU, KEY_RIGHT, CONFIG_LIST), K(HCX_MENU, '+', MENU_PAGE_DOWN), K(HCX_MENU, '-', MENU_PAGE_UP), K(HCX_MENU, KEY_PAGEDOWN, MENU_PAGE_DOWN), K(HCX_MENU, KEY_PAGEUP, MENU_PAGE_UP),
+    K(HCX_MENU, KEY_RIGHT, CONFIG_LIST),
     // the config overlay (T198): UP/DOWN pick, RETURN start, LEFT/ESC close, A auto, R rename, DEL delete (twice)
     K(HCX_CFG, KEY_UP, CURSOR_UP), K(HCX_CFG, KEY_DOWN, CURSOR_DOWN), K(HCX_CFG, KEY_RETURN, CONFIG_START), K(HCX_CFG, KEY_LEFT, BACK), K(HCX_CFG, KEY_ESCAPE, BACK),
     K(HCX_CFG, KEY_BREAK, BACK), LET(HCX_CFG, 'a', CONFIG_DEFAULT), LET(HCX_CFG, 'r', CONFIG_RENAME), K(HCX_CFG, KEY_DELETE, CONFIG_DELETE), K(HCX_CFG, KEY_BACK, CONFIG_DELETE),
     // F3
-    K(HCX_BROWSE, KEY_RIGHT, CONFIG_LIST), K(HCX_BROWSE, KEY_UP, CURSOR_UP), K(HCX_BROWSE, KEY_DOWN, CURSOR_DOWN), K(HCX_BROWSE, '+', BROWSE_PAGE_DOWN), K(HCX_BROWSE, '-', BROWSE_PAGE_UP), K(HCX_BROWSE, KEY_PAGEDOWN, BROWSE_PAGE_DOWN), K(HCX_BROWSE, KEY_PAGEUP, BROWSE_PAGE_UP),
+    K(HCX_BROWSE, KEY_RIGHT, CONFIG_LIST), K(HCX_BROWSE, KEY_UP, CURSOR_UP), K(HCX_BROWSE, KEY_DOWN, CURSOR_DOWN),
     K(HCX_BROWSE, KEY_LEFT, BROWSE_UP), K(HCX_BROWSE, KEY_RETURN, BROWSE_OPEN), K(HCX_BROWSE, KEY_DELETE, BROWSE_DELETE), K(HCX_BROWSE, KEY_BACK, BROWSE_DELETE),
     LET(HCX_BROWSE, 'c', BROWSE_COPY), LET(HCX_BROWSE, 'm', BROWSE_MOVE), LET(HCX_BROWSE, 'a', BROWSE_ADD), LET(HCX_BROWSE, 'p', BROWSE_CONVERT),
     LET(HCX_BROWSE, 'r', BROWSE_RESTORE), LET(HCX_BROWSE, 'u', BROWSE_UPDATE), LET(HCX_BROWSE, 'f', BROWSE_FORMAT), LET(HCX_BROWSE, 'z', BROWSE_UNZIP), LET(HCX_BROWSE, 's', BROWSE_START),
     // F3, the target pick of a copy or move
-    K(HCX_BROWSE_PICK, KEY_UP, CURSOR_UP), K(HCX_BROWSE_PICK, KEY_DOWN, CURSOR_DOWN), K(HCX_BROWSE_PICK, '+', BROWSE_PAGE_DOWN), K(HCX_BROWSE_PICK, '-', BROWSE_PAGE_UP), K(HCX_BROWSE_PICK, KEY_PAGEDOWN, BROWSE_PAGE_DOWN), K(HCX_BROWSE_PICK, KEY_PAGEUP, BROWSE_PAGE_UP),
+    K(HCX_BROWSE_PICK, KEY_UP, CURSOR_UP), K(HCX_BROWSE_PICK, KEY_DOWN, CURSOR_DOWN),
     K(HCX_BROWSE_PICK, KEY_LEFT, BROWSE_UP), K(HCX_BROWSE_PICK, KEY_RIGHT, BROWSE_ENTER), K(HCX_BROWSE_PICK, KEY_RETURN, BROWSE_OPEN),
     K(HCX_BROWSE_PICK, KEY_ESCAPE, BROWSE_PICK_CANCEL), K(HCX_BROWSE_PICK, KEY_BREAK, BROWSE_PICK_CANCEL),
     // F3, the pick of a .cfw/.ue2 to look into
-    K(HCX_BROWSE_INSPECT, KEY_UP, CURSOR_UP), K(HCX_BROWSE_INSPECT, KEY_DOWN, CURSOR_DOWN), K(HCX_BROWSE_INSPECT, '+', BROWSE_PAGE_DOWN), K(HCX_BROWSE_INSPECT, '-', BROWSE_PAGE_UP), K(HCX_BROWSE_INSPECT, KEY_PAGEDOWN, BROWSE_PAGE_DOWN), K(HCX_BROWSE_INSPECT, KEY_PAGEUP, BROWSE_PAGE_UP),
+    K(HCX_BROWSE_INSPECT, KEY_UP, CURSOR_UP), K(HCX_BROWSE_INSPECT, KEY_DOWN, CURSOR_DOWN),
     K(HCX_BROWSE_INSPECT, KEY_LEFT, BROWSE_UP), K(HCX_BROWSE_INSPECT, KEY_RIGHT, BROWSE_ENTER), K(HCX_BROWSE_INSPECT, KEY_RETURN, BROWSE_OPEN),
     K(HCX_BROWSE_INSPECT, KEY_ESCAPE, BROWSE_PICK_CANCEL), K(HCX_BROWSE_INSPECT, KEY_BREAK, BROWSE_PICK_CANCEL),
     // F3, "replace the file that is there?": RETURN says yes, every other key no
@@ -95,6 +109,9 @@ static const HcKey KEYMAP[] = {
     LET(HCX_COLORS, 'p', COLORS_REPORT), K(HCX_COLORS, 'x', COLORS_SINGLE), K(HCX_COLORS, 'X', COLORS_MULTI),
     K(HCX_COLORS, 'r', COLORS_PATTERN), K(HCX_COLORS, 'g', COLORS_PATTERN), K(HCX_COLORS, 'b', COLORS_PATTERN), K(HCX_COLORS, 'k', COLORS_PATTERN), K(HCX_COLORS, 'h', COLORS_PATTERN),
     K(HCX_COLORS, KEY_ESCAPE, COLORS_CLOSE), K(HCX_COLORS, KEY_BREAK, COLORS_CLOSE), K(HCX_COLORS, KEY_RETURN, COLORS_CLOSE),
+    // T294 D4: the setup wizard: RETURN on, LEFT back, ESC ends; UP/DOWN the page's cursor (+ / - and PGDN / PGUP: the list default)
+    K(HCX_WIZARD, KEY_RETURN, WIZ_NEXT), K(HCX_WIZARD, KEY_LEFT, WIZ_BACK), K(HCX_WIZARD, KEY_ESCAPE, BACK), K(HCX_WIZARD, KEY_BREAK, BACK),
+    K(HCX_WIZARD, KEY_UP, CURSOR_UP), K(HCX_WIZARD, KEY_DOWN, CURSOR_DOWN),
 };
 
 const HcKey *hc_keymap(int *n)
@@ -115,21 +132,33 @@ static int find_in(int ctx, int key)
     return HCA_NONE;
 }
 
+// The contexts that show a list. The Cores and ROMs questions, the replace questions and the colour test are not lists; the list's own page keys are the default's, not a row per context.
+bool hc_ctx_is_list(int ctx)
+{
+    switch (ctx) {
+    case HCX_MENU: case HCX_BROWSE: case HCX_BROWSE_PICK: case HCX_BROWSE_INSPECT: case HCX_EDIT: case HCX_SET: case HCX_WIFI: case HCX_PICMODES: case HCX_CORES: case HCX_CFG:
+    case HCX_WIZARD:
+        return true;
+    }
+    return false;
+}
+
 int hc_resolve(int ctx, int key)
 {
-    if (ctx != HCX_PICTURE) {
+    if (ctx != HCX_PICTURE && ctx != HCX_FIND && ctx != HCX_WIZARD) {
         int a = find_in(HCX_GLOBAL, key);
         if (a != HCA_NONE) {
             return a;
         }
     }
-    return find_in(ctx, key);
+    int a = find_in(ctx, key);
+    return a == HCA_NONE && hc_ctx_is_list(ctx) ? find_in(HCX_LIST, key) : a;
 }
 
 bool hc_act_in_ctx(int ctx, int act)
 {
     for (unsigned i = 0; i < sizeof(KEYMAP) / sizeof(KEYMAP[0]); i++) {
-        if (KEYMAP[i].act == act && (KEYMAP[i].ctx == ctx || KEYMAP[i].ctx == HCX_GLOBAL)) {
+        if (KEYMAP[i].act == act && (KEYMAP[i].ctx == ctx || KEYMAP[i].ctx == HCX_GLOBAL || (KEYMAP[i].ctx == HCX_LIST && hc_ctx_is_list(ctx)))) {
             return true;
         }
     }
@@ -150,6 +179,8 @@ static void name_of(int key, char *out, int cap)
     case KEY_ESCAPE: case KEY_BREAK: snprintf(out, cap, "ESC"); return;
     case KEY_DELETE: case KEY_BACK: snprintf(out, cap, "DEL"); return;
     case KEY_SPACE: snprintf(out, cap, "SPACE"); return;
+    case KEY_PAGEUP: snprintf(out, cap, "PGUP"); return;           // T296: the default list keys name themselves in a legend where + and - are the view's own
+    case KEY_PAGEDOWN: snprintf(out, cap, "PGDN"); return;
     case KEY_F1: snprintf(out, cap, "F1"); return;
     case KEY_F3: snprintf(out, cap, "F3"); return;
     case KEY_F5: snprintf(out, cap, "F5"); return;
@@ -168,10 +199,10 @@ static void name_of(int key, char *out, int cap)
 void hc_key_name(int ctx, int act, char *out, int cap)
 {
     out[0] = 0;
-    for (int pass = 0; pass < 2 && !out[0]; pass++) {
-        int want = pass == 0 ? ctx : HCX_GLOBAL;
+    for (int pass = 0; pass < (hc_ctx_is_list(ctx) ? 3 : 2) && !out[0]; pass++) {
+        int want = pass == 0 ? ctx : pass == 1 ? HCX_GLOBAL : HCX_LIST;          // T296: the default list keys name the list's page intents in the legends
         for (unsigned i = 0; i < sizeof(KEYMAP) / sizeof(KEYMAP[0]); i++) {
-            if (KEYMAP[i].ctx == want && KEYMAP[i].act == act && KEYMAP[i].key != HC_KEY_ANY) {
+            if (KEYMAP[i].ctx == want && KEYMAP[i].act == act && KEYMAP[i].key != HC_KEY_ANY && (want != HCX_LIST || find_in(ctx, KEYMAP[i].key) == HCA_NONE)) {      // a default key the view takes for itself does not name the default
                 name_of(KEYMAP[i].key, out, cap);
                 break;
             }
@@ -199,8 +230,8 @@ struct Foot {
 #define SEL S2("%/% select", CURSOR_UP, CURSOR_DOWN)
 #define PIC S1("% picture", PICTURE_STEP)
 
-static const Seg F_MENU[] = { SEL, S1("% start", ENTRY_START), S1("% configs", CONFIG_LIST), S1("% check entry", ENTRY_RECHECK), PIC, SX("any key stops the countdown") };
-static const Seg F_MENU_PLAIN[] = { SEL, S1("% start", ENTRY_START), S1("% check entry", ENTRY_RECHECK), PIC, SX("any key stops the countdown") };
+static const Seg F_MENU[] = { SEL, S1("% start", ENTRY_START), S1("% configs", CONFIG_LIST), S1("% check entry", ENTRY_RECHECK), PIC };
+static const Seg F_MENU_PLAIN[] = { SEL, S1("% start", ENTRY_START), S1("% check entry", ENTRY_RECHECK), PIC };
 static const Seg F_BROWSE_PLAIN[] = { SEL, S1("% open", BROWSE_OPEN), S1("% add", BROWSE_ADD), S1("% start", BROWSE_START), S1("% copy", BROWSE_COPY),
                                       S1("% move", BROWSE_MOVE), S1("% twice deletes", BROWSE_DELETE), S1("% up", BROWSE_UP), PIC };
 static const Seg F_BROWSE[] = { SEL, S1("% open", BROWSE_OPEN), S1("% add", BROWSE_ADD), S1("% start", BROWSE_START), S1("% configs", CONFIG_LIST), S1("% copy", BROWSE_COPY),
@@ -218,6 +249,8 @@ static const Seg F_BR_ASK[] = { S1("% replaces the file", BROWSE_REPLACE), SX("a
 static const Seg F_BR_ASK_REG[] = { S1("% or Y replaces the file", BROWSE_REPLACE), SX("any other key cancels") };
 static const Seg F_BR_TXP[] = { SEL, S1("% register patch", BROWSE_CONVERT), S1("% copy", BROWSE_COPY), S1("% move", BROWSE_MOVE), S1("% twice deletes", BROWSE_DELETE),
                                 S1("% up a folder", BROWSE_UP), PIC };      // T271 D12: a .txp registers, it does not start
+static const Seg F_BR_PATCH[] = { SEL, S1("% make patch", BROWSE_CONVERT), S1("% copy", BROWSE_COPY), S1("% move", BROWSE_MOVE), S1("% twice deletes", BROWSE_DELETE),
+                                  S1("% up a folder", BROWSE_UP), PIC };      // T292 P2: an application only: P makes a .txp; it is not a firmware to add, start, package or restore
 static const Seg F_BR_BACKUP[] = { SEL, S1("% add", BROWSE_ADD), S1("% start", BROWSE_START), S1("% restore", BROWSE_RESTORE), S1("% copy", BROWSE_COPY),
                                    S1("% move", BROWSE_MOVE), S1("% twice deletes", BROWSE_DELETE), S1("% up", BROWSE_UP), PIC };
 static const Seg F_BR_TXU[] = { SEL, S1("% update", BROWSE_UPDATE), S1("% copy", BROWSE_COPY), S1("% move", BROWSE_MOVE), S1("% twice deletes", BROWSE_DELETE),
@@ -245,7 +278,7 @@ static const Seg F_PM[] = { SEL, S1("% use this mode", PM_APPLY), S1("% back", B
 static const Seg F_CFG[] = { S2("%/% pick", CURSOR_UP, CURSOR_DOWN), S1("% start", CONFIG_START), S1("% back", BACK), S1("% auto", CONFIG_DEFAULT), S1("% rename", CONFIG_RENAME), S1("% twice deletes", CONFIG_DELETE) };
 
 static const Seg F_CFG_PATCH[] = { S2("%/% pick", CURSOR_UP, CURSOR_DOWN), S1("% start", CONFIG_START), S1("% back", BACK), S1("% auto", CONFIG_DEFAULT) };   // T271 D12: a patch row has no rename and no delete
-static const Seg F_CFG_PLAIN[] = { S2("%/% pick", CURSOR_UP, CURSOR_DOWN), S1("% start", CONFIG_START), S1("% back", BACK) };   // "Plain start": nothing to default, rename or delete
+static const Seg F_CFG_PLAIN[] = { S2("%/% pick", CURSOR_UP, CURSOR_DOWN), S1("% start", CONFIG_START), S1("% back", BACK) };   // "No config": nothing to default, rename or delete
 
 #define FT(ctx, arr) { ctx, arr, (uint8_t)(sizeof(arr) / sizeof(arr[0])) }
 static const Foot FOOTS[HCF_N] = {
@@ -253,7 +286,7 @@ static const Foot FOOTS[HCF_N] = {
     FT(HCX_BROWSE_PICK, F_BR_PICK_COPY), FT(HCX_BROWSE_PICK, F_BR_PICK_MOVE), FT(HCX_BROWSE_ASK, F_BR_ASK), FT(HCX_BROWSE, F_BR_BACKUP), FT(HCX_BROWSE, F_BR_TXU),
     FT(HCX_BROWSE_INSPECT, F_BR_INSPECT), FT(HCX_BROWSE, F_BR_CFW), FT(HCX_EDIT, F_EDIT), FT(HCX_NET, F_NET), FT(HCX_SET, F_SET), FT(HCX_CORES, F_CM_LIST),
     FT(HCX_CORES_ASK1, F_CM_ASK1), FT(HCX_CORES_ASK2, F_CM_ASK2), FT(HCX_WIFI, F_WM), FT(HCX_CORES, F_CM_EMPTY), FT(HCX_PICMODES, F_PM), FT(HCX_CFG, F_CFG), FT(HCX_BROWSE, F_BR_ZIP),
-    FT(HCX_MENU, F_MENU_PLAIN), FT(HCX_BROWSE, F_BROWSE_PLAIN), FT(HCX_CFG, F_CFG_PLAIN), FT(HCX_EDIT, F_EDIT_PLAIN), FT(HCX_BROWSE, F_BR_TXP), FT(HCX_CFG, F_CFG_PATCH), FT(HCX_BROWSE_ASK_REG, F_BR_ASK_REG),
+    FT(HCX_MENU, F_MENU_PLAIN), FT(HCX_BROWSE, F_BROWSE_PLAIN), FT(HCX_CFG, F_CFG_PLAIN), FT(HCX_EDIT, F_EDIT_PLAIN), FT(HCX_BROWSE, F_BR_TXP), FT(HCX_CFG, F_CFG_PATCH), FT(HCX_BROWSE_ASK_REG, F_BR_ASK_REG), FT(HCX_BROWSE, F_BR_PATCH),
 };
 
 #define FOOT_MAX 240
@@ -297,6 +330,15 @@ const char *hc_foot(int foot)
     return foot_buf[foot];
 }
 
+const char *hc_foot_page(char *buf, int cap, const char *base, int ctx)
+{
+    char dn[16], up[16];
+    hc_key_name(ctx, HCA_LIST_PAGE_DOWN, dn, sizeof(dn));
+    hc_key_name(ctx, HCA_LIST_PAGE_UP, up, sizeof(up));
+    snprintf(buf, cap, "%s    %s/%s page", base, dn, up);
+    return buf;
+}
+
 const char *hc_foot_of_view(int view)
 {
     static const int F[] = { HCF_MENU, HCF_BROWSE, HCF_EDIT, HCF_NET, HCF_SET };
@@ -324,9 +366,49 @@ namespace {
 BootCfg g_cfg;
 bool g_loaded, g_edited;
 HcPlatform g_plat;
+
+// T297 M2: a console line that belongs to the start log too (startlog.txt, on the SD card): the line without its "[host] " prefix
+static void hc_record(const char *line)
+{
+    if (g_plat.record) {
+        g_plat.record(!strncmp(line, "[host] ", 7) ? line + 7 : line);
+    }
+}
 int g_pic_sys = VID_SYS_PAL50;                  // what the picture is set to now (the screen's mirror of hostvideo's state)
 int g_pic_hdmi = -1;                            // -1: the screen was asked and nobody chose
 char g_text[BOOT_MAX * 260 + 128];
+char g_state[BOOTSTATE_MAX];                  // T290 D8: boot.state as last read or written ("" = none known to be on the flash)
+
+// T290 D8: the behaviour and the last record come from boot.state when it agrees with boot.cfg's direct=, otherwise direct= decides (bootstate_apply).
+void state_read()
+{
+    g_state[0] = 0;
+    char t[BOOTSTATE_MAX];
+    int n = g_plat.state_load ? g_plat.state_load(t, (int)sizeof(t) - 1) : -1;
+    if (n >= 0) {
+        t[n] = 0;
+        bootstate_apply(&g_cfg, t);
+        snprintf(g_state, sizeof(g_state), "%s", t);
+    }
+}
+
+// boot.state is written only when its text differs from what is on the flash: a change of the entries or of the picture touches boot.cfg alone.
+bool state_write()
+{
+    char t[BOOTSTATE_MAX];
+    int n = bootstate_format(&g_cfg, t, sizeof(t), true);
+    if (n < 0 || !g_plat.state_save) {
+        return n >= 0;
+    }
+    if (!strcmp(t, g_state)) {
+        return true;
+    }
+    if (!g_plat.state_save(t, n)) {
+        return false;
+    }
+    snprintf(g_state, sizeof(g_state), "%s", t);
+    return true;
+}
 
 void changed()
 {
@@ -353,6 +435,7 @@ void hc_cfg_clear(void)
     bootcfg_init(&g_cfg);
     g_loaded = false;
     g_edited = false;
+    g_state[0] = 0;
 }
 
 void hc_cfg_reset(const char *text)
@@ -361,6 +444,7 @@ void hc_cfg_reset(const char *text)
     if (text) {
         bootcfg_parse(&g_cfg, text);
     }
+    state_read();
     g_loaded = true;
 }
 
@@ -372,7 +456,7 @@ int hc_cfg_save(void)
     if (n < 0 || !g_plat.cfg_save || !g_plat.cfg_save(g_text, n)) {
         return HCR_SAVE_FAILED;
     }
-    return HCR_OK;
+    return state_write() ? HCR_OK : HCR_SAVE_FAILED;
 }
 
 bool hc_cfg_readback_ok(int i)
@@ -399,6 +483,7 @@ bool hc_cfg_try_load(int *save)
     }
     g_text[n] = 0;
     bootcfg_parse(&g_cfg, g_text);
+    state_read();
     g_loaded = true;
     changed();
     hv_av_apply(g_cfg.vid_av, g_cfg.vid_avcol);       // T265 P4: the stored A/V port setting goes to the host (its power-on value is RGB, Auto)
@@ -432,6 +517,14 @@ int hc_entry_defcfg(int i, const char *name)
         return HCR_REFUSED;
     }
     return hc_cfg_save();
+}
+
+void hc_last_follow(const char *from, const char *to)
+{
+    if (g_cfg.last_path[0] && g_cfg.last_cfg[0] && !strcmp(g_cfg.last_cfg, from) && strlen(to) <= CONFIG_NAME_MAX) {
+        snprintf(g_cfg.last_cfg, sizeof(g_cfg.last_cfg), "%s", to);
+        state_write();
+    }
 }
 
 static char g_start_cfg[CONFIG_NAME_MAX + 1];
@@ -492,10 +585,25 @@ int hc_entry_migrate(int i, StartFs &fs, bool fw)
     return r;
 }
 
-int hc_direct_toggle(void)
+int hc_boot_set(int boot)
 {
-    g_cfg.direct = !g_cfg.direct;
+    if (!bootcfg_set_boot(&g_cfg, boot)) {
+        return HCR_REFUSED;
+    }
     return hc_cfg_save();
+}
+
+int hc_boot_cycle(int dir)
+{
+    return hc_boot_set((g_cfg.boot + (dir < 0 ? BOOT_BEHAVIOURS - 1 : 1)) % BOOT_BEHAVIOURS);
+}
+
+// T290 D8: written only when the record differs from what boot.state holds (flash wear); a path that is no entry of the menu is not recorded.
+static void hc_last_record(const char *path, const char *cfgname)
+{
+    if (bootcfg_set_last(&g_cfg, path, cfgname)) {
+        state_write();                                                  // boot.state only: boot.cfg does not hold the record
+    }
 }
 
 void hc_av_set(int mode)
@@ -510,12 +618,6 @@ void hc_avcol_set(int col)
     g_cfg.vid_avcol = col == 1 || col == 2 ? col : 0;
     hc_cfg_save();
     hv_av_apply(g_cfg.vid_av, g_cfg.vid_avcol);
-}
-
-int hc_autostart(bool on, int secs)
-{
-    bootcfg_autostart(&g_cfg, on, secs);
-    return hc_cfg_save();
 }
 
 // ---- the settings that live in modules -------------------------------------------------------------------------------------------------------
@@ -551,6 +653,8 @@ void hc_ftp_set(bool on) { ftp_state_set(on); }
 
 // ---- the start sequence ----------------------------------------------------------------------------------------------------------------------
 #include "legacy.h"
+#include "faststart_rec.h"
+#include "blingled.h"
 
 namespace {
 bool g_start_busy;
@@ -585,8 +689,14 @@ const char *hc_start_sequence(const HcStartEntry &e, int mode, const HcStartHook
     char cfgname[CONFIG_NAME_MAX + 1];
     snprintf(cfgname, sizeof(cfgname), "%s", e.config && e.config[0] ? e.config : g_start_cfg);
     g_start_cfg[0] = 0;                                         // one-shot: a start that fails leaves nothing behind for the next one
+    char reccfg[CONFIG_NAME_MAX + 1];
+    snprintf(reccfg, sizeof(reccfg), "%s", cfgname);            // T290 D8: what boot behaviour Last starts with ("@<file>" for a patch: cfgname is cleared below)
     const bool safe = g_start_safe;                             // T224 D2: the same, for "Boot safe graphics mode"
     g_start_safe = false;
+    if (safe) {                                                 // T290 D8: safe mode is a one-off: Last records the core with its auto config, as a start by Auto does
+        int ei = hc_in_menu(e.path);
+        snprintf(reccfg, sizeof(reccfg), "%s", ei >= 0 ? g_cfg.e[ei].defcfg : "");
+    }
     StartGuard guard;
     if (!guard.own) {
         return HC_START_BUSY;
@@ -617,12 +727,26 @@ const char *hc_start_sequence(const HcStartEntry &e, int mode, const HcStartHook
     h.lap(h.ctx, NULL);
     if (e.full) {
         LegacyPlan plan;
-        // T115 D10: a menu entry was hashed once when it was added, so its start is a direct one: a scratch file whose stamp names this firmware is used as it is
-        // (no image check, no flash compare); only a new or changed file is copied
-        if (!legacy_stage(e.path, &plan, &why, h.progress, h.ctx, e.verify, !e.verify, patch ? ppath : NULL)) {
+        memset(&plan, 0, sizeof(plan));
+        // T297 D14: the stamp alone decides, for every start: a core whose stamp names it and whose two flash files have the stamp's lengths in one run of clusters is used
+        // as it is (nothing read from the SD card); anything else is copied once, hashed only when e.verify says it never was (a menu entry was hashed when it was added)
+        if (!legacy_stage(e.path, &plan, &why, h.progress, h.ctx, e.verify, patch ? ppath : NULL)) {
             return why;
         }
         out->staged = true;
+        if (g_plat.log) {                                       // T297 S7: one line per start, also for the direct boot
+            char ln[240];
+            if (plan.in_flash) {
+                snprintf(ln, sizeof(ln), "[host] staging: core in flash (checked %u ms), %u ms in all, largest free flash run %u KiB", (unsigned)plan.ms_check,
+                         (unsigned)plan.ms_total, (unsigned)((uint64_t)plan.free_run * plan.cluster / 1024));
+            } else {
+                snprintf(ln, sizeof(ln), "[host] staging: core copied to flash (SD read %u ms, bitstream %u ms, application %u ms), %u ms in all, largest free flash run %u KiB",
+                         (unsigned)plan.ms_read, (unsigned)plan.ms_bit, (unsigned)plan.ms_app, (unsigned)plan.ms_total,
+                         (unsigned)((uint64_t)plan.free_run * plan.cluster / 1024));
+            }
+            g_plat.log(ln);
+            hc_record(ln);
+        }
         if (direct) {
             if (h.progress(0, 0, NULL, h.ctx)) {                // the last moment the start can stop with nothing loaded
                 return CORE_ABORTED;
@@ -642,12 +766,17 @@ const char *hc_start_sequence(const HcStartEntry &e, int mode, const HcStartHook
                 return CORE_ABORTED;
             }
         }
-        if (!hc_lock_flash(&why)) {
-            return why;                                         // T152 D6: the flash could not be protected, the firmware is not started
-        }
-        hv_av_core();                                           // T259 D33: the A/V port follows the started core's raster again (std 0)
-        h.before_jump(h.ctx, true);
-        if (!cfw_is_name(e.path) && !patch) {   // T223 D4: the large core's application reads the choice from this file (the page of a .cfw start may not survive the bitstream change); written last, nothing can fail after it
+        // T290 D5/D7/D9, T297 D8: a large core (a stock firmware needs the boot ROM to configure it within a power-on's time or it does not see the keyboard board, #285; ours is started the same way)
+        // writes the start file, arms a one-shot record and has the ESP32 cycle the power (nothing returns when that works), menu start and direct start alike. When the record
+        // cannot be armed or the power cycle does not go out, the start goes on from here with legacy_jump. The host writes no persistent record. Before the flash lock: the
+        // record is a flash write.
+        // T290 review S6: the one-shot start never returns, so the start file of a converted vendor .cor (it carries the choice) is written before it
+        bool start_file_done = false;
+        auto write_start_file = [&]() {
+            if (start_file_done || cfw_is_name(e.path) || patch) {
+                return;
+            }
+            start_file_done = true;
             char text[STARTFILE_MAX];
             int tl = startfile_format(text, sizeof(text), e.path, cfgname, safe);
             bool ok = g_plat.start_file && tl > 0 && g_plat.start_file(e.path, text, tl);
@@ -656,7 +785,36 @@ const char *hc_start_sequence(const HcStartEntry &e, int mode, const HcStartHook
             if (g_plat.log) {
                 g_plat.log(ln);
             }
+        };
+        hc_last_record(e.path, reccfg);
+        // T297 D8: every large core (a stock firmware, ours too) starts by the one-shot record and the power cycle; the DFX cores never get here (they load through the ICAP)
+        {
+            const char *fw = "";
+            write_start_file();
+            if (g_plat.record_flush) {
+                g_plat.record_flush();                          // T297 M2: the power cycle wipes the RAM copy of the start log: it is on the SD card before the record is armed
+            }
+            if (!legacy_fast_oneshot(plan, &fw, h.progress, h.ctx)) {
+                if (g_plat.log) {
+                    char ln[200];
+                    snprintf(ln, sizeof(ln), "[host] fast start not possible, starting from here: %s", fw);
+                    g_plat.log(ln);
+                    hc_record(ln);
+                    if (g_plat.record_flush) {
+                        g_plat.record_flush();                  // the hand-over from here wipes nothing, but the log should be on the card before the jump
+                    }
+                }
+            }
         }
+        if (!plan.app_in_ram && !legacy_restage_app(e.path, &plan, &why, h.progress, h.ctx, patch ? ppath : NULL)) {
+            return why;                                         // the application of a core that is in the flash cannot be read from the SD card for the hand-over from here
+        }
+        if (!hc_lock_flash(&why)) {
+            return why;                                         // T152 D6: the flash could not be protected, the firmware is not started
+        }
+        hv_av_core();                                           // T259 D33: the A/V port follows the started core's raster again (std 0)
+        h.before_jump(h.ctx, true);
+        write_start_file();                     // T223 D4: the large core's application reads the choice from this file (the page of a .cfw start may not survive the bitstream change); written last, nothing can fail after it
         legacy_jump(&plan);
     }
     core_set_start_safe(safe);
@@ -695,7 +853,9 @@ const char *hc_start_sequence(const HcStartEntry &e, int mode, const HcStartHook
             return CORE_LOADED_NOT_STARTED;
         }
     }
+    hc_last_record(e.path, reccfg);
     hv_av_core();                                               // T259 D33
+    bling_led_enable();                                         // T290 D4: a core brings its own keyboard lighting; the chain is on before it starts, as it was before the host kept it dark
     h.before_jump(h.ctx, false);
     core_jump(&ci);
 }
@@ -737,7 +897,7 @@ EState probe_full(CorSource &s, CorInfo &ci, cfw_result_t *res = 0)
 {
     static CfwInfo cw;
     memset(&ci, 0, sizeof(ci));
-    cfw_result_t r = cfw_probe(s, CFW_IDCODE_XC7A50T, cw);
+    cfw_result_t r = cfw_probe(s, cfw_host_idcode(), cw);
     if (res) {
         *res = r;
     }
@@ -784,7 +944,7 @@ static bool bitsha_firmware(const char *path, char *out)
         return false;
     }
     static CfwInfo cw;
-    bool ok = cfw_probe(*s, CFW_IDCODE_XC7A50T, cw) == CFW_OK && txp_sha_range(*s, cw.bit_off, cw.bit_len, out);
+    bool ok = cfw_probe(*s, cfw_host_idcode(), cw) == CFW_OK && txp_sha_range(*s, cw.bit_off, cw.bit_len, out);
     delete s;
     return ok;
 }
@@ -808,6 +968,12 @@ bool hc_bitsha_file(const char *path, char out[65])
 {
     out[0] = 0;
     return cfw_is_name(path) ? bitsha_firmware(path, out) : bitsha_large(path, out);
+}
+
+bool hc_entry_hashed(const BootEntry *e)
+{
+    FileStat st;
+    return e && g_plat.fs && startcheck_firmware(*e, *g_plat.fs, st) == EC_OK;
 }
 
 bool hc_bitsha_now(const char *path, char out[65])
@@ -946,14 +1112,14 @@ void hc_lazy_mark(int i)
     }
 }
 
-// T223 D2: only the rows on screen are read; the default and the selected row always are (the countdown and the start wait for them).
+// T223 D2: only the rows on screen are read; the default and the selected row are read first.
 static int g_win_first = 0, g_win_n = BOOT_MAX;
 void hc_lazy_window(int first, int n) { g_win_first = first; g_win_n = n; }
 
 int hc_lazy_next(int sel_hint)
 {
     if (g_cfg.def >= 0 && g_cfg.def < g_cfg.n && g_pend[g_cfg.def]) {
-        return g_cfg.def;                              // the default first: the countdown waits for nothing else
+        return g_cfg.def;                              // the default first: nothing else is looked at before it
     }
     if (sel_hint >= 0 && sel_hint < g_cfg.n && g_pend[sel_hint]) {
         return sel_hint;
@@ -1119,49 +1285,3 @@ void hc_lazy_icon_done(int i)
         g_pend[i] = 0;
     }
 }
-
-// ---- the countdown ---------------------------------------------------------------------------------------------------------------------------
-namespace {
-bool g_cd_run, g_cd_dead;
-uint32_t g_cd_end, g_boot_ms;
-}  // namespace
-
-void hc_countdown_boot(uint32_t now) { g_boot_ms = now; }
-
-int hc_countdown_tick(uint32_t t)
-{
-    int r = 0;
-    if (!g_cd_dead && !g_cd_run && g_cfg.countdown > 0 && hc_startable(g_cfg.def)) {
-        g_cd_run = true;                                // the countdown begins once the default can be started
-        g_cd_end = t + g_cfg.countdown * 1000;
-        r |= HCC_BEGAN;
-        char b[120];
-        snprintf(b, sizeof(b), "[host] countdown %d s for %s", g_cfg.countdown, g_cfg.e[g_cfg.def].name);
-        say(b);
-    }
-    if (!g_cd_dead && !g_cd_run && (g_cfg.countdown == 0 || g_cfg.def < 0 || t - g_boot_ms > HC_BOOT_WAIT_MS)) {
-        g_cd_dead = true;
-        r |= HCC_GAVE_UP;
-    }
-    if (g_cd_run && (int32_t)(g_cd_end - t) <= 0) {
-        g_cd_run = false;
-        g_cd_dead = true;
-        r |= HCC_EXPIRED;
-    }
-    return r;
-}
-
-void hc_countdown_stop(void)
-{
-    if (g_cd_run || !g_cd_dead) {
-        say("[host] countdown stopped");
-    }
-    g_cd_run = false;
-    g_cd_dead = true;
-}
-
-void hc_countdown_give_up(void) { g_cd_dead = true; }
-bool hc_cd_running(void) { return g_cd_run; }
-bool hc_cd_dead(void) { return g_cd_dead; }
-int hc_cd_left_ms(uint32_t now) { return (int32_t)(g_cd_end - now); }
-void hc_cd_set(bool run, bool dead, uint32_t end_ms) { g_cd_run = run; g_cd_dead = dead; g_cd_end = end_ms; }

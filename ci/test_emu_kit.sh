@@ -9,11 +9,10 @@ fail() { echo "FAIL: $*"; exit 1; }
 mkdir -p "$W/bin" "$W/roms"
 cat > "$W/bin/ue2emu" <<'EOS'
 #!/usr/bin/env bash
-# the kit's run line: the machine of tests/hostapp/emu_host.sh (--board c64u --trx-io=on, no --caps), the C64 ROMs before boot, a script
+# the kit's run line: the machine of tests/hostapp/emu_host.sh (--board c64u --caps 24E40226 --trx-io=on: our host gateware's 50T word), the C64 ROMs before boot, a script
 a=" $* "
 [ -z "${FAKE_CALLS:-}" ] || echo "$*" >> "$FAKE_CALLS"
-case "$a" in *" --caps "*) echo "the kit sets --caps: $*" >&2; exit 3 ;; esac
-for w in " run " " --board c64u " " --trx-io=on " " --c64-roms "; do case "$a" in *"$w"*) ;; *) echo "bad ue2emu line, no$w: $*" >&2; exit 3 ;; esac; done
+for w in " run " " --board c64u " " --caps 24E40226 " " --trx-io=on " " --c64-roms "; do case "$a" in *"$w"*) ;; *) echo "bad ue2emu line, no$w: $*" >&2; exit 3 ;; esac; done
 fw="" fl="" roms="" ctl=""
 while [ $# -gt 0 ]; do case "$1" in --firmware) fw="$2" ;; --flash) fl="$2" ;; --roms) roms="$2" ;; --script) ctl="$2" ;; esac; shift; done
 [ -f "$fw" ] && [ -d "$roms" ] && [ -f "$ctl" ] && [ -n "$fl" ] || exit 4

@@ -4,7 +4,7 @@
 // this project.
 //
 // Towards the Minimig the interface is the one the MCU's sd_card.v had (nanomig.v sdc_*): the requests sdc_rd /
-// sdc_wr (drives 0-3 floppy, 4-5 IDE) with sdc_sector are held until sdc_busy, the sector comes as 512 strobed
+// sdc_wr (drives 0-3 floppy, 4-6 IDE: HD0 HD1 HD2) with sdc_sector are held until sdc_busy, the sector comes as 512 strobed
 // bytes (sdc_byte_in_*) or is fetched byte by byte by sdc_byte_addr / sdc_byte_out_data, sdc_done ends it.
 // Everything on this side moves on ce28 like the chipset.
 //
@@ -17,7 +17,7 @@ module amiga_sdc #(
     parameter [26:0] ADF_W = 27'h0480000,           // 0x900000 / 2
     parameter [26:0] ADF_STRIDE_W = 27'h070000,     // 0xE0000 / 2
     parameter [26:0] STAGE_W = 27'h0640000,         // 0xC80000 / 2
-    // T102 D1: hdf_size0/1 are 512-byte sectors (1) instead of bytes (0). Sectors reach 2 TiB through the same 32 bits, and
+    // T102 D1: hdf_size0/1/2 are 512-byte sectors (1) instead of bytes (0). Sectors reach 2 TiB through the same 32 bits, and
     // total_sectors in nanomig.v takes sdc_img_size[40:9] already; the request LBA (mb_req_lba) was always in sectors.
     parameter integer HDF_SECT = 0
 ) (
@@ -40,17 +40,18 @@ module amiga_sdc #(
     // the application's mount registers (quasi static, via amiga_regs)
     input  wire [3:0]   adf_mount_tgl,              // toggles: re-announce drive d (present = adf_present[d])
     input  wire [3:0]   adf_present,
-    input  wire [1:0]   hdf_mount_tgl,
-    input  wire [1:0]   hdf_present,
+    input  wire [2:0]   hdf_mount_tgl,
+    input  wire [2:0]   hdf_present,
     input  wire [31:0]  hdf_size0,                  // image bytes
     input  wire [31:0]  hdf_size1,
+    input  wire [31:0]  hdf_size2,
     // dirty log of floppy sector writes: {drive[1:0], track[7:0]}
     output reg          dirty_wr = 1'b0,
     output reg  [9:0]   dirty_val = 10'd0,
     // HDF mailbox
     output reg          mb_req_tgl = 1'b0,          // a request is posted
     output reg          mb_req_we = 1'b0,
-    output reg          mb_req_drv = 1'b0,
+    output reg  [1:0]   mb_req_drv = 2'd0,          // the hard disk: slot - 4 (HD0..HD2)
     output reg  [31:0]  mb_req_lba = 32'd0,
     input  wire         mb_done_tgl,                // the application finished it (staging holds / has taken the sector)
     output wire         busy_o,
@@ -115,8 +116,8 @@ module amiga_sdc #(
     wire md_ev = md_s[2] ^ md_s[1];
 
     reg [3:0] adf_tgl_seen = 4'd0;
-    reg [1:0] hdf_tgl_seen = 2'd0;
-    reg [5:0] mnt_pend = 6'd0;                          // MOUNT writes seen, not announced yet: ADF 3..0, HDF 5..4
+    reg [2:0] hdf_tgl_seen = 3'd0;
+    reg [6:0] mnt_pend = 7'd0;                          // MOUNT writes seen, not announced yet: ADF 3..0, HDF 6..4
     reg md_seen = 1'b0;
     reg md_clear = 1'b0;
     always @(posedge sys_clk) if (md_ev) md_seen <= 1'b1; else if (md_clear) md_seen <= 1'b0;
@@ -138,13 +139,13 @@ module amiga_sdc #(
     reg [5:0]   wburst = 6'd0;
     assign busy_o = (s != S_IDLE);
 
-    function [2:0] first(input [5:0] v);
-        first = v[0] ? 3'd0 : v[1] ? 3'd1 : v[2] ? 3'd2 : v[3] ? 3'd3 : v[4] ? 3'd4 : 3'd5;
+    function [2:0] first(input [6:0] v);
+        first = v[0] ? 3'd0 : v[1] ? 3'd1 : v[2] ? 3'd2 : v[3] ? 3'd3 : v[4] ? 3'd4 : v[5] ? 3'd5 : 3'd6;
     endfunction
     wire [26:0] sec_base_w = WIN_W + (drv[2] ? STAGE_W :
                              (ADF_W + ({24'd0, drv} * ADF_STRIDE_W) + {lba[18:0], 8'd0}));
-    wire        any_rd = |sdc_rd[5:0];
-    wire        any_wr = |sdc_wr[5:0];
+    wire        any_rd = |sdc_rd[6:0];
+    wire        any_wr = |sdc_wr[6:0];
 
     always @(posedge sys_clk) begin
         cq_wr <= 1'b0; rq_rd <= 1'b0; dirty_wr <= 1'b0; md_clear <= 1'b0;
@@ -158,20 +159,20 @@ module amiga_sdc #(
                 integer i;
                 reg found;
                 found = 1'b0;
-                for (i = 0; i < 6; i = i + 1)
+                for (i = 0; i < 7; i = i + 1)
                     if (mnt_pend[i] && !found) begin
                         found = 1'b1;
                         mnt_pend[i] <= 1'b0;
                         sdc_img_mounted[i] <= 1'b1;
                         if (i < 4) sdc_img_size <= adf_present[i] ? 64'd901120 : 64'd0;
-                        else sdc_img_size <= !hdf_present[i - 4] ? 64'd0 : HDF_SECT != 0 ? {23'd0, (i == 4) ? hdf_size0 : hdf_size1, 9'd0}
-                                                                         : {32'd0, (i == 4) ? hdf_size0 : hdf_size1};
+                        else sdc_img_size <= !hdf_present[i - 4] ? 64'd0 : HDF_SECT != 0 ? {23'd0, (i == 4) ? hdf_size0 : (i == 5) ? hdf_size1 : hdf_size2, 9'd0}
+                                                                         : {32'd0, (i == 4) ? hdf_size0 : (i == 5) ? hdf_size1 : hdf_size2};
                     end
             end
             case (s)
             S_IDLE: if ((any_rd || any_wr) && !drn) begin
                 is_wr <= ~any_rd;
-                drv <= any_rd ? first(sdc_rd[5:0]) : first(sdc_wr[5:0]);
+                drv <= any_rd ? first(sdc_rd[6:0]) : first(sdc_wr[6:0]);
                 lba <= sdc_sector;
                 sdc_busy <= 1'b1; wait_c <= 4'd0; s <= S_ACC;
             end
@@ -183,7 +184,7 @@ module amiga_sdc #(
                     if (is_wr) s <= S_WR_COLLECT;
                     else if (drv[2]) begin
                         // hard disk read: the application puts the sector into the staging area first
-                        mb_req_we <= 1'b0; mb_req_drv <= drv[0]; mb_req_lba <= lba; mb_req_tgl <= ~mb_req_tgl;
+                        mb_req_we <= 1'b0; mb_req_drv <= drv[1:0]; mb_req_lba <= lba; mb_req_tgl <= ~mb_req_tgl;
                         md_clear <= 1'b1; s <= S_MBOX_WAIT;
                     end else s <= S_RD_ISSUE;
                 end
@@ -234,7 +235,7 @@ module amiga_sdc #(
                 if (wait_c != 4'd15) wait_c <= wait_c + 4'd1;
                 else if (idle_s[1] && !cq_wr) begin
                     if (drv[2]) begin
-                        mb_req_we <= 1'b1; mb_req_drv <= drv[0]; mb_req_lba <= lba; mb_req_tgl <= ~mb_req_tgl;
+                        mb_req_we <= 1'b1; mb_req_drv <= drv[1:0]; mb_req_lba <= lba; mb_req_tgl <= ~mb_req_tgl;
                         md_clear <= 1'b1; s <= S_MBOX_WAIT;
                     end else begin
                         dirty_wr <= 1'b1; dirty_val <= {drv[1:0], 8'(lba / 32'd11)};
@@ -264,7 +265,7 @@ module amiga_sdc #(
             integer j;
             for (j = 0; j < 4; j = j + 1)
                 if (adf_mount_tgl[j] != adf_tgl_seen[j]) begin adf_tgl_seen[j] <= adf_mount_tgl[j]; mnt_pend[j] <= 1'b1; end
-            for (j = 0; j < 2; j = j + 1)
+            for (j = 0; j < 3; j = j + 1)
                 if (hdf_mount_tgl[j] != hdf_tgl_seen[j]) begin hdf_tgl_seen[j] <= hdf_mount_tgl[j]; mnt_pend[4 + j] <= 1'b1; end
         end
     end

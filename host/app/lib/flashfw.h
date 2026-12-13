@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include "cor.h"
 #include "sha256.h"
+#include "faststart_rec.h"
 
 class Flash;
 
@@ -117,6 +118,17 @@ bool fw_write_record(Flash *fl, uint32_t len, uint32_t crc, FwWriteResult *res);
 bool fw_recovery_equals(Flash *fl, const uint8_t *img, uint32_t len);
 // Writes it at FW_RECOVERY_ADDR: header sector last, every page read back, the rest of the slot erased. len at most FW_RECOVERY_SLOT.
 bool fw_write_recovery(Flash *fl, const uint8_t *img, uint32_t len, FwWriteResult *res);
+// ---- T290: the fast-start record (faststart_rec.h) in the second half of the guard record's sector, FSR_ADDR..FSR_ADDR+0x7FF.
+// Nothing but this code writes it (and the boot ROM, which programs the used word of a one-shot: bits only go to 0). The guard's 16 bytes
+// at FW_RECORD_ADDR share the sector, so every erase here writes the first half back (whatever it holds, only pages that are not blank).
+// Reads FSR_MAX bytes of the record place into buf (cap at least FSR_MAX).
+bool fw_read_faststart(Flash *fl, uint8_t *buf, uint32_t cap);
+// Makes the record place hold rec[0, len): nothing is done when it already does; a blank place is only programmed; otherwise the sector
+// is erased and the first half restored. Read back. false: *res says why (started = an erase was issued: the guard's record may be missing until it is rewritten).
+bool fw_write_faststart(Flash *fl, const uint8_t *rec, uint32_t len, FwWriteResult *res);
+// Removes the record (the sector is erased and the first half restored) unless the place is blank already. res->erases says whether anything was erased.
+bool fw_clear_faststart(Flash *fl, FwWriteResult *res);
+
 // The application as the flash holds it: its record is read, checked as fw_image_seal_parts does, the CRC-32 of the whole image is made while it is read.
 // *len is the image length (record + data padded to 4, the number the guard's record keeps). false: nothing valid there.
 bool fw_flash_app_crc(Flash *fl, uint32_t *len, uint32_t *crc);

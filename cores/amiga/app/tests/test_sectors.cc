@@ -108,7 +108,16 @@ int main()
         OpIn m0[2] = { in_str("path", "/usb0/a.hdf"), in_int("unit", 0) }, m1[2] = { in_str("path", "/usb0/b.hdf"), in_int("unit", 1) };
         CHECK_EQ(ops_call(&r.c, "sectors.mount", m0, 2, &res), 0);
         CHECK_EQ(ops_call(&r.c, "sectors.mount", m1, 2, &res), 0);
-        OpIn bad[2] = { in_str("path", "/usb0/a.hdf"), in_int("unit", 2) };
+        // T295: the third unit (HD2): its own registers (+16 / +20), the unit field of the mailbox status is bits 3:2
+        std::vector<uint8_t> pc = sector_pattern(3);
+        fs.put("/usb0/c.hdf", std::vector<uint8_t>(1 << 20, 0));
+        memcpy(&fs.files["/usb0/c.hdf"][512 * 5], pc.data(), 512);
+        OpIn m2[2] = { in_str("path", "/usb0/c.hdf"), in_int("unit", 2) };
+        CHECK_EQ(ops_call(&r.c, "sectors.mount", m2, 2, &res), 0);
+        CHECK_EQ(r.io.regs[AM_HDF_MOUNT + 16], 1);
+        for (int i = 0; i < 4; i++) CHECK_EQ(r.io.regs[AM_HDF_MOUNT + 16 + 4 + i], ((1 << 20) / 512 >> (8 * i)) & 0xFF);
+        CHECK_STR(ops_state(&r.c, "amiga.hd2.image"), "c.hdf");
+        OpIn bad[2] = { in_str("path", "/usb0/a.hdf"), in_int("unit", 3) };
         CHECK(ops_call(&r.c, "sectors.mount", bad, 2, &res) != 0);
         CHECK(sec_mount(&r.c, 0, "/usb0/tiny.hdf", msg, sizeof(msg)) != 0);
         CHECK(strstr(msg, "smaller than one sector") != 0);
@@ -118,6 +127,12 @@ int main()
         CHECK(!memcmp(&r.io.ddr[STAGE], pa.data(), 512));
         serve(r, 1, false, 5);                                        // the unit bit of the mailbox picks the file
         CHECK(!memcmp(&r.io.ddr[STAGE], pb.data(), 512));
+        serve(r, 2, false, 5);                                        // unit 2 = status bits 3:2 = 2: neither unit 0 nor unit 1
+        CHECK(!memcmp(&r.io.ddr[STAGE], pc.data(), 512));
+        std::vector<uint8_t> wc = sector_pattern(0x77);
+        memcpy(&r.io.ddr[STAGE], wc.data(), 512);
+        serve(r, 2, true, 9);
+        CHECK(!memcmp(&fs.files["/usb0/c.hdf"][512 * 9], wc.data(), 512) && !memcmp(&fs.files["/usb0/a.hdf"][512 * 9], std::vector<uint8_t>(512, 0).data(), 512));
         // an empty mailbox serves nothing; a request for a unit nobody mounted is answered with zeros
         CHECK_EQ(sec_service(&r.c, 16), 0);
         OpIn ej = in_int("unit", 1);

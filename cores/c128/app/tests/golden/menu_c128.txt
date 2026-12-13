@@ -3,7 +3,7 @@ area F1 Home
   tab 1 Home
     task Reset (closes the menu)
     task Reload ROMs, reset (closes the menu)
-    media Drive A:
+    media Drive {Drive Bus ID}:
     fixed Save as config...
     fixed Load config...
   tab 0 Drive (a page)

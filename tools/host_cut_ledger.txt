@@ -3,6 +3,7 @@
 # T192.2 P2 jobs (update, restore, convert, format, inspect, files, WiFi are cut). The start sequence (P3) is behind host_core (hc_start_sequence).
 
 core_cfg_save hostfs_save   # the core's platform glue (host_core.h HcPlatform): where boot.cfg is written; stays
+core_state_save hostfs_save   # the core platform glue (host_core.h HcPlatform, T290 D8): where Flash:/trx/boot.state is written; stays
 ue_report hostreport_write   # the board's report writer (a file on SD/USB): the screen hands it the snapshot
 snap_step hostfs_save   # the menu picture (T146; T229 encodes it in slices, snap_step writes it) is a view concern: stays
 core_start_file hostfs_save   # the core platform glue (host_core.h HcPlatform, T223 D4): where trx64-start.txt is written for a large core; stays

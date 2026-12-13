@@ -16,7 +16,8 @@ static bool is_new = false;             // the file did not exist when it was re
 static bool unavailable = false;        // the file could not be read although it may exist: nothing is taken over, nothing is written
 static char sec[SECTION_MAX];
 
-static const ConfigBackend backend = { hostcfg_load, hostcfg_save };
+static void backend_save(ConfigStore *s) { hostcfg_save(s); }   // ConfigStore::write has no answer; hostcfg_save's caller may want one (T294 S1)
+static const ConfigBackend backend = { hostcfg_load, backend_save };
 
 void hostcfg_install(const HostCfgIo *i)
 {
@@ -145,15 +146,27 @@ static void clean(char *v)
     }
 }
 
-void hostcfg_save(ConfigStore *s)
+bool hostcfg_available(void)
+{
+    ensure_loaded();
+    return io && !unavailable;
+}
+
+bool hostcfg_is_new(void)
+{
+    ensure_loaded();
+    return io && is_new;
+}
+
+bool hostcfg_save(ConfigStore *s)
 {
     ensure_loaded();
     if (unavailable || !io) {
-        return;
+        return false;
     }
     int n = 0;
     if (!cfgfile_begin(sec, SECTION_MAX, &n, s->get_store_name())) {
-        return;
+        return false;
     }
     for (int i = 0; i < s->items.get_elements(); i++) {
         ConfigItem *it = s->items[i];
@@ -188,7 +201,7 @@ void hostcfg_save(ConfigStore *s)
         }
         if (!ok) {
             printf("host.cfg: section '%s' does not fit, not saved\n", s->get_store_name());
-            return;
+            return false;
         }
     }
     cfgfile_end(sec, SECTION_MAX, &n);
@@ -197,7 +210,7 @@ void hostcfg_save(ConfigStore *s)
     if (find_section(text, text_len, s->get_store_name(), &a, &b)) {
         if (text_len - (b - a) + n >= HOSTCFG_MAX) {
             printf("host.cfg: full, section '%s' not saved\n", s->get_store_name());
-            return;
+            return false;
         }
         memmove(text + a + n, text + b, text_len - b);
         memcpy(text + a, sec, n);
@@ -205,7 +218,7 @@ void hostcfg_save(ConfigStore *s)
     } else {
         if (text_len + 1 + n >= HOSTCFG_MAX) {
             printf("host.cfg: full, section '%s' not saved\n", s->get_store_name());
-            return;
+            return false;
         }
         if (text_len > 0 && text[text_len - 1] != '\n') {
             text[text_len++] = '\n';
@@ -216,7 +229,8 @@ void hostcfg_save(ConfigStore *s)
     text[text_len] = 0;
     if (!io->write(text, text_len)) {
         printf("host.cfg: write failed\n");
-    } else {
-        printf("host.cfg: '%s' saved, %d bytes in the file\n", s->get_store_name(), text_len);
+        return false;
     }
+    printf("host.cfg: '%s' saved, %d bytes in the file\n", s->get_store_name(), text_len);
+    return true;
 }

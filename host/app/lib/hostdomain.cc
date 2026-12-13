@@ -303,6 +303,9 @@ const char *owner()
     if (g_m->picture_pending()) {
         return "picture";
     }
+    if (g_m->find_open()) {
+        return "search";                           // T192.4: the overlay owns every key; an intent of a remote client is refused with the reason (do_op, do_open, do_key)
+    }
     if (g_waiting && (g_dlg.kind == DK_PAGE || g_dlg.kind == DK_ENTRY)) {
         return "dialog";                           // a pick list is rows to select and activate: the menu's own kind of screen
     }
@@ -601,9 +604,6 @@ public:
         }
         w.kb("bad", g_flow_bad);
         w.close('}');
-        if (g_m->text("countdown", tmp, sizeof(tmp))) {
-            w.ks("countdown", tmp);
-        }
         w.kb("picture_pending", g_m->picture_pending());
         // a header: what the chips say
         w.kopen("header", '{');
@@ -940,7 +940,7 @@ public:
         }
         const char *own = owner();
         bool free_action = (a->flags & HAF_GLOBAL) || !strcmp(a->name, "back") || !strncmp(a->name, "cursor.", 7);
-        if (strcmp(own, "menu") && !free_action) {
+        if (strcmp(own, "menu") && (!free_action || !strcmp(own, "search"))) {
             r->r = UR_BLOCKED;
             snprintf(r->why, sizeof(r->why), "the keys belong to %s now", own);
             return;

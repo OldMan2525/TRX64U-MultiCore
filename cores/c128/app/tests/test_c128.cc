@@ -68,7 +68,13 @@ struct C128Io : FakeIo {
     struct Dw { uint32_t off, n; };
     std::vector<Dw> dw;
     DriveModel dm;                        // drive A as the cbm1541 library sees it (the drive ROM area, the type register)
-    void drv_wr(uint32_t off, uint8_t v) { dm.wr(off, v); }
+    struct DrvReset { uint8_t v; bool held, stopped; };
+    std::vector<DrvReset> drv_resets;     // T170 F1: each write of the drive's reset register, with the machine's reset line and C64_STOP at that moment
+    void drv_wr(uint32_t off, uint8_t v)
+    {
+        if (off == 1) drv_resets.push_back({ v, in_reset, stopped });
+        dm.wr(off, v);
+    }
     bool drv_present() { return dm.present; }
     uint8_t drv_rd(uint32_t off) { return dm.rd(off); }
     void ddr_abs_write(uint32_t addr, const void *p, uint32_t n) { dm.abs_write(addr, p, n); }
@@ -805,7 +811,7 @@ int main()
         CHECK(desc_has_capability(&c128_desc, "iec"));
         CHECK(desc_has_capability(&c128_desc, "iec_trace"));    // T170: the report reads the bus trace page only for this
         CHECK_EQ(c128_desc.nmedia, 1);
-        CHECK_STR(c128_desc.media[0].name, "Drive A:");
+        CHECK_STR(c128_desc.media[0].name, "Drive {Drive Bus ID}:");
         CHECK_STR(c128_desc.roms[0].put_op, "c128.put_rom");
         CHECK_EQ(c128_desc.roms[0].sizes[0], T_ROM_BYTES);
         CHECK(c128_desc.roms[0].required);
@@ -1950,6 +1956,48 @@ int main()
         CHECK(family_is_pal());
         picture_confirm_key();
         g_gw_io = 0;
+    }
+
+    // ---- T170 F1 (#278, board 2026-12-10): a .d64 in the 1571, a program has left drive A in its own code, then a reset from the menu (the menu holds the machine with
+    // C64_STOP, so the drive stands still: its gateware never takes the machine's reset) and a .d71 mounted: LOAD"$",8 hung until "Reload ROMs, reset". The hold of
+    // every reset now pulses the drive's own reset (b0 of its reset register) while the machine is held and stopped, then gives the register back (6: resets with
+    // the machine, stands still in the menu). A drive that does not reset with the machine gets no pulse.
+    {
+        Rig r;
+        r.io.dm.multi = true;
+        r.io.dm.has1571 = true;
+        r.image();
+        r.fs.put("/usb0/roms/c128/1541.rom", pattern(5, 32768));
+        r.fs.put("/usb0/roms/c128/1571.rom", pattern(9, 32768));
+        r.fs.put("/usb0/t.d64", Bytes(174848, 0));
+        r.fs.put("/usb0/t.d71", Bytes(349696, 0));
+        CHECK(r.boot());
+        CHECK_STR(ops_state(&r.c, "hw.drive_a"), "1571");
+        OpIn m64[3] = { in_str("slot", "iec:drive_a"), in_str("path", "/usb0/t.d64"), in_str("mode", "rw") };
+        CHECK_EQ(ops_call(&r.c, "drive.mount", m64, 3, &res), OPE_OK);
+        char msg[160];
+        auto reset_in_menu = [&]() {
+            r.io.stop(true);                                  // Freeze::enter: the menu is open
+            r.io.drv_resets.clear();
+            int roms = r.io.dm.abs_writes;
+            CHECK(boot_cold_reset(&r.c, msg, sizeof(msg)) == 0);
+            CHECK_EQ(r.io.dm.abs_writes, roms);               // a plain reset: no ROM went into the drive again (that would reset it too)
+            r.io.stop(false);                                 // the menu closes
+            bool pulsed = false;
+            for (const C128Io::DrvReset &w : r.io.drv_resets) {
+                if ((w.v & 1) && w.held && w.stopped) pulsed = true;
+            }
+            return pulsed;
+        };
+        CHECK(reset_in_menu());
+        CHECK(!r.io.drv_resets.empty() && r.io.drv_resets.back().v == 6);
+        OpIn m71[3] = { in_str("slot", "iec:drive_a"), in_str("path", "/usb0/t.d71"), in_str("mode", "rw") };
+        CHECK_EQ(ops_call(&r.c, "drive.mount", m71, 3, &res), OPE_OK);
+        CHECK_STR(ops_state(&r.c, "hw.drive_a"), "1571");
+        CHECK_STR(ops_state(&r.c, "drive.drive_a.image"), "t.d71");
+        ((CbmDrive *)r.c.drive)->set_reset_with_c64(false);
+        CHECK(!reset_in_menu());
+        delete (CbmDrive *)r.c.drive; r.c.drive = 0;
     }
 
     DONE("test_c128");

@@ -27,7 +27,7 @@ P="$out/browse-$N"
   for ((i = 0; i < 3; i++)); do printf 'key down\nwait 200\n'; done
   printf 'wait 500\npng %s-4-cursor-end.png\nquit\n' "$P"; } > "$w/flow.ctl"
 cp "$kit/flash.bin" "$out/flash.bin"
-( cd "$w" && nice -n 15 timeout 600 "$UE2EMU" run --board c64u --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
+( cd "$w" && nice -n 15 timeout 600 "$UE2EMU" run --board c64u --caps 24E40226 --trx-io=on --icap --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
     --roms "$kit/roms" --flash "$out/flash.bin" --usb-dir "$w/stick" --usb-dir-work "$w/usbwork" --headless --speed max ${EMU_SCREEN:+--screen $EMU_SCREEN} --script "$w/flow.ctl" \
     --max-seconds 500 > "$out/browse-$N.log" 2>&1 )
 rc=$?

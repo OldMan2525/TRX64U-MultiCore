@@ -402,6 +402,8 @@ static struct {
     bool active, fresh, end;
     uint32_t t0;
     int prev_sys, prev_hdmi, prev_value;
+    bool restore;                                  // T294 review SF1: the value before was the fallback start's override (picture_safe): the timeout puts `prior` back
+    Settings::Prior prior;                         // what the Picture item held before the person's set() (Settings::take_prior)
     int new_sys, new_hdmi;
     Settings *st;                                  // T288 D5: the core's settings, where a kept hint question stores the screen
     int hint_hz;                                   // T288 D2: 50 or 60 when the screen's EDID names no row of the family the new mode runs, else 0; fixed when the question opens
@@ -620,6 +622,11 @@ void picture_apply(CoreCtx *c, int value)
     int now = current_hdmi(c), nsys = current_sys();
     Pick p = target(c, value, now);
     bool changed = false;
+    // T294 review SF1: set() cleared an override before this apply, so g_last_value alone cannot say the value before was the start's override; what the item
+    // held is taken here, at every apply, so a later apply without a set() never finds an old one
+    const int pidx = picture_index(c->desc);
+    Settings::Prior prior = { -1, -1, false };
+    const bool had = pidx >= 0 && c->settings && c->settings->take_prior(pidx, &prior);
     if (p.hdmi >= 0 && (p.hdmi != now || (g_gw && p.sys != nsys))) {
         printf("[core] picture: %s (%s)\n", video_hdmi_name(p.hdmi), value < PIC_DEFAULT_ROWS ? "default" : "chosen");
         if (!apply_mode(p.sys, p.hdmi)) {
@@ -648,6 +655,8 @@ void picture_apply(CoreCtx *c, int value)
         g_cf.prev_sys = nsys;
         g_cf.prev_hdmi = now;
         g_cf.prev_value = g_last_value;
+        g_cf.restore = had && prior.ovr >= 0;
+        g_cf.prior = prior;
         g_cf.new_sys = p.sys;
         g_cf.new_hdmi = p.hdmi;
         g_cf.hint_hz = hint_hz_for(p.sys);
@@ -926,8 +935,10 @@ int picture_service(CoreCtx *c)
             c->video->set_mode(g_cf.prev_hdmi, g_cf.prev_sys);
         }
         int pidx = picture_index(c->desc);
-        if (pidx >= 0 && c->settings) {
-            c->settings->set(pidx, g_cf.prev_value);
+        if (pidx >= 0 && c->settings && g_cf.restore) {
+            c->settings->restore(pidx, g_cf.prior);    // T294 review SF1: the value before was the fallback start's override: it is in force again and the .cfg gets its saved line back, never the override (D8)
+        } else if (pidx >= 0 && c->settings && c->settings->value(pidx) != g_cf.prev_value) {
+            c->settings->set(pidx, g_cf.prev_value);  // the person's choice goes back; a question of the start (T288 D5) changed no value, so nothing is written (T294 D8)
         }
         g_last_value = g_cf.prev_value;
         char t[48];

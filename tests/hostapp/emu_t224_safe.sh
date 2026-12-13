@@ -24,7 +24,7 @@ P="$out/safe-$scr"
  printf 'key return\nwait 30000\npng %s-core.png\nhold ctrl\nwait 300\nrestore\nwait 300\nrelease ctrl\nwait 2000\npng %s-core-menu.png\nquit\n' "$P" "$P"
 } > "$w/flow.ctl"
 cp "$kit/flash.bin" "$out/safe-flash.bin"
-( cd "$w" && nice -n 15 timeout 420 "$UE2EMU" run --board c64u --trx-io=on --icap --screen "$scr" --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
+( cd "$w" && nice -n 15 timeout 420 "$UE2EMU" run --board c64u --caps 24E40226 --trx-io=on --icap --screen "$scr" --cor-dir "$w/cors" --core-dir "$w/profiles" --firmware "$img/hostapp_emu.elf" \
     --roms "$kit/roms" --flash "$out/safe-flash.bin" --usb-dir "$w/stick" --usb-dir-work "$w/usbwork" --headless --speed max --script "$w/flow.ctl" --max-seconds 380 > "$out/safe-$scr.log" 2>&1 )
 rc=$?
 cfg_after="$(cat "$w/usbwork/cores/vc20/vc20.cfg" 2>/dev/null || cat "$w/stick/cores/vc20/vc20.cfg" 2>/dev/null)"

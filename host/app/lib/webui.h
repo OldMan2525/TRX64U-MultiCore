@@ -27,7 +27,7 @@ struct WebSnapshot {
     int vid_sys, vid_hdmi;
     unsigned vid_mask;                      // T164: the table rows the screen names (edid.h); the page lists only those
     int vid_def;                            // the stored choice, -1 = from the screen
-    int countdown, def;
+    int def;
     int n;                                  // menu entries
     char name[BOOT_MAX][WEB_NAME_MAX];
     char path[BOOT_MAX][WEB_PATH_MAX];
@@ -37,7 +37,7 @@ struct WebSnapshot {
     // T162: what the bug report reads besides the above (written by the UI task with the rest, so the report from the menu and the one from
     // REST are made of the same facts)
     char app_date[32], board[32];
-    int direct, autostart_s, lib_attempt;
+    int boot, lib_attempt;                  // T290 D8: boot behaviour BOOT_AUTO / BOOT_LAST / BOOT_MENU
     unsigned size[BOOT_MAX];                // the bundle's size when it was added (0 = unknown)
     char hash[BOOT_MAX][65];                // ... and its SHA-256 as boot.cfg keeps it
     char cfgtext[512];                      // the host settings as the store writes them, without the core= lines
@@ -45,15 +45,15 @@ struct WebSnapshot {
     char q_id[12], q_text[120];
 };
 
-enum WebCmdKind { WEB_NONE = 0, WEB_VIDEO, WEB_BOOT, WEB_REMOVE, WEB_COUNTDOWN, WEB_DEFAULT };
+enum WebCmdKind { WEB_NONE = 0, WEB_VIDEO, WEB_BOOT, WEB_REMOVE, WEB_DEFAULT, WEB_POWERCYCLE };
 
 // GET routes (T162 S2). 0: not a GET route of ours.
 enum WebGet { WEBGET_NONE = 0, WEBGET_STATUS, WEBGET_REPORT };
 
 struct WebCmd {
     WebCmdKind kind;
-    int a, b;                               // video: unused, hdmi (-1 = from the screen); boot/remove/default: index; countdown: seconds
-    char config[33];                           // T198 S13: boot: the config to start the entry with ("" = plain)
+    int a, b;                               // video: unused, hdmi (-1 = from the screen); boot/remove/default: index
+    char config[33];                           // T198 S13: boot: the config to start the entry with ("" = the entry's auto config, none: plain)
 };
 
 // The UI task's side.
