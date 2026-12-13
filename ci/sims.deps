@@ -90,6 +90,7 @@ hdmigeom: cores/vc20/sim cores/vc20/rtl cores/vc20/mono/host/vic_scaler.v cores/
 ti99: cores/ti99/sim cores/ti99/rtl
 ti99_core: cores/ti99/sim cores/ti99/rtl
 ti99_reset: cores/ti99/sim cores/ti99/rtl
+ti99_cartcore: cores/ti99/sim cores/ti99/rtl
 c264_glue: cores/c264/sim cores/c264/rtl
 c264_pixw: cores/c264/sim cores/c264/rtl
 c264_colors: cores/c264/sim cores/c264/rtl

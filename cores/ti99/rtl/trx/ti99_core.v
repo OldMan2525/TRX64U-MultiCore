@@ -64,7 +64,16 @@ module ti99_core (
     input  wire        e_rdy,
     output wire [127:0] e_wdf_data,
     output wire [15:0] e_wdf_mask,
-    output wire        e_wdf_wren
+    output wire        e_wdf_wren,
+
+    // the cartridge ROM's DDR2 port: the host's drive port (mig_arb client 2; a 16-bit word address, the 128-bit word back), ti99_crom_cache.v
+    output wire        drv_tgl,
+    output wire [25:0] drv_addr,
+    output wire        drv_we,
+    output wire [31:0] drv_wdata,
+    output wire [3:0]  drv_be,
+    input  wire        drv_done_tgl,
+    input  wire [127:0] drv_done_rdata
 );
     // ---------------------------------------------------------------- the app's settings into sys_clk
     wire [7:0] ctrl, cfg, wbhi, wbadd;
@@ -114,7 +123,7 @@ module ti99_core (
 
     mainboard #(
         .vdp_clk_multiplier(10), .cpu_clk_multiplier(36),          // accepted and ignored by clkgen_nco.v
-        .INCLUDE_PCODE(0), .USE_GROM_DMA(0), .CROM_BANKS(4), .INCLUDE_VSP(0), .INCLUDE_TIPI(0), .NUM_GROMS(8)
+        .INCLUDE_PCODE(0), .USE_GROM_DMA(0), .CROM_BANKS(256), .CROM_EXT_DDR(1), .INCLUDE_VSP(0), .INCLUDE_TIPI(0), .NUM_GROMS(8)
     ) tib (
         .clk(sys_clk), .ext_reset(rst_q), .clk_mode(vmode), .clk_hold(hold), .sys_reset(sys_reset_o),
         .reset_9900(1'b0), .reset_9901(1'b0), .reset_9918(1'b0), .reset_9919(1'b0), .reset_5200(1'b0), .reset_peb(1'b0), .reset_grom(1'b0),
@@ -133,7 +142,10 @@ module ti99_core (
         .wb_adr_i(m_adr), .wb_dat_i(m_dat), .wb_dat_o(wb_dat_o_w), .wb_we_i(m_we), .wb_sel_i(1'b1), .wb_stb_i(m_stb & ~tape_sel),
         .wb_ack_o(wb_ack_o_w), .wb_cyc_i(m_cyc & ~tape_sel),
         .dma_adr_o(dma_adr_o), .dma_dat_o(dma_dat_o), .dma_dat_i(32'd0), .dma_we_o(dma_we_o), .dma_sel_o(dma_sel_o),
-        .dma_stb_o(dma_stb_o), .dma_ack_i(1'b0), .dma_cyc_o(dma_cyc_o)
+        .dma_stb_o(dma_stb_o), .dma_ack_i(1'b0), .dma_cyc_o(dma_cyc_o),
+        // the cartridge image in DDR2 at byte 0x1800000 (up to 2 MB; the app writes it there, ti99.cc)
+        .crom_ddr_req_tgl(drv_tgl), .crom_ddr_addr(drv_addr), .crom_ddr_we(drv_we), .crom_ddr_wdata(drv_wdata), .crom_ddr_be(drv_be),
+        .crom_ddr_done_tgl(drv_done_tgl), .crom_ddr_rdata(drv_done_rdata)
     );
     // the cassette deck (ti99_tape.v) answers at wishbone 0x7F0000-0x7F1FFF, which the mainboard does not decode
     wire [7:0]  tape_dat; wire tape_ack;

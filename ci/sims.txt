@@ -46,6 +46,7 @@
 1|ti99|300|sh cores/ti99/sim/run.sh
 1|ti99_core|300|sh cores/ti99/sim/run_core.sh
 1|ti99_reset|300|sh cores/ti99/sim/run_reset.sh
+1|ti99_cartcore|300|sh cores/ti99/sim/run_cartcore.sh
 1|c264_glue|600|sh cores/c264/sim/run_glue.sh
 1|c264_pixw|900|sh cores/c264/sim/run_pixw.sh
 1|c264_colors|300|sh cores/c264/sim/run_colors.sh

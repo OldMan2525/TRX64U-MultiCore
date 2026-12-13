@@ -38,7 +38,9 @@ body = """    wire ti_halted, ti_running;
         .px_we(px_we), .px_re(px_re), .px_rdata(px_rdata), .px_ev_vsync(px_ev_vsync), .px_ev_flip(px_ev_flip),
         .build(usr_access), .ddr_cal(ddr_cal),
         .dbg_re(dbg_re && dbg_trx_sel), .dbg_addr(dbg_addr[11:0]), .j_rdata(trx_j_rdata), .j_rvalid(trx_j_rvalid),
-        .e_addr(e_addr), .e_cmd(e_cmd), .e_en(e_en), .e_rdy(e_rdy), .e_wdf_data(e_wdf_data), .e_wdf_mask(e_wdf_mask), .e_wdf_wren(e_wdf_wren)
+        .e_addr(e_addr), .e_cmd(e_cmd), .e_en(e_en), .e_rdy(e_rdy), .e_wdf_data(e_wdf_data), .e_wdf_mask(e_wdf_mask), .e_wdf_wren(e_wdf_wren),
+        // the cartridge ROM in DDR2 through the drive port, which the TI-99/4A has free (no 1541)
+        .drv_tgl(drv_tgl), .drv_addr(drv_addr), .drv_we(drv_we), .drv_wdata(drv_wdata), .drv_be(drv_be), .drv_done_tgl(drv_done_tgl), .drv_done_rdata(drv_done_rdata)
     );
     assign c64_halted = ti_halted;
     assign c64_leds = {4'b0000, ti_running};
@@ -61,7 +63,6 @@ once(r"    // the cassette port \(T214\).*?assign c2n_sense_o = 1'b0;\n",
     assign IEC_ATN_O = 1'b1; assign IEC_CLOCK_O = 1'b1; assign IEC_DATA_O = 1'b1;
     assign c64_atn_o = 1'b1; assign c64_clk_o = 1'b1; assign c64_data_o = 1'b1;
     assign drive_dbg = 'd0; assign drive_leds_n = 3'b111;
-    assign drv_addr = 'd0; assign drv_be = 'd0; assign drv_wdata = 'd0; assign drv_we = 1'b0; assign drv_tgl = 1'b0;
     assign drv_clk_o = 1'b1; assign drv_data_o = 1'b1;
     assign drv_io_ack = 1'b0; assign drv_io_nc = 1'b1; assign drv_io_rdata = 8'd0;
     assign gcr_io_ack = 1'b0; assign gcr_io_nc = 1'b1; assign gcr_io_rdata = 8'd0;

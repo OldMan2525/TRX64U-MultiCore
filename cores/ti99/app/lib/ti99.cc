@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#include <stdlib.h>
 #include "hk_defaults.h"
 #include "ctx.h"
 #include "memops.h"
@@ -496,11 +497,12 @@ static int op_tape_save(CoreCtx *c, const OpArgs &a, OpOut &o)
 //    rom2_socket), read as Mega99's spsrc/main/rpk.c reads it.
 //  - the MiSTer core's .m99 (Tools/createImage.py): a 100-byte header ("M99", version, cartridge type, ROM size and GROM size in 8 KB units, big
 //    endian), the ROM (C then D, padded to its size), the GROM.
-// The core keeps 32 KB of ROM (4 banks) and 5 GROMs; a larger cartridge (most of the FinalGROM 99 collection's big paged378 images) is refused.
+// The ROM goes into DDR2 (TI99_CART_DDR, up to 256 banks = 2 MB, the core reads it through a line cache, ti99_crom_cache.v; Alex's cartridge
+// path of TRX64-Ultimate), the GROMs into the core's GROMs 3-7.
 enum { CART_ROM_MAX = TI99_CROM_BANKS * 8192, CART_GROM_MAX = (TI99_NUM_GROMS - 3) * 8192 };
 enum { CART_INV = 0x08, CART_MBX = 0x04, CART_MM = 0x02 };     // cartridge_rom.v control: b7:4 bank mask width, b3 inverted, b2 MBX, b1 MiniMemory
 struct CartImg {
-    uint8_t rom[CART_ROM_MAX];
+    uint8_t *rom;                              // CART_ROM_MAX bytes from the heap while a cartridge is loaded (cart_img / cart_img_free)
     uint8_t grom[CART_GROM_MAX];
     uint32_t romlen, gromlen;
     uint8_t flags;
@@ -509,16 +511,22 @@ static CartImg *cart_img()
 {
     static CartImg *img;
     if (!img) img = new CartImg();
+    uint8_t *rom = img->rom;
     memset(img, 0, sizeof(*img));
+    img->rom = rom ? rom : (uint8_t *)malloc(CART_ROM_MAX);
+    if (img->rom) memset(img->rom, 0, CART_ROM_MAX);
     return img;
 }
+static void cart_img_free(CartImg *img) { free(img->rom); img->rom = 0; }
 
 static void cart_clear(CoreCtx *c)
 {
     static uint8_t zero[TI99_GROM_BYTES];
     memset(zero, 0, sizeof(zero));
-    c->io->wr(TI99_WBHI, TI99_HI_CROM);
-    for (int b = 0; b < TI99_CROM_BANKS; b++) { c->io->wr(TI99_WBADD, (uint8_t)(b * 0x20)); c->io->rom_write(0, zero, TI99_GROM_BYTES); c->io->rom_write(TI99_GROM_BYTES, zero, 8192 - TI99_GROM_BYTES); }
+    // bank 0 of the image empty: no cartridge header at >6000 (the RAM of MiniMemory / MBX in it too)
+    c->io->ddr_write(TI99_CART_DDR, zero, TI99_GROM_BYTES);
+    c->io->ddr_write(TI99_CART_DDR + TI99_GROM_BYTES, zero, 8192 - TI99_GROM_BYTES);
+    c->io->ddr_write(TI99_CART_DDR + 0x4000, zero, 0x1000);
     c->io->wr(TI99_WBHI, TI99_HI_GROM);
     for (int g = 3; g < TI99_NUM_GROMS; g++) { c->io->wr(TI99_WBADD, (uint8_t)(g * 0x20)); c->io->rom_write(0, zero, TI99_GROM_BYTES); }
     win(c, TI99_HI_CROM_CTRL);
@@ -531,16 +539,14 @@ static int cart_install(CoreCtx *c, const CartImg *img, const char *name, char *
     static uint8_t back[8192];
     if (!img->romlen && !img->gromlen) { snprintf(msg, msglen, "%s: no ROM and no GROM in it", name); return 1; }
     cart_clear(c);
-    // ROM: 8 KB per bank; the RAM of a MiniMemory (>7000) and an MBX board (>6C00) starts empty (cart_clear)
+    // ROM: 8 KB per bank into DDR2; the RAM of a MiniMemory (>7000) and an MBX board (>6C00) starts empty (cart_clear)
     int banks = (int)((img->romlen + 8191) / 8192);
-    c->io->wr(TI99_WBHI, TI99_HI_CROM);
     for (int b = 0; b < banks; b++) {
         uint32_t len = img->romlen - b * 8192u; if (len > 8192) len = 8192;
         if ((img->flags & CART_MM) && len > 4096) len = 4096;
-        c->io->wr(TI99_WBADD, (uint8_t)(b * 0x20));
-        c->io->rom_write(0, img->rom + b * 8192, len);
-        c->io->rom_read(0, back, len);
-        if (memcmp(back, img->rom + b * 8192, len)) { snprintf(msg, msglen, "%s: ROM bank %d read-back differs", name, b); return 1; }
+        c->io->ddr_write(TI99_CART_DDR + b * 8192u, img->rom + b * 8192, len);
+        c->io->ddr_read(TI99_CART_DDR + b * 8192u, back, len);
+        if (memcmp(back, img->rom + b * 8192, len)) { snprintf(msg, msglen, "%s: ROM bank %d read-back from DDR2 differs", name, b); return 1; }
     }
     c->io->wr(TI99_WBHI, TI99_HI_GROM);
     for (int g = 0; g * 8192u < img->gromlen; g++) {
@@ -550,8 +556,10 @@ static int cart_install(CoreCtx *c, const CartImg *img, const char *name, char *
         c->io->rom_read(0, back, len);
         if (memcmp(back, img->grom + g * 8192, len)) { snprintf(msg, msglen, "%s: GROM %d read-back differs", name, 3 + g); return 1; }
     }
-    // bank mask width from the size (Mega99 narrows a paged board's register the same way): 1 bank 0, 2 banks 1, 3-4 banks 2; MBX 2, MiniMemory 0
-    uint8_t width = banks <= 1 ? 0 : (banks == 2 ? 1 : 2);
+    // bank mask width from the size (Mega99 narrows a paged board's register the same way): the smallest w with 2^w >= banks; MBX 2, MiniMemory 0.
+    // The control write also empties the core's cartridge cache (ti99_crom_cache.v), so the new image is read from DDR2.
+    uint8_t width = 0;
+    while ((1 << width) < banks) width++;
     if (img->flags & CART_MBX) width = 2;
     if (img->flags & CART_MM) width = 0;
     win(c, TI99_HI_CROM_CTRL);
@@ -563,7 +571,7 @@ static int cart_install(CoreCtx *c, const CartImg *img, const char *name, char *
 static int too_big(char *msg, int msglen, const char *name, const char *what, uint32_t n, uint32_t max)
 {
     snprintf(msg, msglen, "%s: %s of %u bytes, the core keeps %u KB%s", name, what, (unsigned)n, (unsigned)(max >> 10),
-             max == CART_ROM_MAX ? " (larger bank-switched cartridges do not fit yet)" : "");
+             max == CART_ROM_MAX ? " (256 banks of 8 KB)" : "");
     return 1;
 }
 
@@ -801,10 +809,13 @@ static int op_cart(CoreCtx *c, const OpArgs &a, OpOut &o)
     Ti99State *st = ti99_state(c);
     const char *path = a.s(0);
     CartImg *img = cart_img();
+    if (!img->rom) { snprintf(o.msg, o.msglen, "No memory for the cartridge image (2 MB)"); return OPE_FAILED; }
     int r = ext_is(path, ".rpk") ? load_rpk(c, img, path, o.msg, o.msglen)
           : ext_is(path, ".m99") ? load_m99(c, img, path, o.msg, o.msglen)
           : load_bin(c, img, path, o.msg, o.msglen);
-    if (r || cart_install(c, img, base_name(path), o.msg, o.msglen)) {
+    if (!r) r = cart_install(c, img, base_name(path), o.msg, o.msglen);
+    cart_img_free(img);
+    if (r) {
         st->cart = false;
         st->cart_name[0] = 0;
         return OPE_FAILED;
@@ -931,6 +942,8 @@ static int ti99_init(CoreCtx *c, char *, int)
 {
     disk_sync_all(c, ti99_state(c));          // what the controller wrote is on the medium before the machine starts over
     c->io->mode_reset(true);
+    static bool cart_ddr_cleared;
+    if (!cart_ddr_cleared && !ti99_state(c)->cart) { cart_clear(c); cart_ddr_cleared = true; }   // DDR2 holds anything at power-up: no false cartridge header
     return 0;
 }
 static int ti99_release(CoreCtx *c, char *, int)

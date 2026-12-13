@@ -30,7 +30,8 @@ module tb_core;
     .px_we(), .px_re(), .px_rdata(8'd0), .px_ev_vsync(1'b0), .px_ev_flip(1'b0), .build(32'd0), .ddr_cal(64'd0),
     .dbg_re(1'b0), .dbg_addr(12'd0), .j_rdata(), .j_rvalid(),
     .ui_clk(ui_clk), .ui_rst(1'b0),
-    .e_addr(e_addr), .e_cmd(e_cmd), .e_en(e_en), .e_rdy(e_rdy), .e_wdf_data(e_wdf_data), .e_wdf_mask(), .e_wdf_wren(e_wdf_wren));
+    .e_addr(e_addr), .e_cmd(e_cmd), .e_en(e_en), .e_rdy(e_rdy), .e_wdf_data(e_wdf_data), .e_wdf_mask(), .e_wdf_wren(e_wdf_wren),
+    .drv_tgl(), .drv_addr(), .drv_we(), .drv_wdata(), .drv_be(), .drv_done_tgl(1'b0), .drv_done_rdata(128'd0));
 
   // av_rgb.v py_d / py_run / py_max (initial value 311)
   reg [8:0] py_d = 0, py_max = 9'd311, py_run = 0;

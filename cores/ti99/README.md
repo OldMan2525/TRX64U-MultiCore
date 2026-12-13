@@ -36,11 +36,12 @@ reported in the core menu.
     8 KB per GROM in the file); the other files of the set with the same name are loaded with the one picked.
   - MAME `.rpk` (zip with `layout.xml`; boards standard, paged, paged377, paged378, paged379i, minimem, mbx), read as Mega99 reads them.
   - MiSTer `.m99` (Tools/createImage.py: 100-byte header with the board type, then ROM and GROM).
-  The core keeps 32 KB of ROM and 5 GROMs: bigger cartridges (many FinalGROM 99 images) are refused with a message. "Remove cartridge" empties it.
+  The ROM is kept in DDR2 (up to 2 MB, 256 banks: the FinalGROM 99 images fit) behind a 4 KB line cache in the core (`rtl/trx/ti99_crom_cache.v`, after the
+  cartridge path of TRX64-Ultimate); the GROMs are the core's GROMs 3-7. "Remove cartridge" empties it.
 
 ## Not tested yet / not done
 - Sound (TMS9919 and speech), joysticks, the turbo and 32K RAM card settings.
-- Cartridges over 32 KB of ROM (they would need the DDR2), GROM-emulating boards (gromemu), the p-code card; the TIPI and speech parts are left out of the build.
+- Cartridges over 2 MB of ROM, GROM-emulating boards (gromemu), writing back to a cartridge's flash, the p-code card; the TIPI and speech parts are left out of the build.
 - Disk, cassette and `.bin` cartridges are built and checked in simulation and in the app's unit tests only (see above).
 - PAL / NTSC timing in all four System Modes (the clock follows the System Mode, but only one mode was run on a screen).
 

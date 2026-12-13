@@ -19,7 +19,8 @@ module tb_reset;
     .px_we(), .px_re(), .px_rdata(8'd0), .px_ev_vsync(1'b0), .px_ev_flip(1'b0), .build(32'd0), .ddr_cal(64'd0),
     .dbg_re(1'b0), .dbg_addr(12'd0), .j_rdata(), .j_rvalid(),
     .ui_clk(ui_clk), .ui_rst(1'b0),
-    .e_addr(), .e_cmd(), .e_en(), .e_rdy(1'b1), .e_wdf_data(), .e_wdf_mask(), .e_wdf_wren());
+    .e_addr(), .e_cmd(), .e_en(), .e_rdy(1'b1), .e_wdf_data(), .e_wdf_mask(), .e_wdf_wren(),
+    .drv_tgl(), .drv_addr(), .drv_we(), .drv_wdata(), .drv_be(), .drv_done_tgl(1'b0), .drv_done_rdata(128'd0));
   integer writes = 0;
   always @(posedge sys_clk) if (dut.tib.vdp.cpuifc.reg_wstrobe && dut.tib.vdp.cpuifc.reg_addr == 3'd7 && dut.tib.vdp.cpuifc.reg_wdata == 8'hF4) begin
     writes = writes + 1; $display("VDP R7 <= F4 at %0t ns (write %0d)", $time, writes);

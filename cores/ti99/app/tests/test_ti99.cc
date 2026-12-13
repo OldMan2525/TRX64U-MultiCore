@@ -234,7 +234,7 @@ int main()
         OpIn ct = in_str("path", "/usb0/GAMEC.bin");
         ops_call(&c, "ti99.cart", &ct, 1, &res);                    // the reset at the end needs the ROMs; the images are in by then
         same = true;
-        for (int i = 0; i < 16384; i++) same = same && io.wb[0x200000 + i] == rom[i];
+        for (int i = 0; i < 16384; i++) same = same && io.ddr[0x800000 + i] == rom[i];
         for (int i = 0; i < 6144; i++) same = same && io.wb[0x100000 + 3 * 0x2000 + i] == grom[i];
         CHECK(same);
         CHECK_EQ(io.wb[0x030000], 0x10);                             // bank mask width 1, not inverted
@@ -247,7 +247,7 @@ int main()
         OpIn cd = in_str("path", "/usb0/PAGEDD.bin");
         ops_call(&c, "ti99.cart", &cd, 1, &res);
         same = true;
-        for (int i = 0; i < 8192; i++) same = same && io.wb[0x200000 + i] == pc[i] && io.wb[0x202000 + i] == pd[i];
+        for (int i = 0; i < 8192; i++) same = same && io.ddr[0x800000 + i] == pc[i] && io.ddr[0x802000 + i] == pd[i];
         for (int i = 0; i < 6000; i++) same = same && io.wb[0x100000 + 3 * 0x2000 + i] == pg[i];
         CHECK(same);
         CHECK_EQ(io.wb[0x030000], 0x10);
@@ -259,14 +259,14 @@ int main()
             OpIn rp = in_str("path", "/usb0/test.rpk");
             ops_call(&c, "ti99.cart", &rp, 1, &res);
             same = true;
-            for (int i = 0; i < 8192; i++) same = same && io.wb[0x200000 + i] == (uint8_t)(i * 5 + 1) && io.wb[0x202000 + i] == (uint8_t)(i * 7 + 3);
+            for (int i = 0; i < 8192; i++) same = same && io.ddr[0x800000 + i] == (uint8_t)(i * 5 + 1) && io.ddr[0x802000 + i] == (uint8_t)(i * 7 + 3);
             for (int i = 0; i < 6144; i++) same = same && io.wb[0x100000 + 3 * 0x2000 + i] == (uint8_t)(i * 9 + 2);
             for (int i = 0; i < 10000 - 8192; i++) same = same && io.wb[0x100000 + 4 * 0x2000 + i] == (uint8_t)((i + 8192) * 9 + 2);
             CHECK(same);
             CHECK_EQ(io.wb[0x030000], 0x10);
         }
 
-        // the MiSTer core's .m99: header, 32 KB of ROM (paged379, inverted), 8 KB of GROM
+        // the MiSTer core's .m99: header, 32 KB of ROM (paged379, inverted), 8 KB of GROM; the ROM goes into DDR2 (TI99_CART_DDR)
         {
             std::vector<uint8_t> m(100 + 32768 + 8192, 0);
             memcpy(m.data(), "M99", 3); m[3] = 0; m[4] = 4; m[5] = 0; m[6] = 4; m[7] = 0; m[8] = 1; m[98] = 0xFF; m[99] = 0xFF;
@@ -276,16 +276,26 @@ int main()
             OpIn mp = in_str("path", "/usb0/game.m99");
             ops_call(&c, "ti99.cart", &mp, 1, &res);
             same = true;
-            for (int i = 0; i < 32768; i++) same = same && io.wb[0x200000 + i] == (uint8_t)(i * 17 + 5);
+            for (int i = 0; i < 32768; i++) same = same && io.ddr[0x800000 + i] == (uint8_t)(i * 17 + 5);
             for (int i = 0; i < 6144; i++) same = same && io.wb[0x100000 + 3 * 0x2000 + i] == (uint8_t)(i * 19 + 1);
             CHECK(same);
             CHECK_EQ(io.wb[0x030000], 0x28);                         // 4 banks: width 2, inverted
-            // too large: 64 KB of ROM is refused with a message, nothing is half loaded
-            m.assign(100 + 65536, 0); memcpy(m.data(), "M99", 3); m[6] = 8;
+            // a FinalGROM-sized paged378 image: 512 KB, 64 banks, all of it in DDR2; the bank register 6 bits wide
+            m.assign(100 + 512 * 1024, 0); memcpy(m.data(), "M99", 3); m[4] = 3; m[5] = 0; m[6] = 64; m[7] = 0; m[8] = 0;
+            for (int i = 0; i < 512 * 1024; i++) m[100 + i] = (uint8_t)(i * 3 + (i >> 13));
+            fs.put("/usb0/fg.m99", m);
+            OpIn fp = in_str("path", "/usb0/fg.m99");
+            ops_call(&c, "ti99.cart", &fp, 1, &res);
+            same = true;
+            for (int i = 0; i < 512 * 1024; i++) same = same && io.ddr[0x800000 + i] == (uint8_t)(i * 3 + (i >> 13));
+            CHECK(same);
+            CHECK_EQ(io.wb[0x030000], 0x60);
+            // too large: more than 2 MB of ROM is refused with a message
+            m.assign(100 + 2 * 1024 * 1024 + 8192, 0); memcpy(m.data(), "M99", 3); m[5] = 0x01; m[6] = 0x01;
             fs.put("/usb0/big.m99", m);
             OpIn bp = in_str("path", "/usb0/big.m99");
             CHECK_EQ(ops_call(&c, "ti99.cart", &bp, 1, &res), OPE_FAILED);
-            CHECK(has(std::string(res.msg), "32 KB"));
+            CHECK(has(std::string(res.msg), "2048 KB"));
         }
         delete c.ops;
     }

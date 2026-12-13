@@ -13,6 +13,8 @@ module mainboard #(
 		   parameter	     ENABLE_HDMI_TIMING_TWEAKS = 0,
 		   // # of 8K banks to support for bank-switched cartridges
 		   parameter	     CROM_BANKS = 64,
+		   // TRX64: 1 = the cartridge ROM is in DDR2 behind a line cache (crom_ddr_* below), CROM_BANKS up to 256
+		   parameter	     CROM_EXT_DDR = 0,
 		   // set to 0 to disable PCODE card
 		   parameter         INCLUDE_PCODE = 1,
 		   // set to 0 to leave out the TMS5200 speech synthesizer
@@ -104,7 +106,16 @@ module mainboard #(
 		 output [0:3]		   dma_sel_o,
 		 output			   dma_stb_o,
 		 input			   dma_ack_i,
-		 output			   dma_cyc_o);
+		 output			   dma_cyc_o,
+
+		 // TRX64: the cartridge image's DDR2 port (CROM_EXT_DDR = 1; idle otherwise)
+		 output			   crom_ddr_req_tgl,
+		 output [25:0]		   crom_ddr_addr,
+		 output			   crom_ddr_we,
+		 output [31:0]		   crom_ddr_wdata,
+		 output [3:0]		   crom_ddr_be,
+		 input			   crom_ddr_done_tgl,
+		 input [127:0]		   crom_ddr_rdata);
 
    wire	       reset;
    wire	       vdp_clk_en_next;
@@ -127,6 +138,7 @@ module mainboard #(
    wire	       ready_sgc;
    wire	       ready_vsp;
    wire	       ready_peb;
+   wire	       ready_crom;
    wire	       cruin_psi;
    wire	       cruin_peb;
    wire	       cruout;
@@ -230,7 +242,7 @@ module mainboard #(
 	       (d8_crom_valid ? d8_crom : 8'h00) |
 	       (d8_vsp_valid ? d8_vsp : 8'h00) |
 	       (d8_peb_valid ? d8_peb : 8'h00);
-   assign sysrdy = (ready_grom | ~gs) & ready_sgc & ready_vsp & ready_peb;
+   assign sysrdy = (ready_grom | ~gs) & ready_sgc & ready_vsp & ready_peb & ready_crom;
 
    assign audio_mix = {audio_in[0], audio_in} + {audio_vsp[0], audio_vsp};
    assign audio_mix_sat = (audio_gate? audio_vsp :
@@ -453,8 +465,10 @@ tms5200_wrapper #(.audio_bits(audio_bits), .vsm_size(32768))
       end
    endgenerate
 
-   cartridge_rom #(.BANKS(CROM_BANKS)) crom(.clk(clk), .cs(romg), .we(we),
-		      .a({a[3:14], a15}), .d(q8), .q(d8_crom),
+   cartridge_rom #(.BANKS(CROM_BANKS), .EXT_DDR(CROM_EXT_DDR)) crom(.clk(clk), .cs(romg), .we(we),
+		      .a({a[3:14], a15}), .d(q8), .q(d8_crom), .ready(ready_crom),
+		      .ddr_req_tgl(crom_ddr_req_tgl), .ddr_addr(crom_ddr_addr), .ddr_we(crom_ddr_we), .ddr_wdata(crom_ddr_wdata),
+		      .ddr_be(crom_ddr_be), .ddr_done_tgl(crom_ddr_done_tgl), .ddr_rdata(crom_ddr_rdata),
 		      .wb_adr_i(wb_adr_i[2:23]), .wb_dat_i(wb_dat_i),
 		      .wb_dat_o(wb_dat_crom), .wb_we_i(wb_we_i),
 		      .wb_sel_i(wb_sel_i), .wb_stb_i(wb_stb_crom),

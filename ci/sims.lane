@@ -44,6 +44,7 @@ hdmigeom: large:vc20
 ti99: large:ti99
 ti99_core: large:ti99
 ti99_reset: large:ti99
+ti99_cartcore: large:ti99
 c264_glue: large:c264
 c264_pixw: large:c264
 c264_colors: large:c264

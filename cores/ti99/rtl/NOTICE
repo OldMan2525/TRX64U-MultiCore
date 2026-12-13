@@ -9,14 +9,17 @@ tape.c of Mega99). rtl/trx/ti99_tape.v is written for this project after the beh
 encoder of a .tap stream, the decoder of MAG OUT into bytes); it is not a copy of that file and is not in the file list below.
 
 Changes against upstream (full diff: rtl/mega99-trims.patch):
-  mainboard.v   parameters INCLUDE_VSP, INCLUDE_TIPI, NUM_GROMS; ports clk_mode and clk_hold (to the replacement clkgen)
+  mainboard.v   parameters INCLUDE_VSP, INCLUDE_TIPI, NUM_GROMS; ports clk_mode and clk_hold (to the replacement clkgen); parameter CROM_EXT_DDR and the
+                ports crom_ddr_* (the cartridge ROM in DDR2), the cartridge's ready in sysrdy
+  cartridge_rom.v  parameters EXT_DDR (default 0: upstream's block RAM array) and DDR_BASE_W, output ready, ports ddr_*: with EXT_DDR = 1 the array
+                is replaced by rtl/trx/ti99_crom_cache.v (a line cache over the image in DDR2, after the cartridge path of TRX64-Ultimate)
   peb.v         parameter INCLUDE_TIPI (generate wrapper with tie-offs)
   grom_storage_bram.v   per GROM and 2K page arrays so that NUM_GROMS cuts block RAM (equivalent behaviour, checked by simulation)
 
 Files (path, sha256 of the file as vendored, sha256 of the pristine upstream file at 82ce2157f62688eb0cd58332b52eba0eeed77538, licence line):
   address_decoder.v  14bb9b3f6d632eb2  14bb9b3f6d632eb2  same  no header
   artix7_hyperphy.v  a07eeb15eab099eb  a07eeb15eab099eb  same  no header
-  cartridge_rom.v  357a5b42a75a5386  357a5b42a75a5386  same  no header
+  cartridge_rom.v  6ee6d31decefecc5  357a5b42a75a5386  CHANGED  no header
   cdc_flag.v  be3a1cf5dcbf8879  be3a1cf5dcbf8879  same  no header
   console_rom.v  bb73dee54becc2c8  bb73dee54becc2c8  same  no header
   fdc1771/fdc1771_mockdrive.v  1c985cda5e2a0965  1c985cda5e2a0965  same  no header
@@ -25,7 +28,7 @@ Files (path, sha256 of the file as vendored, sha256 of the pristine upstream fil
   grom_storage_dma.v  f6bc10325bd66305  f6bc10325bd66305  same  no header
   groms.v  36cdad674582d818  36cdad674582d818  same  no header
   keymatrix.v  6e619cf9c3dcfd78  6e619cf9c3dcfd78  same  no header
-  mainboard.v  7cb60ef95d52a015  6483607146db795e  CHANGED  no header
+  mainboard.v  41fb6366e773b4c4  6483607146db795e  CHANGED  no header
   multiplexer.v  381d3946ef3dc9ac  381d3946ef3dc9ac  same  no header
   peb_fdc.v  e7be472b24f2d59d  e7be472b24f2d59d  same  no header
   peb_pcode.v  9dca9588068fc03c  9dca9588068fc03c  same  no header
